@@ -51,6 +51,7 @@ a console's hardware.
 | Session simulator | Reproduces the session layout, the save service and how a session ends; not the sandbox or any device |
 | Sample `samples/hello-mun` (SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | Builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer |
 | Godot adapter (`engines/godot`): GDScript, no native code | Written for Godot 4.7 and checked with exactly one build, the official 4.7.2-stable for Linux ARM64, which `engines/godot/fetch.sh` fetches and verifies. It saves and restores against the simulator; an exported game for a console is not possible yet ([why](engines/godot/README.md)). Other versions have not been tried: a report of one that works, or does not, is welcome |
+| Godot 3 adapter (`engines/godot3`): GDScript, no native code | Experimental. Checked with exactly one engine build, the release of FRT named in `engines/godot3/engine.pin`, which `engines/godot3/fetch.sh` fetches and verifies. It reads the session's facts and the restored save, draws in software and ends cleanly on a console's stop, all in the simulator. It cannot save yet, and a packed game for a console is not possible yet ([why](engines/godot3/README.md)) |
 | Other engines | Nothing yet |
 
 The runtime profiles are MUN OS's and are provisional there: its documents
@@ -266,6 +267,8 @@ contracts/profiles/    what mdk checks a build against, per runtime profile
 samples/hello-mun/     the native sample
 samples/hello-mun-godot/   the same small game as a Godot project
 engines/godot/         the Godot adapter, and how to fetch the pinned engine
+samples/hello-mun-godot3/  the same small game as a Godot 3 project
+engines/godot3/        the Godot 3 adapter, and how to fetch the pinned engine
 tests/                 host tests; the sample's run in the environment
 mun-os.lock.json       the MUN OS revision the devkit was checked against
 LICENSE, LICENSES/     the licence texts; docs/licensing.md says which covers what

@@ -97,6 +97,7 @@ container runtime and more:
 ./mdk env build             # the build environment (needs the network once)
 make sample                 # the native sample, built and packed
 engines/godot/fetch.sh      # the pinned engine, for the adapter's tests
+engines/godot3/fetch.sh     # the same for the Godot 3 adapter
 make dev-tools              # the pinned analysers, into .local/venv
 make check-full             # every test; one that cannot run fails
 make analyse                # pyflakes and bandit

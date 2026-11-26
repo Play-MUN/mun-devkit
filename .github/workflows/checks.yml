@@ -57,7 +57,7 @@ jobs:
         run: make analyse
       - name: ShellCheck
         if: runner.os == 'Linux'
-        run: shellcheck engines/godot/fetch.sh
+        run: shellcheck engines/godot/fetch.sh engines/godot3/fetch.sh
 
   check-full:
     name: make check-full (ubuntu-24.04-arm)
@@ -82,8 +82,10 @@ jobs:
         run: ./mdk env build
       - name: The sample, built and packed
         run: make sample
-      - name: The pinned engine
-        run: engines/godot/fetch.sh
+      - name: The pinned engines
+        run: |
+          engines/godot/fetch.sh
+          engines/godot3/fetch.sh
       - name: The analysers, pinned by hash
         run: make dev-tools
       - name: make check-full

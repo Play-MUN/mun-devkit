@@ -15,7 +15,8 @@ check:
 
 # The same tests as a gate: one that cannot run here fails instead of being
 # skipped. Needs the SDK environment, the sample's build, the engine and the
-# analysers (`make env sample dev-tools`, `engines/godot/fetch.sh`).
+# analysers (`make env sample dev-tools`, `engines/godot/fetch.sh`,
+# `engines/godot3/fetch.sh`).
 check-full:
 	MDK_REQUIRE_ALL=1 $(PYTHON) -m unittest discover -s tests -p 'test_*.py'
 	$(MAKE) -C samples/hello-mun test BUILD=build/host

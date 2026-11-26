@@ -54,6 +54,7 @@ ejecutado en el hardware de una consola.
 | Simulador de sesión | Reproduce la disposición de la sesión, el servicio de guardado y cómo termina una sesión; no el sandbox ni ningún dispositivo |
 | Ejemplo `samples/hello-mun` (SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | Compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa |
 | Adaptador para Godot (`engines/godot`): GDScript, sin código nativo | Escrito para Godot 4.7 y comprobado con una sola versión exacta, la oficial 4.7.2-stable para Linux ARM64, que `engines/godot/fetch.sh` descarga y verifica. Guarda y restaura contra el simulador; un juego exportado para una consola todavía no es posible ([por qué](engines/godot/README.md)). Otras versiones no se han probado: un informe de una que funcione, o que no, es bienvenido |
+| Adaptador para Godot 3 (`engines/godot3`): GDScript, sin código nativo | Experimental. Comprobado con una sola versión exacta del motor, la de FRT que nombra `engines/godot3/engine.pin`, que `engines/godot3/fetch.sh` descarga y verifica. Lee los datos de la sesión y la partida restaurada, dibuja por software y termina limpiamente cuando la consola lo detiene, todo en el simulador. Todavía no puede guardar, y un juego empaquetado para una consola todavía no es posible ([por qué](engines/godot3/README.md)) |
 | Otros motores | Nada todavía |
 
 Los perfiles de ejecución son de MUN OS y allí son provisionales: sus
@@ -284,6 +285,8 @@ contracts/profiles/    what mdk checks a build against, per runtime profile
 samples/hello-mun/     the native sample
 samples/hello-mun-godot/   the same small game as a Godot project
 engines/godot/         the Godot adapter, and how to fetch the pinned engine
+samples/hello-mun-godot3/  the same small game as a Godot 3 project
+engines/godot3/        the Godot 3 adapter, and how to fetch the pinned engine
 tests/                 host tests; the sample's run in the environment
 mun-os.lock.json       the MUN OS revision the devkit was checked against
 LICENSE, LICENSES/     the licence texts; docs/licensing.md says which covers what
