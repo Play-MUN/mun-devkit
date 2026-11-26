@@ -16,9 +16,11 @@
 // Nothing here blocks unless it says so. connect_to_host() and the partial
 // calls return at once; poll() moves a pending connection on and notices a
 // peer that closed. The whole-chunk calls of StreamPeer (put_data, get_data)
-// wait, as their contract says, but give up with ERR_TIMEOUT after
-// BLOCK_LIMIT_MS without progress: a game that waited for ever could not
-// answer a console's stop.
+// wait, as their contract says, but give up with ERR_TIMEOUT once
+// BLOCK_LIMIT_MS have passed with no byte moved: a game that waited for ever
+// could not answer a console's stop. Part of the chunk may have moved by
+// then and the call does not say how much, so after ERR_TIMEOUT the only
+// sound thing to do with the connection is to disconnect it.
 //
 // An object owns its socket and closes it when it disconnects or is freed.
 // It is used from one thread at a time, like every StreamPeer.
@@ -45,7 +47,7 @@ private:
 
     void _close(Status p_status);
     Error _try_connect();
-    Error _wait(short p_events);
+    Error _wait(short p_events, uint64_t p_until_ms);
 
 protected:
     static void _bind_methods();

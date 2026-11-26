@@ -230,7 +230,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--stop-when", choices=[state for state in sim.STOP_STATES if state], metavar="STATE",
                    help="end it the same way once a save is in the card, unanswered (saving), "
                         "once the card holds a save of this session (saved), or once the game has "
-                        f"created the file {sim.READY_FILE} in its working directory (ready)")
+                        f"created the file named in its {sim.READY_VARIABLE} (ready)")
     p.add_argument("--timeout", type=float, metavar="SECONDS", help="the simulator's own bound for the run")
     p.add_argument("--fail", action="append", metavar="CODE[:N]",
                    help="answer saves with this code (every save, or the next N): " + ", ".join(sorted(sim.FAULTS)))

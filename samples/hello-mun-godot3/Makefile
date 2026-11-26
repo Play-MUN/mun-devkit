@@ -17,11 +17,19 @@ BUILT       = $(MUN_DEVKIT)/.local/godot3/$(RELEASE)/mun/$(ENGINE)
 GAME       := $(shell find game -type f)
 ADDON       = $(MUN_DEVKIT)/engines/godot3/addons/mun
 
-all: $(BUILD)/mun-godot3 $(BUILD)/content/game.pck
+all: $(BUILD)/mun-godot3 $(BUILD)/content/game.pck licenses
 
-$(BUILD)/mun-godot3: $(BUILT) Makefile
+# Looked at every time, by content: the entry is the engine that ENGINE names
+# now, whichever one was put there before and whenever.
+$(BUILD)/mun-godot3: $(BUILT) FORCE
 	mkdir -p $(BUILD)
-	cp $(BUILT) $@
+	cmp -s $(BUILT) $@ || cp $(BUILT) $@
+
+# The engine is others' work, under their licences: the card carries their
+# texts, beside the game's pack.
+licenses: $(BUILT)
+	mkdir -p $(BUILD)/content/licenses
+	cp $(dir $(BUILT))licenses/*.txt $(BUILD)/content/licenses/
 
 $(BUILT):
 	@echo "The MUN build of the engine is not there: run engines/godot3/template/build.sh" >&2
@@ -42,4 +50,6 @@ $(BUILD)/content/game.pck: $(GAME) $(ADDON)/mun.gd Makefile $(MUN_DEVKIT)/engine
 clean:
 	rm -rf $(BUILD)
 
-.PHONY: all clean
+FORCE:
+
+.PHONY: all licenses clean FORCE

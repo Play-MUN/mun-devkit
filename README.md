@@ -51,7 +51,7 @@ a console's hardware.
 | Session simulator | Reproduces the session layout, the save service and how a session ends; not the sandbox or any device |
 | Sample `samples/hello-mun` (SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | Builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer |
 | Godot adapter (`engines/godot`): GDScript, no native code | Written for Godot 4.7 and checked with exactly one build, the official 4.7.2-stable for Linux ARM64, which `engines/godot/fetch.sh` fetches and verifies. It saves and restores against the simulator; an exported game for a console is not possible yet ([why](engines/godot/README.md)). Other versions have not been tried: a report of one that works, or does not, is welcome |
-| Godot 3 (`engines/godot3`): a GDScript adapter and a build of the engine for MUN | Experimental. One engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, saves and restores, draws in software and ends cleanly on a console's stop, all in the simulator; nothing was tried on a console ([more](engines/godot3/README.md)) |
+| Godot 3 (`engines/godot3`): a GDScript adapter and a build of the engine for MUN | Experimental. One engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator; nothing was tried on a console ([more](engines/godot3/README.md)) |
 | Other engines | Nothing yet |
 
 The runtime profiles are MUN OS's and are provisional there: its documents
@@ -193,7 +193,7 @@ mdk sim --container --stop-after 5       # SIGTERM after 5 s, SIGKILL 3 s later
 mdk sim --container --save-delay 2       # a slow card
 mdk sim --container --hold-saves --stop-when saving   # stopped while a save is unanswered
 mdk sim --container --stop-when saved    # stopped once the card holds a save
-mdk sim --container --stop-when ready    # stopped once the game has created the file sim-ready in its working directory
+mdk sim --container --stop-when ready    # stopped once the game has created the file named in its MUN_SIM_READY_FILE
 mdk sim --fresh                          # start from a card with no save
 ```
 

@@ -192,12 +192,22 @@ class Godot3Card(Sessions):
         self.assertEqual(self.on_the_card()["payload"], {"count": 1, "saves": 1})
 
     def test_a_console_s_stop_ends_the_shipped_engine_cleanly(self):
-        # Stopped once its save is on the card: the game is then in its loop.
-        record, log = self.session("up save wait idle:100000", "--stop-when", "saved", build="release")
+        # Stopped once the game has read its save's answer and counted it:
+        # it says so itself. (The card holding the save is an earlier moment:
+        # the answer may still be on its way to the game.)
+        record, log = self.session("up save told idle:100000", "--stop-when", "ready", build="release")
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
                          (True, "stop", False))
         self.assertIn("hello-mun-godot3: leaving; count 1, saves confirmed 1", log)
+        self.assertEqual(self.on_the_card()["payload"], {"count": 1, "saves": 1})
+
+    def test_a_stop_as_soon_as_the_card_holds_the_save_is_clean_whatever_the_game_had_read(self):
+        record, log = self.session("up save wait idle:100000", "--stop-when", "saved", build="release")
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertFalse(record["stop"]["killed"])
+        self.assertIn("hello-mun-godot3: leaving; count 1, saves confirmed ", log)
+        self.assertEqual(self.on_the_card()["payload"], {"count": 1, "saves": 1})
 
     def test_a_stop_during_a_save_still_ends_in_time_and_the_card_is_whole(self):
         # The card keeps the save unanswered, and the stop comes while it does.
@@ -206,6 +216,48 @@ class Godot3Card(Sessions):
         self.assertFalse(record["stop"]["killed"])
         # The write that was under way finished: the card holds that save, whole.
         self.assertEqual(self.on_the_card()["payload"], {"count": 2, "saves": 1})
+
+    def answered(self, case, *options):
+        """A session whose save service is the stand-in of tests/godot3_service.py."""
+        shutil.copyfile(BUILT["debug"], self.project / "build" / "mun-godot3")
+        (self.project / "build" / "mun-godot3").chmod(0o755)
+        (self.project / "mun-project.toml").write_text(PROJECT + 'entry = "run.sh"\ncontent = "build/content"\n')
+        (self.project / "run.sh").write_text(
+            "#!/bin/sh\n"
+            f'python3 /opt/mun-devkit/tests/godot3_service.py "$HOME/other.sock" {case} &\n'
+            'until [ -S "$HOME/other.sock" ]; do :; done\n'
+            'MUN_SAVE_SOCKET="$HOME/other.sock" exec /work/build/mun-godot3\n')
+        (self.project / "run.sh").chmod(0o755)
+        record, log = self.simulate("--env", "MUN_HELLO_SCRIPT=up save wait quit", *options)
+        self.assertEqual(record["result"], "exited", log)
+        self.assertNotIn("ERROR", log)
+        return log
+
+    def test_an_answer_of_the_longest_line_allowed_is_read(self):
+        self.assertIn("save confirmed: 7 bytes", self.answered("limit"))
+
+    def test_an_answer_one_byte_too_long_is_refused_however_it_arrives(self):
+        for case in ("over", "over-split"):
+            with self.subTest(case=case):
+                self.assertIn("save not confirmed: protocol", self.answered(case))
+
+    def test_a_confirmed_save_whose_size_cannot_be_read_is_still_a_save(self):
+        self.assertIn("save confirmed: 0 bytes", self.answered("odd-bytes"))
+
+    def test_a_service_that_never_answers_ends_in_the_adapter_s_own_timeout(self):
+        # The time is the adapter's own limit for this request, which is what
+        # is under test; the game goes on to its last step after it.
+        log = self.answered("silent", "--env", "MUN_HELLO_SAVE_TIMEOUT_MS=200")
+        self.assertIn("save not confirmed: timeout", log)
+        self.assertIn("exit 0; count 1, saves confirmed 0", log)
+
+    def test_a_link_named_game_pck_is_not_followed(self):
+        content = self.project / "build" / "content"
+        (content / "game.pck").rename(content / "real.pck")
+        (content / "game.pck").symlink_to("real.pck")
+        record, log = self.session("quit", build="release")
+        self.assertIn("mun: no readable game.pck in the card's content (", log)
+        self.assertNotIn("hello-mun-godot3", log)
 
     def test_content_without_a_pack_is_said_and_the_engine_does_not_start_a_game(self):
         (self.project / "build" / "content" / "game.pck").rename(self.project / "build" / "content" / "other.pck")
@@ -225,6 +277,24 @@ class Godot3Card(Sessions):
         self.assertEqual((sample / "build" / "mun-godot3").read_bytes(), BUILT["release"].read_bytes())
         _, files = read_pack(sample / "build" / "content" / "game.pck")
         self.assertEqual(sorted(files), ["res://addons/mun/mun.gd", "res://main.gd", "res://main.tscn", "res://project.godot"])
+        # The engine's licence texts go on the card with the game.
+        texts = sorted((sample / "build" / "content" / "licenses").iterdir())
+        self.assertEqual([text.name for text in texts], ["frt-LICENSE.txt", "godot-COPYRIGHT.txt", "godot-LICENSE.txt"])
+        for text in texts:
+            self.assertEqual(text.read_bytes(), (LOCAL / "mun" / "licenses" / text.name).read_bytes())
+            self.assertGreater(text.stat().st_size, 500)
+
+    def test_the_sample_s_entry_is_the_engine_asked_for_each_time(self):
+        # make compares dates; the two engines have the same target. Asking
+        # for the other one must replace it, in both directions, with no clean.
+        sample = ROOT / "samples" / "hello-mun-godot3"
+        out = self.project / "out"
+        for engine in ("release", "debug", "release", "debug"):
+            done = subprocess.run(  # nosec B603, B607: make from PATH, as a developer runs it, no shell, fixed arguments
+                ["make", "-C", str(sample), f"BUILD={out}", f"ENGINE={BUILT[engine].name}", f"MUN_DEVKIT={ROOT}"],
+                capture_output=True, text=True, timeout=300)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertEqual((out / "mun-godot3").read_bytes(), BUILT[engine].read_bytes(), engine)
 
     def test_the_shipped_engine_is_hardened_and_inside_the_profile(self):
         shutil.copyfile(BUILT["release"], self.project / "build" / "mun-godot3")
@@ -253,7 +323,7 @@ class SocketStream(Sessions):
         (self.project / "run.sh").chmod(0o755)
         record, log = self.simulate(*options)
         self.assertEqual(record["result"], "exited", log)
-        self.assertNotIn("ERROR", log)
+        self.assertNotIn("ERROR:", log)                  # the engine's own reports; the stream's names have no colon
         return [line[len("stream: "):] for line in log.splitlines() if line.startswith("stream: ")]
 
     BEFORE = ["a relative path: ERR_INVALID_PARAMETER", "a path too long for a socket: ERR_INVALID_PARAMETER",
@@ -269,11 +339,15 @@ class SocketStream(Sessions):
         self.assertEqual(facts[-1], "after disconnecting: none")
         self.assertEqual(self.on_the_card()["payload"], {"n": 1})
 
-    def test_a_peer_that_closes_is_an_end_of_file_and_not_a_signal(self):
-        # The service closes the connection unanswered. Writing to or reading
-        # from it then is an error returned: the game is not ended by SIGPIPE.
+    def test_a_peer_that_closes_is_an_end_of_file(self):
+        # The service closes the connection unanswered, and the read says so.
         facts = self.facts("--fail", "closed:1")
         self.assertEqual(facts[len(self.BEFORE):], ["get: ERR_FILE_EOF", "then none", "after disconnecting: none"])
+
+    def test_writing_to_a_peer_that_closed_is_an_error_and_not_a_signal(self):
+        # Without MSG_NOSIGNAL the process would die by SIGPIPE at that write.
+        facts = self.facts("--fail", "closed:1", "--env", "STREAM_WRITE_ON=1")
+        self.assertEqual(facts[len(self.BEFORE):], ["writing to a peer that closed: ERR_CONNECTION_ERROR", "then error"])
 
     def test_a_wait_for_an_answer_that_does_not_come_gives_up(self):
         # The card keeps the save unanswered. A call that waits must return:

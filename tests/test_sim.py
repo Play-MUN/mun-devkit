@@ -329,12 +329,22 @@ class Sessions(Scratch):
         # The game installs its handler, then says so with the file; it would
         # wait for ever. No amount of time decides when it is asked to stop.
         entry = self.game("signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
-                          f"open(os.path.join(os.environ['HOME'], {sim.READY_FILE!r}), 'w').close()\n"
+                          f"open(os.environ[{sim.READY_VARIABLE!r}], 'w').close()\n"
                           "while True:\n    signal.pause()\n")
         record = self.session(entry, stop_when="ready")
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
                          (True, "stop", False))
+
+    def test_only_a_regular_file_at_the_session_s_own_path_says_ready(self):
+        # A folder there, or a file of that name among the game's own, is not the word.
+        entry = self.game(f"os.mkdir(os.environ[{sim.READY_VARIABLE!r}])\n"
+                          "open(os.path.join(os.environ['HOME'], 'ready'), 'w').close()\n"
+                          f"assert not os.environ[{sim.READY_VARIABLE!r}].startswith(os.environ['HOME'] + os.sep)\n"
+                          "sys.exit(5)\n")
+        record = self.session(entry, stop_when="ready")
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", 5))
+        self.assertFalse(record["stop"]["requested"])
 
     def test_a_game_that_never_says_it_is_ready_is_not_stopped(self):
         record = self.session(self.game("sys.exit(4)\n"), stop_when="ready")

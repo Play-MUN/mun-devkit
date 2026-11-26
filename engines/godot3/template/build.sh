@@ -12,7 +12,9 @@
 #
 # The source archives are verified every time. The build tree is kept in a
 # container volume (mun-godot3-build-<release>) so that a second build is
-# short; remove the volume to build from nothing.
+# short, and is trusted as it was left: for a build to rely on, remove the
+# volume first (`docker volume rm mun-godot3-build-<release>`) and compare
+# build.txt with another build's.
 # Needs docker, curl, python3, shasum or sha512sum, and `./mdk env build` done.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
@@ -30,7 +32,12 @@ for part in godot frt; do
     url=$(pin "${part}_source")
     sha512=$(pin "sha512_${part}_source")
     [ -n "$url" ] && [ -n "$sha512" ] || { echo "engine.pin: ${part}_source and sha512_${part}_source are needed" >&2; exit 1; }
-    [ -f "$src/$part.tar.gz" ] || { curl -fsSL -o "$src/$part.tar.gz.part" "$url" && mv "$src/$part.tar.gz.part" "$src/$part.tar.gz"; }
+    # A download takes its name only once verified: a wrong one is never left to be found again.
+    if [ ! -f "$src/$part.tar.gz" ]; then
+        curl -fsSL -o "$src/$part.tar.gz.part" "$url"
+        (cd "$src" && printf '%s  %s\n' "$sha512" "$part.tar.gz.part" | $sum)
+        mv "$src/$part.tar.gz.part" "$src/$part.tar.gz"
+    fi
     (cd "$src" && printf '%s  %s\n' "$sha512" "$part.tar.gz" | $sum)
     sums="$sums$sha512"
 done
@@ -84,7 +91,9 @@ cp platform/frt/LICENSE /out/licenses/frt-LICENSE.txt
     echo "options: $OPTIONS"
     echo "compiler options: $HARDEN_CC"
     echo "linker options: $HARDEN_LD -s"
-    echo "module: modules/mun"
+    echo "module: modules/mun, with the linker option of its config.py (-Wl,--wrap=main)"
+    echo "module sha256:"
+    (cd modules/mun && sha256sum SCsub config.py ./*.cpp ./*.h | sed "s/^/  /")
     echo "environment:"
     sed "s/^/  /" /etc/mun-devkit-env
     echo "sha256:"
@@ -92,6 +101,9 @@ cp platform/frt/LICENSE /out/licenses/frt-LICENSE.txt
 } > /out/build.txt
 '
 {
+    echo "images:"
+    echo "  $base $(docker image inspect -f '{{.Id}}' "$base")"
+    echo "  $image $(docker image inspect -f '{{.Id}}' "$image")"
     echo "sources:"
     for key in frt godot godot_source sha512_godot_source frt_source sha512_frt_source; do echo "  $key=$(pin "$key")"; done
 } >> "$out/build.txt"

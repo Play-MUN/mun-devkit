@@ -22,7 +22,12 @@ for kind in release debug; do
     file=frt_${frt}_arm64_$kind
     sha512=$(pin "sha512_$kind")
     [ -n "$sha512" ] || { echo "engine.pin: sha512_$kind is needed" >&2; exit 1; }
-    [ -f "$file.xz" ] || { curl -fsSL -o "$file.xz.part" "$base/$frt/$file.xz" && mv "$file.xz.part" "$file.xz"; }
+    # A download takes its name only once verified: a wrong one is never left to be found again.
+    if [ ! -f "$file.xz" ]; then
+        curl -fsSL -o "$file.xz.part" "$base/$frt/$file.xz"
+        printf '%s  %s\n' "$sha512" "$file.xz.part" | $sum
+        mv "$file.xz.part" "$file.xz"
+    fi
     printf '%s  %s\n' "$sha512" "$file.xz" | $sum
     python3 -c 'import lzma, shutil, sys
 with lzma.open(sys.argv[1]) as packed, open(sys.argv[2], "wb") as plain:

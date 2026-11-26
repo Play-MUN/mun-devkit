@@ -3,6 +3,8 @@
 
 #include "stream_peer_uds.h"
 
+#include "core/os/os.h"
+
 #include <errno.h>
 #include <poll.h>
 #include <string.h>
@@ -37,13 +39,19 @@ Error StreamPeerUDS::_try_connect() {
     return ERR_CANT_CONNECT;
 }
 
-// Waits until the socket can be read or written, for the blocking calls.
-Error StreamPeerUDS::_wait(short p_events) {
+// Waits until the socket can be read or written, for the blocking calls,
+// and no later than `p_until_ms` on the engine's monotonic clock. A signal
+// ends the wait early and the caller tries again: the limit does not move.
+Error StreamPeerUDS::_wait(short p_events, uint64_t p_until_ms) {
+    uint64_t now = OS::get_singleton()->get_ticks_msec();
+    if (now >= p_until_ms) {
+        return ERR_TIMEOUT;
+    }
     struct pollfd waited;
     waited.fd = fd;
     waited.events = p_events;
     waited.revents = 0;
-    int ready = ::poll(&waited, 1, BLOCK_LIMIT_MS);
+    int ready = ::poll(&waited, 1, (int)(p_until_ms - now));
     if (ready == 0) {
         return ERR_TIMEOUT;
     }
@@ -140,6 +148,7 @@ Error StreamPeerUDS::get_partial_data(uint8_t *p_buffer, int p_bytes, int &r_rec
 
 Error StreamPeerUDS::put_data(const uint8_t *p_data, int p_bytes) {
     int done = 0;
+    uint64_t until = OS::get_singleton()->get_ticks_msec() + BLOCK_LIMIT_MS;
     while (done < p_bytes) {
         int sent = 0;
         Error error = put_partial_data(p_data + done, p_bytes - done, sent);
@@ -147,8 +156,10 @@ Error StreamPeerUDS::put_data(const uint8_t *p_data, int p_bytes) {
             return error;
         }
         done += sent;
-        if (sent == 0) {
-            error = _wait(POLLOUT);
+        if (sent > 0) {
+            until = OS::get_singleton()->get_ticks_msec() + BLOCK_LIMIT_MS;
+        } else {
+            error = _wait(POLLOUT, until);
             if (error != OK) {
                 return error;
             }
@@ -159,6 +170,7 @@ Error StreamPeerUDS::put_data(const uint8_t *p_data, int p_bytes) {
 
 Error StreamPeerUDS::get_data(uint8_t *p_buffer, int p_bytes) {
     int done = 0;
+    uint64_t until = OS::get_singleton()->get_ticks_msec() + BLOCK_LIMIT_MS;
     while (done < p_bytes) {
         int got = 0;
         Error error = get_partial_data(p_buffer + done, p_bytes - done, got);
@@ -166,8 +178,10 @@ Error StreamPeerUDS::get_data(uint8_t *p_buffer, int p_bytes) {
             return error;
         }
         done += got;
-        if (got == 0) {
-            error = _wait(POLLIN);
+        if (got > 0) {
+            until = OS::get_singleton()->get_ticks_msec() + BLOCK_LIMIT_MS;
+        } else {
+            error = _wait(POLLIN, until);
             if (error != OK) {
                 return error;
             }

@@ -54,7 +54,7 @@ ejecutado en el hardware de una consola.
 | Simulador de sesión | Reproduce la disposición de la sesión, el servicio de guardado y cómo termina una sesión; no el sandbox ni ningún dispositivo |
 | Ejemplo `samples/hello-mun` (SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | Compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa |
 | Adaptador para Godot (`engines/godot`): GDScript, sin código nativo | Escrito para Godot 4.7 y comprobado con una sola versión exacta, la oficial 4.7.2-stable para Linux ARM64, que `engines/godot/fetch.sh` descarga y verifica. Guarda y restaura contra el simulador; un juego exportado para una consola todavía no es posible ([por qué](engines/godot/README.md)). Otras versiones no se han probado: un informe de una que funcione, o que no, es bienvenido |
-| Godot 3 (`engines/godot3`): un adaptador en GDScript y una compilación del motor para MUN | Experimental. Una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, guarda y restaura, dibuja por software y termina limpiamente cuando la consola lo detiene, todo en el simulador; nada se ha probado en una consola ([más](engines/godot3/README.md)) |
+| Godot 3 (`engines/godot3`): un adaptador en GDScript y una compilación del motor para MUN | Experimental. Una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador; nada se ha probado en una consola ([más](engines/godot3/README.md)) |
 | Otros motores | Nada todavía |
 
 Los perfiles de ejecución son de MUN OS y allí son provisionales: sus
@@ -209,7 +209,7 @@ mdk sim --container --stop-after 5       # SIGTERM a los 5 s, SIGKILL 3 s despu�
 mdk sim --container --save-delay 2       # una tarjeta lenta
 mdk sim --container --hold-saves --stop-when saving   # detenido con un guardado sin responder
 mdk sim --container --stop-when saved    # detenido cuando la tarjeta ya tiene una partida
-mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el archivo sim-ready en su directorio de trabajo
+mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el archivo que nombra su MUN_SIM_READY_FILE
 mdk sim --fresh                          # empezar con una tarjeta sin partida
 ```
 

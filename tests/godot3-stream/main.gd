@@ -36,6 +36,19 @@ func _ready() -> void:
 	say("connect", peer.connect_to_host(socket))
 	print("stream: then ", STATES[peer.get_status()])
 	say("put", peer.put_data('{"type":"save","schema":1,"data":{"n":1}}\n'.to_utf8()))
+	if OS.get_environment("STREAM_WRITE_ON") == "1":
+		# The service closes on that request. Writing goes on until the
+		# stream says so: an error to read here, where a signal would have
+		# ended the game before the next line.
+		var written := OK
+		var rounds := 0
+		while written == OK and rounds < 1000000:
+			written = peer.put_data("x".to_utf8())
+			rounds += 1
+		say("writing to a peer that closed", written)
+		print("stream: then ", STATES[peer.get_status()])
+		get_tree().quit()
+		return
 	var started := OS.get_ticks_msec()
 	var answer := ""
 	var error := OK

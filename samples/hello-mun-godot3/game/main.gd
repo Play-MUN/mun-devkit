@@ -13,7 +13,9 @@ extends Control
 #   MUN_HELLO_SCRIPT="up up save wait quit"   one step a frame: up, down,
 #   save, wait (for the save's answer), idle:N, quit, fail (exit code 3),
 #   ready (tell the simulator the game is in its loop: `mdk sim --stop-when
-#   ready` then stops it as a console does).
+#   ready` then stops it as a console does), told (the same once a save has
+#   been answered and counted).
+#   MUN_HELLO_SAVE_TIMEOUT_MS=N   how long a save waits for its answer.
 #   MUN_HELLO_CAPTURE=FILE   write the last frame drawn to FILE, as a PPM
 #   image, when the game exits.
 
@@ -91,7 +93,8 @@ func _save() -> void:
 	var data := {"count": saved_count, "saves": saves + 1}
 	_save_label.text = "SAVE: WRITING..."
 	print("hello-mun-godot3: save requested: ", JSON.print(data))
-	var result: Dictionary = yield(Mun.save_write(data, SAVE_SCHEMA), "completed")
+	var patience := OS.get_environment("MUN_HELLO_SAVE_TIMEOUT_MS")
+	var result: Dictionary = yield(Mun.save_write(data, SAVE_SCHEMA, int(patience) if patience != "" else 25000), "completed")
 	saving = false
 	if result["status"] == Mun.Status.OK:
 		saves += 1
@@ -165,7 +168,7 @@ func _play_script() -> void:
 	if _script_steps.empty():
 		return
 	var step: String = _script_steps[0]
-	if step == "wait" and saving:
+	if (step == "wait" or step == "told") and saving:
 		return   # stay on this step until the save is answered
 	_script_steps.pop_front()
 	if step == "up":
@@ -178,9 +181,9 @@ func _play_script() -> void:
 		_quit()
 	elif step == "fail":
 		_quit(3)
-	elif step == "ready":
+	elif step == "ready" or step == "told":
 		var mark := File.new()
-		if mark.open(OS.get_environment("HOME").plus_file("sim-ready"), File.WRITE) == OK:
+		if mark.open(OS.get_environment("MUN_SIM_READY_FILE"), File.WRITE) == OK:
 			mark.close()
 	elif step.begins_with("idle:"):
 		_script_idle = int(step.trim_prefix("idle:"))

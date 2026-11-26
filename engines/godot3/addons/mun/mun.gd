@@ -123,17 +123,19 @@ func save_load() -> Dictionary:
 
 
 # Asks the console to save `data` under the game's save `schema` (1 or
-# more) and waits for its answer without blocking frames. It always answers
-# on a later frame, so call it with `yield`, from a node in the scene tree:
+# more) and waits for its answer across frames: nothing here waits on the
+# socket. It always answers on a later frame, so call it with `yield`, from
+# a node in the scene tree:
 #
 #     var result = yield(Mun.save_write(state(), SAVE_SCHEMA), "completed")
 #
 # The console answers only once the card holds the save, or with the reason
 # it does not, so show "saved" only after OK.
 #
-# Returns a Dictionary: `status`; on OK, `bytes` (what the card now holds);
-# on REFUSED, `code` (the console's stable code: "no_space", "card_removed",
-# "save_busy", ...) and `message` (its sentence). After TIMEOUT or IO the
+# Returns a Dictionary: `status`; on OK, `bytes` (what the card now holds,
+# or 0 if the console's answer did not say); on REFUSED, `code` (the
+# console's stable code: "no_space", "card_removed", "save_busy", ...) and
+# `message` (its sentence). After TIMEOUT or IO the
 # outcome is unknown until the next start reads the save back. One save at
 # a time per session: a second request while one is in flight is refused by
 # the console with "save_busy". "save_failed" and "save_busy" are passing:
@@ -183,13 +185,16 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 				peer.disconnect_from_host()
 				return {"status": Status.TIMEOUT}
 			yield(get_tree(), "idle_frame")
+	# The answer is one line of at most _REPLY_MAX_BYTES. No read takes more
+	# than that line and its end could be, so the limit holds however the
+	# bytes arrive.
 	var reply := PoolByteArray()
 	var end := -1
 	while end < 0:
 		peer.poll()
 		var available: int = peer.get_available_bytes()
 		if available > 0:
-			var chunk: Array = peer.get_partial_data(available)
+			var chunk: Array = peer.get_partial_data(int(min(available, _REPLY_MAX_BYTES + 1 - reply.size())))
 			if chunk[0] != OK:
 				peer.disconnect_from_host()
 				return {"status": Status.IO}
@@ -204,11 +209,12 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 				return {"status": Status.PROTOCOL}
 		elif peer.get_status() != _CONNECTED:
 			return {"status": Status.IO}          # closed without an answer
-		elif OS.get_ticks_msec() >= deadline:
-			peer.disconnect_from_host()
-			return {"status": Status.TIMEOUT}
-		else:
-			yield(get_tree(), "idle_frame")
+		if end < 0:
+			if OS.get_ticks_msec() >= deadline:
+				peer.disconnect_from_host()
+				return {"status": Status.TIMEOUT}
+			if available <= 0:
+				yield(get_tree(), "idle_frame")
 	peer.disconnect_from_host()
 	if end == 0:
 		return {"status": Status.PROTOCOL}
@@ -220,8 +226,10 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 	if typeof(kind) != TYPE_STRING or kind != "saved" or typeof(answer.get("ok")) != TYPE_BOOL:
 		return {"status": Status.PROTOCOL}
 	if answer["ok"]:
+		# The card holds the save: that is what `ok` says. The size is a
+		# courtesy, and one that cannot be read does not undo the save.
 		var size = answer.get("bytes", 0)
-		return {"status": Status.OK, "bytes": int(size) if typeof(size) == TYPE_REAL else 0}
+		return {"status": Status.OK, "bytes": int(size) if typeof(size) == TYPE_REAL and size >= 0 else 0}
 	var error = answer.get("error")
 	if typeof(error) != TYPE_DICTIONARY or typeof(error.get("code")) != TYPE_STRING or error["code"] == "":
 		return {"status": Status.PROTOCOL}
