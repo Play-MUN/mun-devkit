@@ -502,11 +502,17 @@ class SaveGate:
 
 
 # What a session can be stopped at (`mdk sim --stop-when`): a state of its
-# saves, read from the service.
-STOP_STATES: Dict[Optional[str], Callable[[SaveGate], bool]] = {
-    None: lambda gate: False,
-    "saving": lambda gate: gate.saving,
-    "saved": lambda gate: gate.confirmed > 0,
+# saves, read from the service, or the game's own word that it is ready, a
+# file of this name that it creates in its working directory. A console
+# knows nothing of that file: it is the simulator's, so that a game that
+# does not save can be stopped at a known moment and not after a guess of
+# how long it takes to start.
+READY_FILE = "sim-ready"
+STOP_STATES: Dict[Optional[str], Callable[[SaveGate, Path], bool]] = {
+    None: lambda gate, work: False,
+    "saving": lambda gate, work: gate.saving,
+    "saved": lambda gate, work: gate.confirmed > 0,
+    "ready": lambda gate, work: (work / READY_FILE).exists(),
 }
 
 
@@ -534,7 +540,8 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
     The game is ended as the console ends it (SIGTERM, then SIGKILL after
     the grace period) `stop_after` seconds from its start, or when what
     `stop_when` names has happened: "saving" (a save is in the card,
-    unanswered) or "saved" (the card holds a save of this session).
+    unanswered), "saved" (the card holds a save of this session) or "ready"
+    (the game has created READY_FILE in its working directory).
     `hold_saves` makes the card keep each save unanswered while the session
     lasts. `timeout` is the simulator's own bound for a run nobody stops,
     after which the game is ended the same way and the record says so."""
@@ -590,7 +597,7 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
         limit = None if timeout is None else started + timeout
         while process.poll() is None:
             now = time.monotonic()
-            reason = "stop" if (deadline is not None and now >= deadline) or reached(gate) else \
+            reason = "stop" if (deadline is not None and now >= deadline) or reached(gate, work) else \
                      "timeout" if limit is not None and now >= limit else None
             if reason is None:
                 time.sleep(0.02)

@@ -208,6 +208,7 @@ mdk sim --container --stop-after 5       # SIGTERM a los 5 s, SIGKILL 3 s despu√
 mdk sim --container --save-delay 2       # una tarjeta lenta
 mdk sim --container --hold-saves --stop-when saving   # detenido con un guardado sin responder
 mdk sim --container --stop-when saved    # detenido cuando la tarjeta ya tiene una partida
+mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el archivo sim-ready en su directorio de trabajo
 mdk sim --fresh                          # empezar con una tarjeta sin partida
 ```
 
