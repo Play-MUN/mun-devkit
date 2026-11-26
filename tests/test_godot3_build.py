@@ -205,7 +205,8 @@ class Godot3Card(Sessions):
     def test_a_stop_as_soon_as_the_card_holds_the_save_is_clean_whatever_the_game_had_read(self):
         record, log = self.session("up save wait idle:100000", "--stop-when", "saved", build="release")
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
-        self.assertFalse(record["stop"]["killed"])
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
         self.assertIn("hello-mun-godot3: leaving; count 1, saves confirmed ", log)
         self.assertEqual(self.on_the_card()["payload"], {"count": 1, "saves": 1})
 
@@ -213,7 +214,8 @@ class Godot3Card(Sessions):
         # The card keeps the save unanswered, and the stop comes while it does.
         record, _ = self.session("up up save idle:100000", "--hold-saves", "--stop-when", "saving", build="release")
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
-        self.assertFalse(record["stop"]["killed"])
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
         # The write that was under way finished: the card holds that save, whole.
         self.assertEqual(self.on_the_card()["payload"], {"count": 2, "saves": 1})
 
@@ -242,7 +244,9 @@ class Godot3Card(Sessions):
                 self.assertIn("save not confirmed: protocol", self.answered(case))
 
     def test_a_confirmed_save_whose_size_cannot_be_read_is_still_a_save(self):
-        self.assertIn("save confirmed: 0 bytes", self.answered("odd-bytes"))
+        for case in ("odd-bytes", "half-bytes"):
+            with self.subTest(case=case):
+                self.assertIn("save confirmed: 0 bytes", self.answered(case))
 
     def test_a_service_that_never_answers_ends_in_the_adapter_s_own_timeout(self):
         # The time is the adapter's own limit for this request, which is what
@@ -258,6 +262,24 @@ class Godot3Card(Sessions):
         record, log = self.session("quit", build="release")
         self.assertIn("mun: no readable game.pck in the card's content (", log)
         self.assertNotIn("hello-mun-godot3", log)
+
+    def test_a_game_with_its_pack_inside_the_executable_and_other_data_in_the_content(self):
+        # The other shape a game may have: the engine says the content has no
+        # pack and starts as it always does, which finds the one it carries.
+        engine = BUILT["release"].read_bytes()
+        inside = self.project / "inside.pck"
+        PACK.write_pack(GAME, inside, inside=len(engine))
+        pack = inside.read_bytes()
+        content = self.project / "build" / "content"
+        (content / "game.pck").unlink()
+        (content / "levels.dat").write_bytes(b"data of the game's own")
+        (self.project / "build" / "mun-godot3").write_bytes(engine + pack + struct.pack("<QI", len(pack), 0x43504447))
+        (self.project / "build" / "mun-godot3").chmod(0o755)
+        record, log = self.simulate("--env", "MUN_HELLO_SCRIPT=up up save wait quit")
+        self.assertIn("mun: no readable game.pck in the card's content (", log)
+        self.assertIn("save confirmed: ", log)
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual(self.on_the_card()["payload"], {"count": 2, "saves": 1})
 
     def test_content_without_a_pack_is_said_and_the_engine_does_not_start_a_game(self):
         (self.project / "build" / "content" / "game.pck").rename(self.project / "build" / "content" / "other.pck")
@@ -283,6 +305,23 @@ class Godot3Card(Sessions):
         for text in texts:
             self.assertEqual(text.read_bytes(), (LOCAL / "mun" / "licenses" / text.name).read_bytes())
             self.assertGreater(text.stat().st_size, 500)
+
+    def test_a_file_taken_out_of_the_game_is_not_in_the_next_build_s_pack(self):
+        sample = self.project / "sample"
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot3", sample, symlinks=True,
+                        ignore=shutil.ignore_patterns("build"))
+        old = sample / "game" / "old-dialogue.txt"
+
+        def build():
+            done = subprocess.run(  # nosec B603, B607: make from PATH, as a developer runs it, no shell, fixed arguments
+                ["make", "-C", str(sample), f"MUN_DEVKIT={ROOT}"], capture_output=True, text=True, timeout=300)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            return read_pack(sample / "build" / "content" / "game.pck")[1]
+
+        old.write_text("a line the game no longer says")
+        self.assertIn("res://old-dialogue.txt", build())
+        old.unlink()
+        self.assertEqual(sorted(build()), ["res://addons/mun/mun.gd", "res://main.gd", "res://main.tscn", "res://project.godot"])
 
     def test_the_sample_s_entry_is_the_engine_asked_for_each_time(self):
         # make compares dates; the two engines have the same target. Asking

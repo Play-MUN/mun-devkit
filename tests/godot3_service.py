@@ -13,6 +13,7 @@ It listens at SOCKET, reads one request line and answers as CASE says:
     over         the same one byte longer, sent whole
     over-split   the same, sent in two parts
     odd-bytes    a valid answer whose `bytes` is not a number
+    half-bytes   a valid answer whose `bytes` is not a whole number
     silent       no answer: the connection stays open until the game closes it"""
 
 import socket
@@ -48,6 +49,8 @@ def main(path: str, case: str) -> int:
                 connection.sendall(answer[LIMIT - 10:])
             elif case == "odd-bytes":
                 connection.sendall(b'{"type":"saved","ok":true,"bytes":"many"}\n')
+            elif case == "half-bytes":
+                connection.sendall(b'{"type":"saved","ok":true,"bytes":7.5}\n')
             # In every case, and for "silent" at once: until the game closes.
             while connection.recv(65536):
                 pass

@@ -346,6 +346,21 @@ class Sessions(Scratch):
         self.assertEqual((record["result"], record["exit_code"]), ("failed", 5))
         self.assertFalse(record["stop"]["requested"])
 
+    def test_what_counts_as_the_word(self):
+        # The state itself, with no process whose end could hide the answer.
+        ready = sim.STOP_STATES["ready"]
+        path = self.scratch / "ready"
+        self.assertFalse(ready(None, path))                       # nothing there
+        path.mkdir()
+        self.assertFalse(ready(None, path))                       # a folder
+        path.rmdir()
+        (self.scratch / "file").write_text("")
+        path.symlink_to(self.scratch / "file")
+        self.assertFalse(ready(None, path))                       # a link to a file
+        path.unlink()
+        path.write_text("")
+        self.assertTrue(ready(None, path))                        # a regular file
+
     def test_a_game_that_never_says_it_is_ready_is_not_stopped(self):
         record = self.session(self.game("sys.exit(4)\n"), stop_when="ready")
         self.assertEqual((record["result"], record["exit_code"]), ("failed", 4))

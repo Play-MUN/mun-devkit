@@ -57,7 +57,11 @@ def project_files(root: Path) -> List[Tuple[str, Path]]:
     return sorted(found)
 
 
-def write_pack(root: Path, out: Path) -> int:
+def write_pack(root: Path, out: Path, inside: int = 0) -> int:
+    """Write the pack and return how many files it holds. `inside` is where
+    the pack will start in a file that carries it after other data (an
+    executable with its pack at the end): the engine reads offsets from the
+    start of that file."""
     files = project_files(root)
     if not any(name in ("res://project.godot", "res://project.binary") for name, _ in files):
         raise ValueError(f"{root} is not a Godot project: no project.godot")
@@ -71,7 +75,8 @@ def write_pack(root: Path, out: Path) -> int:
     index, data = b"", b""
     for name, (_, path) in zip(names, files):
         content = path.read_bytes()
-        index += struct.pack("<I", len(name)) + name + struct.pack("<QQ", offset + len(data), len(content)) + bytes(16)
+        index += (struct.pack("<I", len(name)) + name + struct.pack("<QQ", inside + offset + len(data), len(content))
+                  + bytes(16))
         data += content + bytes(-len(content) % ALIGNMENT)
     out.write_bytes(header + index + bytes(offset - len(header) - len(index)) + data)
     return len(files)

@@ -158,7 +158,9 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 			printerr("mun: this engine build has no UNIX-socket stream; the console's save service cannot be reached")
 		return {"status": Status.UNAVAILABLE}
 	var request: PoolByteArray = ('{"type":"save","schema":%d,"data":%s}\n' % [schema, payload]).to_utf8()
-	var deadline := OS.get_ticks_msec() + int(max(timeout_ms, 1))
+	# The engine's count of microseconds: its count of milliseconds starts
+	# again after 49 days, and a deadline past that point would never come.
+	var deadline := OS.get_ticks_usec() + int(max(timeout_ms, 1)) * 1000
 	var peer = ClassDB.instance(_STREAM)
 	if peer.connect_to_host(_save_socket) != OK:
 		return {"status": Status.IO}
@@ -169,7 +171,7 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 			break
 		if state != _CONNECTING:
 			return {"status": Status.IO}
-		if OS.get_ticks_msec() >= deadline:
+		if OS.get_ticks_usec() >= deadline:
 			peer.disconnect_from_host()
 			return {"status": Status.TIMEOUT}
 		yield(get_tree(), "idle_frame")
@@ -181,7 +183,7 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 			return {"status": Status.IO}
 		sent += int(put[1])
 		if sent < request.size():
-			if OS.get_ticks_msec() >= deadline:
+			if OS.get_ticks_usec() >= deadline:
 				peer.disconnect_from_host()
 				return {"status": Status.TIMEOUT}
 			yield(get_tree(), "idle_frame")
@@ -210,7 +212,7 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 		elif peer.get_status() != _CONNECTED:
 			return {"status": Status.IO}          # closed without an answer
 		if end < 0:
-			if OS.get_ticks_msec() >= deadline:
+			if OS.get_ticks_usec() >= deadline:
 				peer.disconnect_from_host()
 				return {"status": Status.TIMEOUT}
 			if available <= 0:
@@ -229,7 +231,8 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 		# The card holds the save: that is what `ok` says. The size is a
 		# courtesy, and one that cannot be read does not undo the save.
 		var size = answer.get("bytes", 0)
-		return {"status": Status.OK, "bytes": int(size) if typeof(size) == TYPE_REAL and size >= 0 else 0}
+		var known: bool = typeof(size) == TYPE_REAL and size >= 0 and size == floor(size) and size <= 1 << 30
+		return {"status": Status.OK, "bytes": int(size) if known else 0}
 	var error = answer.get("error")
 	if typeof(error) != TYPE_DICTIONARY or typeof(error.get("code")) != TYPE_STRING or error["code"] == "":
 		return {"status": Status.PROTOCOL}

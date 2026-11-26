@@ -14,7 +14,6 @@ BUILD      ?= build
 ENGINE     ?= mun-godot3
 RELEASE    := $(shell sed -n 's/^frt=//p' $(MUN_DEVKIT)/engines/godot3/engine.pin)
 BUILT       = $(MUN_DEVKIT)/.local/godot3/$(RELEASE)/mun/$(ENGINE)
-GAME       := $(shell find game -type f)
 ADDON       = $(MUN_DEVKIT)/engines/godot3/addons/mun
 
 all: $(BUILD)/mun-godot3 $(BUILD)/content/game.pck licenses
@@ -35,11 +34,15 @@ $(BUILT):
 	@echo "The MUN build of the engine is not there: run engines/godot3/template/build.sh" >&2
 	@exit 1
 
+# Written again every time, from the folder as it is now: a file taken out
+# of the game since the last build must not stay in the pack, and make, which
+# looks at the files that exist, would not notice one that is gone.
+#
 # game/addons/mun is a link to the devkit's adapter, so that the sample has
 # the adapter as it is. The build environment sees this folder alone and the
 # link leads nowhere there: the project is staged with the adapter itself.
 # In your own game the adapter is a copy, and the folder is packed as it is.
-$(BUILD)/content/game.pck: $(GAME) $(ADDON)/mun.gd Makefile $(MUN_DEVKIT)/engines/godot3/template/pack.py
+$(BUILD)/content/game.pck: FORCE
 	rm -rf $(BUILD)/game
 	mkdir -p $(BUILD)/game $(BUILD)/content
 	cp -R game/. $(BUILD)/game/

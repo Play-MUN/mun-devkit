@@ -7,8 +7,10 @@ A Godot 3 game for MUN is two files. The entry is the engine, the same file
 for every game: the **MUN build** of
 [FRT](https://github.com/efornara/frt), the Godot 3 platform for
 single-board computers. The game itself is its pack, `game.pck`, in the
-card's content. One engine build is used and checked, the one named in
-[`engine.pin`](engine.pin).
+card's content. (A game may instead carry its pack inside the executable
+and keep other data in the content: the engine then starts as it always
+does. The sample and this page follow the two-file shape.) One engine build
+is used and checked, the one named in [`engine.pin`](engine.pin).
 
 | Part | State |
 | --- | --- |
@@ -83,8 +85,8 @@ things added:
 - **The devkit's hardening options**, the ones in `mk/hardening.mk`.
 
 The C library's vector math functions are left out, so the program links
-against `libSDL2-2.0.so.0`, `libm.so.6` and `libc.so.6` and nothing outside
-the profile's record. The engine is still compiled with its own fast-math
+against `libSDL2-2.0.so.0`, `libm.so.6`, `libc.so.6` and the loader,
+`ld-linux-aarch64.so.1`, and nothing outside the profile's record. The engine is still compiled with its own fast-math
 options; what leaving those functions out costs in speed was not measured.
 
 ## A game
@@ -154,5 +156,5 @@ and of what its build produces; if those change, the two scripts change too.
 `engines/godot3/fetch.sh` downloads FRT's own release of the same version,
 its release and debug files, into `.local/godot3/` and verifies them by
 SHA-512. The adapter is also tested with it: it starts, reads the session's
-facts and the restored save, and cannot save. It needs `libmvec.so.1`,
-which the profile's record does not list.
+facts and the restored save, and cannot save. Its release file needs
+`libmvec.so.1`, which the profile's record does not list.
