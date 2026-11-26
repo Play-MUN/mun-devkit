@@ -1,18 +1,21 @@
 # Godot 3
 
-For games made with Godot 3. Experimental. Checked with exactly one engine
-build, the one named in [`engine.pin`](engine.pin): a release of
+For games made with Godot 3. Experimental: everything below was seen in
+the session simulator, and nothing yet on a console.
+
+A Godot 3 game for MUN is two files. The entry is the engine, the same file
+for every game: the **MUN build** of
 [FRT](https://github.com/efornara/frt), the Godot 3 platform for
-single-board computers, for Linux ARM64. `fetch.sh` downloads it and
-verifies it by SHA-512. No other build has been tried; a report of one that
-works, or does not, is welcome.
+single-board computers. The game itself is its pack, `game.pck`, in the
+card's content. One engine build is used and checked, the one named in
+[`engine.pin`](engine.pin).
 
 | Part | State |
 | --- | --- |
-| `addons/mun/mun.gd`: session facts and the restored save, in GDScript | Tested with the pinned build against the session simulator |
-| Saving | **Not yet**: Godot 3 has no UNIX-socket stream, so `save_write` answers `UNAVAILABLE` |
-| `samples/hello-mun-godot3`: the probe (count, sound, exit) | Runs in the SDK environment, drawn off screen in software; never on a display or a console yet |
-| A packed game for a console | **Not yet**: see below |
+| `addons/mun/mun.gd`: session facts, restored save, acknowledged saves, in GDScript | Tested with the pinned build against the session simulator |
+| `template/`: the MUN build of the engine | Built from the pinned sources in the SDK environment; `mdk check` finds it hardened and inside the profile |
+| `samples/hello-mun-godot3`: the sample (count, sound, save, exit) | Builds, checks and runs in the simulator, drawn off screen in software |
+| On a console | **Not tried yet**: a display, a sound device, a controller, a real card |
 
 ## The adapter
 
@@ -39,74 +42,96 @@ func save_progress():
         hud.show_not_saved(result.get("code", ""))
 ```
 
-`save_write` always answers on a later frame, so it is called with `yield`
-today and will be once it saves. In the editor and in desktop builds every
-call reports `UNAVAILABLE`.
+`save_write` never blocks a frame and always answers on a later one, so it
+is called with `yield`. In the editor, in desktop builds and with any engine
+build other than the MUN one, every call reports `UNAVAILABLE`.
 
 Numbers come back from a save as floating point, as JSON has one number
 type in the engine: convert with `int()` what was saved as an integer.
 
+## The MUN build of the engine
+
+```sh
+./mdk env build                      # the SDK environment, once
+engines/godot3/template/build.sh     # a few minutes the first time
+```
+
+It leaves, in `.local/godot3/<release>/mun/`:
+
+| File | What it is |
+| --- | --- |
+| `mun-godot3` | The engine a game ships as its entry |
+| `mun-godot3-debug` | The same with script checks, for trying a game |
+| `licenses/` | The texts a game that ships the engine includes: Godot's licence and third-party notices, and FRT's licence |
+| `build.txt` | What was built: sources, options, the environment's versions, hashes |
+
+The sources are FRT's branch of Godot 3 and FRT itself, each as the archive
+of one commit, verified by SHA-512. They are built unchanged, with three
+things added:
+
+- **A stream for UNIX sockets** (`StreamPeerUDS`, in
+  `template/modules/mun`), which Godot 3 lacks and the console's save
+  service needs. A card's content is not executable, so a GDNative library
+  there could not be loaded: it has to be inside the engine.
+- **The game's pack taken from the card's content.** A console starts the
+  entry with no arguments, in the session's working directory. The engine
+  looks for its main pack inside the executable, beside it and in the
+  working directory, never in the content. Started with no arguments in a
+  session, this build is given `--main-pack $MUN_CONTENT_DIR/game.pck`, the
+  engine's own ordinary option. With any argument it starts as usual.
+- **The devkit's hardening options**, the ones in `mk/hardening.mk`.
+
+The C library's vector math functions are left out, so the program needs
+`libSDL2-2.0.so.0`, `libm.so.6` and `libc.so.6` and no library outside the
+profile's record.
+
+## A game
+
+[`samples/hello-mun-godot3`](../../samples/hello-mun-godot3) is the model:
+the Godot project in `game/`, and beside it a `mun-project.toml` whose
+entry is the engine and whose content holds the pack.
+
+```sh
+cd samples/hello-mun-godot3
+../../mdk build
+../../mdk check
+../../mdk sim --container --env SDL_VIDEODRIVER=offscreen --env SDL_AUDIODRIVER=dummy \
+    --env "MUN_HELLO_SCRIPT=up up save wait quit"
+```
+
+For your own game, export the pack with the Godot editor (Project > Export
+> Export PCK/Zip) and put it at `build/content/game.pck`. The sample's
+resources are text, so it uses `template/pack.py`, which packs a folder as
+it is and imports nothing.
+
+`mdk check` adds one remark for such a project: it did not see the engine
+being compiled, so the one option that leaves no mark in a program
+(stack-clash protection) is known from `build.txt` only.
+
+Two things about how the engine behaves, both seen in the simulator:
+
+- **Script errors.** The engine a game ships does not check scripts: an
+  error in one is not reported, and the script goes on with no defined
+  result. Run your game with `mun-godot3-debug` (`ENGINE` in the sample's
+  Makefile) before trusting a run with the other.
+- **A console's stop.** On SIGTERM the engine ends its loop and exits with
+  code 0, well within the console's three seconds. The game is not asked:
+  no quit request reaches it. Its nodes leave the tree as on any quit, so
+  `_exit_tree` is the last code that runs: keep it short, and do not start
+  a save there.
+
 ## Changing the engine build
 
 `engine.pin` is the only file that names the build: the FRT release, the
-engine version it reports and the hashes of its two files. To move to
-another one, change those lines, run `fetch.sh` and then the tests. A test
-fails if the version is written anywhere else in the repository.
+engine version it reports, the source archives and every hash. To move to
+another one, change those lines, run `fetch.sh` and `template/build.sh`,
+then the tests. A test fails if the version is written anywhere else in the
+repository.
 
-The pin has two files of the same build. The release file is what a game
-ships. It does not check scripts: an error in one is not reported, and the
-script goes on with no defined result. The debug file reports script
-errors, so the adapter's tests run with it. Try your own game with the
-debug file before trusting a run with the release one.
+## The stock build
 
-## What was seen with the pinned build
-
-In the SDK environment, with the session simulator. Nothing here was seen
-on a console.
-
-- **It starts with the profile's libraries.** The release file is a
-  position-independent executable of 30.6 MiB, under the 64 MiB a console
-  allows. It needs `libSDL2-2.0.so.0`, `libm.so.6`, `libmvec.so.1` and
-  `libc.so.6`, with glibc symbols up to 2.40. `libmvec.so.1` comes with
-  glibc and is not yet in this repository's record of `linux-arm64-gl-v0`.
-- **It draws.** FRT presents through SDL 2 and OpenGL ES, with no window
-  system of its own, which is what MUN OS's runtime profiles offer a game.
-  In the environment the probe draws off screen with Mesa's software
-  renderer; a real display has not been tried.
-- **A console's stop ends it cleanly.** On SIGTERM FRT ends its loop and
-  the process exits with code 0, in well under the console's three seconds.
-  The game is not asked: no quit request reaches it. Its nodes leave the
-  tree as on any quit, so `_exit_tree` is the last code that runs: keep it
-  short, and do not start a save there.
-
-## What a game for a console still needs
-
-None of this is in the repository yet.
-
-1. **Saving.** The console takes a save over a UNIX socket and answers
-   once the card holds it. Godot 3 has no stream for such a socket, and a
-   card's content is not executable, so a GDNative library there cannot be
-   loaded: the stream has to be a module compiled into the engine.
-2. **Starting the game's pack with no arguments.** A console starts one
-   executable with no arguments, in the session's working directory, and
-   the game's `game.pck` is in the card's content. The engine looks for its
-   main pack inside the executable, beside it and in the working directory:
-   none of them is the content. A small boot pack inside the executable
-   that loads `game.pck` afterwards comes too late for what the engine
-   reads before any script runs, such as the project's settings, its
-   translations and its audio bus layout. The engine has to take the main
-   pack from the content directory itself.
-3. **Hardening.** The stock release file has RELRO and a non-executable
-   stack, and lacks immediate binding and branch protection: a project
-   using it sets `hardening = "report"`.
-
-The first two lead to the same step: building the engine from pinned
-sources in the SDK environment, with a small module for the socket and the
-main pack taken from `MUN_CONTENT_DIR`. The same build can then be
-compiled with the devkit's hardening options.
-
-## Fetching the engine
-
-`engines/godot3/fetch.sh` downloads the pinned build's release and debug
-files into `.local/godot3/` and verifies them by SHA-512. It needs `curl`
-and `python3`.
+`engines/godot3/fetch.sh` downloads FRT's own release of the same version,
+its release and debug files, into `.local/godot3/` and verifies them by
+SHA-512. The adapter is also tested with it: it starts, reads the session's
+facts and the restored save, and cannot save. It needs `libmvec.so.1`,
+which the profile's record does not list.

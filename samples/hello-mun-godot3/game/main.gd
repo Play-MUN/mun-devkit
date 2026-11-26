@@ -4,7 +4,7 @@
 extends Control
 # MUN Hello for Godot 3: the same small game as the native sample, through
 # the Godot 3 adapter. A count the player changes, a sound on each change, a
-# save the console is asked for, and a clean exit.
+# save the console confirms, and a clean exit.
 #
 # Controls: Up/Down or the D-pad or left stick change the count; Enter,
 # Space or the south button save; Escape or the east button quit.

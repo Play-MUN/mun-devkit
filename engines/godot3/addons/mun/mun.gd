@@ -2,22 +2,22 @@
 # SPDX-License-Identifier: MIT-0
 
 extends Node
-# What a MUN console gives a game session, for Godot 3: the session's facts
-# and the save the console restored (MUN OS docs/runtime.md and
-# docs/saves.md).
+# What a MUN console gives a game session, for Godot 3: the session's
+# facts, the save the console restored, and acknowledged saves on the Game
+# Card (MUN OS docs/runtime.md and docs/saves.md).
 #
 # Add it as an autoload named `Mun`:
 #
 #     [autoload]
 #     Mun="*res://addons/mun/mun.gd"
 #
-# Saving is not here yet. The console takes a save over a UNIX socket, and
-# Godot 3 has no stream for one: `save_write` answers UNAVAILABLE until the
-# engine build carries that stream. Its shape is the final one, so a game
-# written against it now needs no change then.
+# It is GDScript only. The console takes a save over a UNIX socket, and
+# Godot 3 has no stream for one: the MUN build of the engine adds it
+# (StreamPeerUDS, engines/godot3/template). With any other build, the
+# editor's included, `save_write` answers UNAVAILABLE and nothing fails.
 #
 # Outside a MUN session (the editor, a desktop build) every fact is empty
-# and the save functions report UNAVAILABLE; nothing fails.
+# and the save functions report UNAVAILABLE.
 
 enum Status {
 	OK,
@@ -37,6 +37,12 @@ enum Status {
 const SAVE_MAX_BYTES := 65536
 const SAVE_FORMAT := "mun-save/1"
 const _SAVE_FILE_MAX_BYTES := 112 * 1024
+const _REPLY_MAX_BYTES := 4096
+# StreamPeerUDS and its states, by name and number: this script must also
+# load in an engine that has no such class.
+const _STREAM := "StreamPeerUDS"
+const _CONNECTING := 1
+const _CONNECTED := 2
 
 # True inside a MUN game session.
 var in_session := false
@@ -117,20 +123,22 @@ func save_load() -> Dictionary:
 
 
 # Asks the console to save `data` under the game's save `schema` (1 or
-# more). It never blocks a frame and always answers on a later one, so call
-# it with `yield`, from a node in the scene tree:
+# more) and waits for its answer without blocking frames. It always answers
+# on a later frame, so call it with `yield`, from a node in the scene tree:
 #
 #     var result = yield(Mun.save_write(state(), SAVE_SCHEMA), "completed")
 #
+# The console answers only once the card holds the save, or with the reason
+# it does not, so show "saved" only after OK.
+#
 # Returns a Dictionary: `status`; on OK, `bytes` (what the card now holds);
 # on REFUSED, `code` (the console's stable code: "no_space", "card_removed",
-# "save_busy", ...) and `message` (its sentence). Show "saved" only after
-# OK: the console answers only once the card holds the save.
-#
-# With an engine build that has no UNIX-socket stream, which is every build
-# today, the answer inside a session is UNAVAILABLE and nothing is written.
-# `timeout_ms` bounds the wait for the console's answer once there is one.
-# warning-ignore:unused_argument
+# "save_busy", ...) and `message` (its sentence). After TIMEOUT or IO the
+# outcome is unknown until the next start reads the save back. One save at
+# a time per session: a second request while one is in flight is refused by
+# the console with "save_busy". "save_failed" and "save_busy" are passing:
+# the console could not attend this request and nothing was written. Do not
+# retry in a loop; offer the save again at the game's next save point.
 func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 	yield(get_tree(), "idle_frame")
 	if schema < 1:
@@ -140,10 +148,84 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 		return {"status": Status.ARGUMENT}
 	if payload.to_utf8().size() > SAVE_MAX_BYTES:
 		return {"status": Status.TOO_LARGE}
-	if _save_socket != "" and not _said_no_stream:
-		_said_no_stream = true
-		printerr("mun: this engine build has no UNIX-socket stream; the console's save service cannot be reached")
-	return {"status": Status.UNAVAILABLE}
+	if _save_socket == "":
+		return {"status": Status.UNAVAILABLE}
+	if not ClassDB.class_exists(_STREAM):
+		if not _said_no_stream:
+			_said_no_stream = true
+			printerr("mun: this engine build has no UNIX-socket stream; the console's save service cannot be reached")
+		return {"status": Status.UNAVAILABLE}
+	var request: PoolByteArray = ('{"type":"save","schema":%d,"data":%s}\n' % [schema, payload]).to_utf8()
+	var deadline := OS.get_ticks_msec() + int(max(timeout_ms, 1))
+	var peer = ClassDB.instance(_STREAM)
+	if peer.connect_to_host(_save_socket) != OK:
+		return {"status": Status.IO}
+	while true:
+		peer.poll()
+		var state: int = peer.get_status()
+		if state == _CONNECTED:
+			break
+		if state != _CONNECTING:
+			return {"status": Status.IO}
+		if OS.get_ticks_msec() >= deadline:
+			peer.disconnect_from_host()
+			return {"status": Status.TIMEOUT}
+		yield(get_tree(), "idle_frame")
+	var sent := 0
+	while sent < request.size():
+		var put: Array = peer.put_partial_data(request.subarray(sent, request.size() - 1))
+		if put[0] != OK:
+			peer.disconnect_from_host()
+			return {"status": Status.IO}
+		sent += int(put[1])
+		if sent < request.size():
+			if OS.get_ticks_msec() >= deadline:
+				peer.disconnect_from_host()
+				return {"status": Status.TIMEOUT}
+			yield(get_tree(), "idle_frame")
+	var reply := PoolByteArray()
+	var end := -1
+	while end < 0:
+		peer.poll()
+		var available: int = peer.get_available_bytes()
+		if available > 0:
+			var chunk: Array = peer.get_partial_data(available)
+			if chunk[0] != OK:
+				peer.disconnect_from_host()
+				return {"status": Status.IO}
+			var bytes: PoolByteArray = chunk[1]
+			for index in bytes.size():
+				if bytes[index] == 10:
+					end = reply.size() + index
+					break
+			reply.append_array(bytes)
+			if end < 0 and reply.size() > _REPLY_MAX_BYTES:
+				peer.disconnect_from_host()
+				return {"status": Status.PROTOCOL}
+		elif peer.get_status() != _CONNECTED:
+			return {"status": Status.IO}          # closed without an answer
+		elif OS.get_ticks_msec() >= deadline:
+			peer.disconnect_from_host()
+			return {"status": Status.TIMEOUT}
+		else:
+			yield(get_tree(), "idle_frame")
+	peer.disconnect_from_host()
+	if end == 0:
+		return {"status": Status.PROTOCOL}
+	var parsed := JSON.parse(reply.subarray(0, end - 1).get_string_from_utf8())
+	if parsed.error != OK or typeof(parsed.result) != TYPE_DICTIONARY:
+		return {"status": Status.PROTOCOL}
+	var answer: Dictionary = parsed.result
+	var kind = answer.get("type")
+	if typeof(kind) != TYPE_STRING or kind != "saved" or typeof(answer.get("ok")) != TYPE_BOOL:
+		return {"status": Status.PROTOCOL}
+	if answer["ok"]:
+		var size = answer.get("bytes", 0)
+		return {"status": Status.OK, "bytes": int(size) if typeof(size) == TYPE_REAL else 0}
+	var error = answer.get("error")
+	if typeof(error) != TYPE_DICTIONARY or typeof(error.get("code")) != TYPE_STRING or error["code"] == "":
+		return {"status": Status.PROTOCOL}
+	return {"status": Status.REFUSED, "code": error["code"], "message": str(error.get("message", ""))}
 
 
 # A short name for a status, for logs.

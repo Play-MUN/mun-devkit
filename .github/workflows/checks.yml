@@ -57,7 +57,7 @@ jobs:
         run: make analyse
       - name: ShellCheck
         if: runner.os == 'Linux'
-        run: shellcheck engines/godot/fetch.sh engines/godot3/fetch.sh
+        run: shellcheck engines/godot/fetch.sh engines/godot3/fetch.sh engines/godot3/template/build.sh
 
   check-full:
     name: make check-full (ubuntu-24.04-arm)
@@ -86,6 +86,17 @@ jobs:
         run: |
           engines/godot/fetch.sh
           engines/godot3/fetch.sh
+      # Building the engine takes minutes: its result is kept between runs,
+      # under a key made of everything it is built from.
+      - name: The MUN build of the Godot 3 engine, if kept
+        id: godot3
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9  # v6.1.0
+        with:
+          path: .local/godot3/*/mun
+          key: godot3-mun-${{ hashFiles('engines/godot3/engine.pin', 'engines/godot3/template/**', 'tools/env/Dockerfile', 'mk/hardening.mk') }}
+      - name: The MUN build of the Godot 3 engine
+        if: steps.godot3.outputs.cache-hit != 'true'
+        run: engines/godot3/template/build.sh
       - name: The analysers, pinned by hash
         run: make dev-tools
       - name: make check-full

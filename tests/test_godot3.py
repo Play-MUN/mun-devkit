@@ -2,84 +2,57 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """The Godot 3 adapter (engines/godot3/addons/mun) and the Godot 3 probe,
-run by the engine build named in engines/godot3/engine.pin, in the session
-simulator inside the SDK environment, drawing off screen with Mesa's
-software renderer.
+run by the stock engine build named in engines/godot3/engine.pin, in the
+session simulator inside the SDK environment, drawing off screen with
+Mesa's software renderer.
 
-What this establishes: that build starts with the profile's libraries, the
-adapter's GDScript reads the session's facts and the restored save, the
-probe draws, and a console's stop ends the engine with exit code 0. It runs
-the project from its folder, not a packed game, and the stock build cannot
-save: nothing here covers a card, a sound device or a controller.
+What this establishes: the stock build starts with the profile's
+libraries, the adapter's GDScript reads the session's facts and the
+restored save, the probe draws, and a console's stop ends the engine with
+exit code 0. It runs the project from its folder, not a packed game, and
+the stock build cannot save: the MUN build of the engine does both
+(tests/test_godot3_build.py). Nothing here covers a card, a sound device
+or a controller.
 
-Two files of the same build are used. The release file is what a game
-ships, and it does not check scripts: an error in one passes unseen and the
-script goes on with whatever is there. The debug file reports the error, so
-the adapter's own logic is run with it; a test that names no build uses it.
+Two files of the same build are used. The release file does not check
+scripts: an error in one passes unseen and the script goes on with whatever
+is there. The debug file reports the error, so the adapter's own logic is
+run with it; a test that names no build uses it.
 
 Skipped, with the reason, without the environment or the engine
 (`engines/godot3/fetch.sh`)."""
 
 import json
 import shutil
-import subprocess  # nosec B404: runs mdk and git as a developer would
-import sys
-import tempfile
+import subprocess  # nosec B404: runs git as a developer would
 import unittest
-from pathlib import Path
 
-from support import ROOT, isolate_git, needs
-
-from mdk import container
-from mdk.errors import MdkError
+from godot3 import LOCAL, PIN, PIN_FILE, PROJECT, Sessions, environment
+from support import ROOT, needs
 
 GIT = shutil.which("git")
-PIN_FILE = ROOT / "engines" / "godot3" / "engine.pin"
-
-
-def pin() -> dict:
-    lines = PIN_FILE.read_text(encoding="utf-8").splitlines()
-    return dict(line.split("=", 1) for line in lines if "=" in line and not line.startswith("#"))
-
-
-PIN = pin()
-ENGINES = {kind: ROOT / ".local" / "godot3" / PIN["frt"] / f"frt_{PIN['frt']}_arm64_{kind}" for kind in ("release", "debug")}
-PROJECT = """[project]
-name = "hello-mun-godot3-dev"
-[card]
-id = "mun.hellogodotthree"
-title = "MUN Hello (Godot 3)"
-version = "0.1.0"
-profile = "linux-arm64-gl-v0"
-[build]
-run = "true"
-entry = "run.sh"
-"""
+ENGINES = {kind: LOCAL / f"frt_{PIN['frt']}_arm64_{kind}" for kind in ("release", "debug")}
 RUN = """#!/bin/sh
-cp -rL /opt/mun-devkit/samples/hello-mun-godot3 "$HOME/project"
+cp -rL /opt/mun-devkit/samples/hello-mun-godot3/game "$HOME/project"
 exec /opt/mun-devkit/.local/godot3/{release}/{file} --path "$HOME/project"
 """
-# No display and no sound device in the environment: SDL draws to memory.
-OFF_SCREEN = ("--env", "SDL_VIDEODRIVER=offscreen", "--env", "SDL_AUDIODRIVER=dummy")
 
 
 def ready() -> str:
     if not all(engine.is_file() for engine in ENGINES.values()):
         return f"FRT {PIN['frt']} is not fetched (run engines/godot3/fetch.sh)"
-    try:
-        if not container.image_exists():
-            return "the SDK environment is not built (run `./mdk env build`)"
-    except MdkError as exc:
-        return exc.message
-    return ""
+    return environment()
 
 
 @needs("" if GIT else "git is not installed")
 class Pin(unittest.TestCase):
     def test_the_engine_build_is_named_in_one_file(self):
         # Moving to another build is a change to engine.pin and nothing else.
-        self.assertEqual(sorted(PIN), ["base", "frt", "godot", "sha512_debug", "sha512_release"])
-        self.assertEqual((len(PIN["sha512_release"]), len(PIN["sha512_debug"])), (128, 128))
+        self.assertEqual(sorted(PIN), ["base", "frt", "frt_source", "godot", "godot_source", "sha512_debug",
+                                       "sha512_frt_source", "sha512_godot_source", "sha512_release"])
+        for name, value in PIN.items():
+            if name.startswith("sha512_"):
+                self.assertEqual(len(value), 128, name)
         number = PIN["godot"].split("-")[0]                   # the digits of the engine's version
         self.assertTrue(PIN["frt"].startswith(number), PIN)
         tracked = subprocess.run(  # nosec B603: the git found on PATH, no shell, with fixed arguments
@@ -100,34 +73,15 @@ class Pin(unittest.TestCase):
 
 
 @needs(ready())
-class Godot3Probe(unittest.TestCase):
-    def setUp(self):
-        isolate_git(self)
-        # Inside the devkit so that the environment can reach it; a development
-        # stand-in for a packed game: the entry starts the engine on the project.
-        self.project = Path(tempfile.mkdtemp(prefix="godot3-probe-", dir=str(ROOT / ".local")))
-        self.addCleanup(shutil.rmtree, self.project, True)
-        (self.project / "mun-project.toml").write_text(PROJECT)
-        (self.project / "build").mkdir()
-        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodotthree"
+class Godot3Probe(Sessions):
+    """The stock build of the engine, started on the probe's folder: a
+    development stand-in for a packed game."""
 
     def session(self, script, *options, build="debug"):
+        (self.project / "mun-project.toml").write_text(PROJECT + 'entry = "run.sh"\n')
         (self.project / "run.sh").write_text(RUN.format(release=PIN["frt"], file=ENGINES[build].name))
         (self.project / "run.sh").chmod(0o755)
-        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
-                   "--timeout", "240", "--env", f"MUN_HELLO_SCRIPT={script}", *OFF_SCREEN, *options]
-        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
-            command, capture_output=True, text=True, timeout=900)
-        # The engine prints to standard output, before the record.
-        start = done.stdout.rfind("\n{\n")
-        try:
-            return json.loads(done.stdout[start:]), done.stdout[:start] + done.stderr
-        except ValueError:
-            self.fail(f"no session record:\n{done.stdout}\n{done.stderr}")
-
-    def card_holds(self, text):
-        self.save.mkdir(parents=True)
-        (self.save / "save.json").write_text(text)
+        return self.simulate("--env", f"MUN_HELLO_SCRIPT={script}", *options)
 
     def test_the_engine_build_is_the_pinned_one_and_the_session_s_facts_reach_gdscript(self):
         for build in ("debug", "release"):
@@ -177,9 +131,9 @@ class Godot3Probe(unittest.TestCase):
                 self.assertEqual(record["result"], "exited")
 
     def test_the_stock_build_cannot_save_and_the_game_is_told_so_without_stopping(self):
-        # Godot 3 has no UNIX-socket stream. Until the engine build carries
-        # one, a save is answered UNAVAILABLE on a later frame, the console is
-        # never asked, and the game goes on.
+        # Godot 3 has no UNIX-socket stream; the MUN build of the engine adds
+        # it. With the stock build a save is answered UNAVAILABLE on a later
+        # frame, the console is never asked, and the game goes on.
         record, log = self.session("up save wait up quit")
         self.assertIn('save requested: {"count":1,"saves":1}', log)
         self.assertIn("save not confirmed: unavailable", log)
