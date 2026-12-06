@@ -14,6 +14,25 @@ from support import PATIENCE, SAVES, Scratch, ask, attended, connect, save_line
 from mdk import sim
 
 
+class SessionOptions(Scratch):
+    def test_structured_and_positional_launch_give_the_same_game_environment(self):
+        probe = self.scratch / "probe"
+        probe.write_text('#!/bin/sh\n[ "$MUN_DISPLAY_MODE" = 1280x720 ] && [ "$PROBE" = yes ] && '
+                         '[ -f "$MUN_CONTENT_DIR/asset" ] && [ "$MUN_CARD_ID" = mun.test ]\n')
+        (self.scratch / "asset").write_text("sample")
+        profile = "linux-arm64-gl-v0"
+        card = self.card()
+        old = sim.run_session(probe, card, profile, self.scratch, "1280x720", {"PROBE": "yes"},
+                              False, None, PATIENCE, root=self.scratch)
+        launch = sim.Launch(probe, profile, content=self.scratch, display="1280x720",
+                            extra_env={"PROBE": "yes"}, root=self.scratch)
+        new = sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE))
+        for result in (old, new):
+            self.assertEqual(result["result"], "exited")
+            self.assertFalse(result["stop"]["requested"])
+            self.assertEqual(result["saves"], [])
+
+
 class SaveRequests(Scratch):
     def test_a_save_is_confirmed_once_the_card_holds_it(self):
         card = self.card()

@@ -185,11 +185,11 @@ def cmd_sim(args) -> int:
             raise MdkError("E-ARGUMENT", f"--env needs NAME=VALUE, not {item!r}.")
         extra[name] = value
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
-    record = sim.run_session(found.entry, card, found.card["profile"], content=found.content,
-                             display=args.display, extra_env=extra, console_env=args.console_env,
-                             stop_after=args.stop_after, timeout=args.timeout, fail=sim.parse_fail(args.fail),
-                             save_delay=args.save_delay or 0.0, log=log, stop_when=args.stop_when,
-                             hold_saves=args.hold_saves)
+    launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=args.display,
+                        extra_env=extra, console_env=args.console_env)
+    policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
+    faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
+    record = sim.simulate(card, launch, policy, faults, log)
     print(json.dumps(record, indent=2) if args.json else sim.describe(record))
     return 0 if record["result"] == "exited" and not record["stop"].get("killed") else 3
 

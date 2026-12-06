@@ -43,6 +43,7 @@ import tempfile
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
@@ -523,6 +524,32 @@ def _result_of(returncode: int) -> Dict[str, Any]:
     return {"result": "crashed", "signal": name}
 
 
+@dataclass(frozen=True)
+class Launch:
+    entry: Path
+    profile: str
+    content: Optional[Path] = None
+    display: Optional[str] = "1920x1080"
+    extra_env: Optional[Dict[str, str]] = None
+    console_env: bool = False
+    root: Optional[Path] = None
+
+
+@dataclass(frozen=True)
+class StopPolicy:
+    """Relative times in seconds. A requested stop takes precedence over a simultaneous timeout."""
+    after: Optional[float] = None
+    timeout: Optional[float] = None
+    when: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class SaveFaults:
+    fail: Optional[Dict[str, int]] = None
+    delay: float = 0.0
+    hold: bool = False
+
+
 def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path] = None,
                 display: Optional[str] = "1920x1080", extra_env: Optional[Dict[str, str]] = None,
                 console_env: bool = False, stop_after: Optional[float] = None, timeout: Optional[float] = None,
@@ -538,17 +565,27 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
     `hold_saves` makes the card keep each save unanswered while the session
     lasts. `timeout` is the simulator's own bound for a run nobody stops,
     after which the game is ended the same way and the record says so."""
+    launch = Launch(entry, profile, content=content, display=display, extra_env=extra_env,
+                    console_env=console_env, root=root)
+    return simulate(card, launch, StopPolicy(after=stop_after, timeout=timeout, when=stop_when),
+                    SaveFaults(fail=fail, delay=save_delay, hold=hold_saves), log)
+
+
+def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
+             faults: SaveFaults = SaveFaults(), log: Callable[[str], None] = print) -> Dict[str, Any]:
+    """Run one session, draining pending writes before returning the record."""
+    profile, stop_when = launch.profile, policy.when
     if stop_when not in STOP_STATES:
         raise MdkError("E-ARGUMENT", f"Unknown state to stop at: {stop_when!r}.",
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
     if profile not in PROFILE_ENVIRONMENT:
         raise MdkError("E-PROFILE", f"Unknown runtime profile {profile!r}.",
                        "The console knows: " + ", ".join(PROFILE_ENVIRONMENT) + ".")
-    entry = Path(entry)
+    entry = Path(launch.entry)
     if not entry.is_file():
         raise MdkError("E-ENTRY", f"The entry {entry} does not exist.", "Build the project first (`mdk build`).")
     # A short path: a UNIX socket's name is limited to about 100 bytes.
-    holder = tempfile.mkdtemp(prefix="mun-", dir=str(root) if root else None)
+    holder = tempfile.mkdtemp(prefix="mun-", dir=str(launch.root) if launch.root else None)
     session = "s" + uuid.uuid4().hex[:10]
     dest = Path(holder) / session
     work = dest / "work"
@@ -562,19 +599,19 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
         record["restore"] = card.restore(work / "save.json")
         facts = {"CARD_ID": card.info["id"], "CONTENT_VERSION": card.info["version"], "SESSION": session,
                  "RUNTIME_PROFILE": profile, "SAVE_FILE": str(work / "save.json"), "SAVE_SOCKET": str(dest / "save.sock")}
-        if content is not None:
-            facts["CONTENT_DIR"] = str(Path(content).resolve())
-        if display and profile == "linux-arm64-gl-v0":
-            facts["DISPLAY_MODE"] = display
+        if launch.content is not None:
+            facts["CONTENT_DIR"] = str(Path(launch.content).resolve())
+        if launch.display and profile == "linux-arm64-gl-v0":
+            facts["DISPLAY_MODE"] = launch.display
         environment = {"MUN_" + name: value for name, value in facts.items()}
         environment["HOME"] = str(work)
         environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-        if console_env:
+        if launch.console_env:
             environment.update(PROFILE_ENVIRONMENT[profile])
-        environment.update(extra_env or {})
-        gate = SaveGate(dest / "save.sock", card, session, fail=fail, save_delay=save_delay, hold=hold_saves,
+        environment.update(launch.extra_env or {})
+        gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
+                        hold=faults.hold,
                         log=lambda line: log(f"session {session}: {line}"))
-        reached = STOP_STATES[stop_when]
         started = time.monotonic()
         try:
             process = subprocess.Popen(  # nosec B603: the developer's own entry, no arguments, no shell: running it is what a session is
@@ -585,27 +622,7 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
                                "A MUN game is an AArch64 Linux program; run it in the SDK's environment "
                                "with `mdk sim --container`.", str(exc))
             raise MdkError("E-START", f"The game could not be started: {exc}.")
-        stop: Dict[str, Any] = {"requested": False}
-        deadline = None if stop_after is None else started + stop_after
-        limit = None if timeout is None else started + timeout
-        while process.poll() is None:
-            now = time.monotonic()
-            reason = "stop" if (deadline is not None and now >= deadline) or reached(gate) else \
-                     "timeout" if limit is not None and now >= limit else None
-            if reason is None:
-                time.sleep(0.02)
-                continue
-            stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
-            asked = time.monotonic()
-            process.send_signal(signal.SIGTERM)
-            try:
-                process.wait(timeout=STOP_GRACE)
-                stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
-                stop["killed"] = False
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-                stop["killed"] = True
+        stop = _wait_for_exit(process, started, policy, gate)
         gate.end_session()
         record.update(_result_of(process.returncode))
         record["seconds"] = round(time.monotonic() - started, 3)
@@ -617,6 +634,32 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
             gate.close()
         shutil.rmtree(holder, ignore_errors=True)
     return record
+
+
+def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate) -> Dict[str, Any]:
+    reached = STOP_STATES[policy.when]
+    stop: Dict[str, Any] = {"requested": False}
+    deadline = None if policy.after is None else started + policy.after
+    limit = None if policy.timeout is None else started + policy.timeout
+    while process.poll() is None:
+        now = time.monotonic()
+        reason = "stop" if (deadline is not None and now >= deadline) or reached(gate) else \
+                 "timeout" if limit is not None and now >= limit else None
+        if reason is None:
+            time.sleep(0.02)
+            continue
+        stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
+        asked = time.monotonic()
+        process.send_signal(signal.SIGTERM)
+        try:
+            process.wait(timeout=STOP_GRACE)
+            stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
+            stop["killed"] = False
+        except subprocess.TimeoutExpired:
+            process.kill()
+            process.wait()
+            stop["killed"] = True
+    return stop
 
 
 def parse_fail(values: Optional[List[str]]) -> Dict[str, int]:
