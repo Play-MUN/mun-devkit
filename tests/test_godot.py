@@ -14,6 +14,7 @@ Skipped, with the reason, without the environment or the engine
 (`engines/godot/fetch.sh`)."""
 
 import json
+import re
 import shutil
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
@@ -21,6 +22,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from godot3 import fingerprint
+from pictures import pixel, read_png
 from support import ROOT, isolate_git, needs
 
 from mdk import container
@@ -243,6 +246,85 @@ class GodotCard(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("E-PROFILE-BETA", done.stdout + done.stderr)
         self.assertEqual(list((self.project / "build").glob("*.img")), [])
+
+
+@needs(built())
+class GodotWayland(unittest.TestCase):
+    """The sample as it is, its project untouched: it asks for a Wayland
+    display, and the simulator gives the session one. The renderer is the
+    engine's Vulkan one on Mesa's software device: what is under test is
+    that the game draws and is shown, not a console's GPU."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.project = Path(tempfile.mkdtemp(prefix="godot-wayland-", dir=str(ROOT / ".local"))) / "hello-mun-godot"
+        cls.addClassCleanup(shutil.rmtree, cls.project.parent, True)
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot", cls.project, symlinks=True,
+                        ignore=shutil.ignore_patterns("build"))
+        cls.game = fingerprint(cls.project / "game")
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
+            [sys.executable, str(ROOT / "mdk"), "build", "--project", str(cls.project)],
+            capture_output=True, text=True, timeout=900)
+        if done.returncode != 0:
+            raise AssertionError(done.stdout + done.stderr)
+
+    def setUp(self):
+        isolate_git(self)
+        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+
+    def session(self, script, *options):
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--timeout", "240", "--env", f"MUN_HELLO_SCRIPT={script}", *options]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        try:
+            return json.loads(done.stdout), done.stderr
+        except ValueError:
+            self.fail(f"standard output is not one JSON value:\n{done.stdout}\n{done.stderr}")
+
+    def test_the_project_under_test_is_the_sample_s_own(self):
+        self.assertEqual(self.game, fingerprint(ROOT / "samples" / "hello-mun-godot" / "game"))
+        self.assertIn('driver.linuxbsd="wayland"', (self.project / "game" / "project.godot").read_text(encoding="utf-8"))
+
+    def test_it_draws_through_the_session_s_display_server_and_is_shown(self):
+        record, log = self.session("up up idle:20 ready idle:100000", "--fresh", "--stop-when", "ready",
+                                   "--screenshot", "build/screen.png")
+        said = re.search(r"Vulkan (\d+)\.(\d+)\.\d+ - Forward Mobile - Using Device #0: (.+)", log)
+        self.assertIsNotNone(said, log)
+        self.assertGreaterEqual((int(said.group(1)), int(said.group(2))), (1, 3))
+        self.assertIn("video Wayland", log)
+        self.assertEqual((record["display"]["lost"], record["display"]["screenshot"]), (False, "/work/build/screen.png"))
+        # The display server's own picture: the sample's bar along the top, its background, and text.
+        width, height, rows = read_png(self.project / "build" / "screen.png")
+        self.assertEqual((width, height), (1920, 1080))
+        self.assertEqual(pixel(rows, 960, 5), (227, 154, 99))           # the accent bar, #E39A63
+        self.assertEqual(pixel(rows, 10, 500), (22, 32, 43))            # the background, #16202B
+        self.assertGreater(len({pixel(rows, x, y) for y in range(0, height, 37) for x in range(0, width, 41)}), 2)
+        # Stopped while drawing under the display server: the engine's own quit, in time.
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
+
+    def test_it_saves_and_restores_while_it_draws(self):
+        record, log = self.session("up up up save wait quit", "--fresh")
+        self.assertEqual(record["result"], "exited")
+        self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 3, "saves": 1})
+        record, log = self.session("up save wait quit")
+        self.assertIn("restore: ok (count 3, saves 1)", log)
+
+    def test_stopped_again_and_again_while_drawing_it_ends_cleanly_each_time(self):
+        # The engine's exit under Wayland could wait for ever (the fix in template/patches).
+        for attempt in range(4):
+            with self.subTest(attempt=attempt):
+                record, _ = self.session("up ready idle:100000", "--fresh", "--stop-when", "ready")
+                self.assertEqual((record["result"], record["exit_code"], record["stop"]["killed"]), ("exited", 0, False))
+
+    def test_its_own_quit_while_drawing_ends_cleanly_each_time(self):
+        for attempt in range(4):
+            with self.subTest(attempt=attempt):
+                record, _ = self.session("up idle:10 quit", "--fresh")
+                self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+                self.assertFalse(record["stop"]["requested"])
 
 
 if __name__ == "__main__":

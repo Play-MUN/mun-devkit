@@ -8,7 +8,7 @@ is welcome.
 | Part | State |
 | --- | --- |
 | `addons/mun/mun.gd`: session facts, restored save, acknowledged saves, in GDScript | Tested with the pinned engine build against the session simulator |
-| `samples/hello-mun-godot`: the sample (count, sound, save, exit) | Builds with `mdk build`: the engine as entry, the exported pack as content. Runs in the simulator with the engine's headless display; never drawn on a display here |
+| `samples/hello-mun-godot`: the sample (count, sound, save, exit) | Builds with `mdk build`: the engine as entry, the exported pack as content. In the simulator it draws through the session's display server with the engine's Vulkan renderer on a software device, and the server's own screenshot shows it; never on a real display |
 | `template/`: the MUN build of the engine | Built from the release's source archive in the SDK environment. In the simulator it starts the game's pack from the card's content with no arguments, saves, and ends cleanly on SIGTERM; `mdk check` finds it hardened |
 | A disk for a console | **Not yet**: a Godot 4 game needs a display server, and the profile that gives one is a beta MUN OS has not accepted. See below |
 
@@ -69,7 +69,8 @@ cannot use, with three things added:
   (`template/patches/`): the engine's thread that waits on the display
   could be left waiting for ever when the game closed. It follows the change
   proposed to the engine (godotengine/godot#123946) and goes when a release
-  carries it. Not seen here: the simulator has no display server.
+  carries it. In the simulator, under its display server, the sample was
+  stopped four times and quit four times in a row, each ending with status 0.
 
 and the devkit's hardening options. The program links against `libm.so.6`
 and `libc.so.6` only; everything else the engine opens by name once it
@@ -82,6 +83,18 @@ the Godot project in `game/` with one export preset, and beside it a
 `mun-project.toml` whose entry is the engine and whose content is the pack.
 `mdk build` exports the pack with the pinned editor
 (`template/export-pack.sh`) and checks the result.
+
+```sh
+cd samples/hello-mun-godot
+../../mdk build
+../../mdk sim --container --env "MUN_HELLO_SCRIPT=up up save wait quit"
+../../mdk sim --container --stop-when ready --screenshot build/screen.png \
+    --env "MUN_HELLO_SCRIPT=up up idle:20 ready idle:100000"
+```
+
+The simulator gives the session a display server of its own, as a console
+would, and the second line leaves the server's picture of the screen in
+`build/screen.png`.
 
 ## Not settled
 
@@ -97,8 +110,9 @@ the Godot project in `game/` with one export preset, and beside it a
   `mdk sim --container --libraries` lists what a run did load and what of
   it the profile does not promise. With the headless display used in the
   simulator the list is short and says little about a console.
-- **A display, sound, a controller, and the exit fix under a compositor**:
-  not tried here.
+- **A real display, a GPU, sound and a controller**: not tried here. The
+  simulator's display server has no screen and its Vulkan device is
+  software.
 
 ## Fetching the engine
 

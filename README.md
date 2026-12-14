@@ -52,6 +52,7 @@ a console's hardware.
 | Sample `samples/hello-mun` (SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | Builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer |
 | Godot 4 (`engines/godot`): a GDScript adapter and a build of the engine for MUN | For Godot 4.7, with exactly one build: 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. No disk yet: a Godot 4 game needs a display server, and the profile that gives one is a beta MUN OS has not accepted ([more](engines/godot/README.md)) |
 | Godot 3 (`engines/godot3`): a GDScript adapter and a build of the engine for MUN | Experimental. One engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator; nothing was tried on a console ([more](engines/godot3/README.md)) |
+| A display server and Vulkan 1.3 (**beta**, off unless a project asks for it) | MUN OS has proposed, and not accepted, a profile in which a game draws through a display server and may use Vulkan 1.3. A project that names `linux-arm64-wayland-v0` can be built and checked against the devkit's reading of it, and `mdk sim --container` gives its session a display server of its own (Weston, with no screen) and a software Vulkan device: `samples/hello-vulkan` and the Godot 4 sample draw there, and the display server's own screenshot shows it. No disk is made for it, and nothing about a console's GPU is known from this. OpenGL and the profiles a released MUN OS has are unchanged |
 | Other engines | Nothing yet |
 
 The runtime profiles are MUN OS's and are provisional there: its documents
@@ -211,6 +212,7 @@ mdk sim --container --hold-saves --stop-when saving   # stopped while a save is 
 mdk sim --container --stop-when saved    # stopped once the card holds a save
 mdk sim --container --stop-when ready    # stopped once the game has created the file named in its MUN_SIM_READY_FILE
 mdk sim --container --libraries          # what the game loads while it runs, and what of it the profile does not promise
+mdk sim --container --screenshot build/screen.png --stop-when ready   # a profile with a display server: its own picture of the screen
 mdk sim --fresh                          # start from a card with no save
 ```
 
@@ -283,6 +285,7 @@ mk/hardening.mk        the options a console program is compiled with
 contracts/profiles/    what mdk checks a build against, per runtime profile
 samples/hello-mun/     the native sample
 samples/hello-mun-godot/   the same small game as a Godot project
+samples/hello-vulkan/      the smallest program that draws with Vulkan 1.3, with no engine (beta)
 engines/godot/         the Godot adapter, and how to fetch the pinned engine
 samples/hello-mun-godot3/  the same small game as a Godot 3 project
 engines/godot3/        the Godot 3 adapter, and the build of the engine for MUN

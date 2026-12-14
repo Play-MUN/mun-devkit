@@ -55,6 +55,7 @@ ejecutado en el hardware de una consola.
 | Ejemplo `samples/hello-mun` (SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | Compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa |
 | Godot 4 (`engines/godot`): un adaptador en GDScript y una compilación del motor para MUN | Para Godot 4.7, con una sola versión exacta: 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Todavía sin disco: un juego de Godot 4 necesita un servidor de pantalla, y el perfil que lo da es una beta que MUN OS no ha aceptado ([más](engines/godot/README.md)) |
 | Godot 3 (`engines/godot3`): un adaptador en GDScript y una compilación del motor para MUN | Experimental. Una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador; nada se ha probado en una consola ([más](engines/godot3/README.md)) |
+| Servidor de pantalla y Vulkan 1.3 (**beta**, desactivado salvo que un proyecto lo pida) | MUN OS ha propuesto, y no ha aceptado, un perfil en el que un juego dibuja a través de un servidor de pantalla y puede usar Vulkan 1.3. Un proyecto que nombra `linux-arm64-wayland-v0` puede compilarse y comprobarse contra la lectura que el devkit hace de él, y `mdk sim --container` da a su sesión un servidor de pantalla propio (Weston, sin pantalla detrás) y un dispositivo Vulkan por software: `samples/hello-vulkan` y el ejemplo de Godot 4 dibujan ahí, y la captura del propio servidor lo muestra. No se hace disco para él, y de esto no se sabe nada de la GPU de una consola. OpenGL y los perfiles que tiene un MUN OS publicado no cambian |
 | Otros motores | Nada todavía |
 
 Los perfiles de ejecución son de MUN OS y allí son provisionales: sus
@@ -227,6 +228,7 @@ mdk sim --container --hold-saves --stop-when saving   # detenido con un guardado
 mdk sim --container --stop-when saved    # detenido cuando la tarjeta ya tiene una partida
 mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el archivo que nombra su MUN_SIM_READY_FILE
 mdk sim --container --libraries          # lo que el juego carga al ejecutarse, y qué parte no promete el perfil
+mdk sim --container --screenshot build/screen.png --stop-when ready   # un perfil con servidor de pantalla: su propia imagen de la pantalla
 mdk sim --fresh                          # empezar con una tarjeta sin partida
 ```
 
@@ -301,6 +303,7 @@ mk/hardening.mk        the options a console program is compiled with
 contracts/profiles/    what mdk checks a build against, per runtime profile
 samples/hello-mun/     the native sample
 samples/hello-mun-godot/   the same small game as a Godot project
+samples/hello-vulkan/      the smallest program that draws with Vulkan 1.3, with no engine (beta)
 engines/godot/         the Godot adapter, and how to fetch the pinned engine
 samples/hello-mun-godot3/  the same small game as a Godot 3 project
 engines/godot3/        the Godot 3 adapter, and the build of the engine for MUN
