@@ -181,6 +181,68 @@ class Sound(Scratch):
         _, told = self.session(self.scratch / "none", ALSA_CONFIG_PATH="/dev/null")
         self.assertEqual(told, "/dev/null")
 
+    # What the game is given besides the device: who OpenAL Soft is to ask, and a runtime folder and whose it is.
+    ALSO = ('#!/bin/sh\nprintf "%s\\n%s\\n" "${ALSOFT_DRIVERS:-unset}" "${XDG_RUNTIME_DIR:-unset}" > "$TOLD"\n'
+            '[ -z "$XDG_RUNTIME_DIR" ] || ls -ld "$XDG_RUNTIME_DIR" | cut -c1-10 >> "$TOLD"\n')
+
+    def also(self, cards, **launch):
+        probe = self.scratch / "probe"
+        probe.write_text(self.ALSO)
+        told = self.scratch / "told"
+        extra = {"TOLD": str(told), **launch.pop("extra_env", {})}
+        with mock.patch.object(sim, "SOUND_CARDS", cards):
+            record = sim.simulate(self.card(), sim.Launch(probe, "linux-arm64-gl-v0", extra_env=extra, root=self.scratch,
+                                                          **launch), sim.StopPolicy(timeout=PATIENCE))
+        self.assertEqual(record["result"], "exited")
+        return told.read_text().splitlines()
+
+    def test_the_silent_session_asks_openal_for_alsa_and_has_a_runtime_folder_of_its_own(self):
+        drivers, runtime, mode = self.also(self.scratch / "none")
+        self.assertEqual((drivers, mode), ("alsa", "drwx------"))
+        self.assertTrue(runtime.startswith(str(self.scratch)))              # the session's own, gone with it
+        self.assertFalse(Path(runtime).exists())
+
+    def test_with_a_sound_card_neither_is_given(self):
+        (self.scratch / "cards").write_text(" 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n")
+        self.assertEqual(self.also(self.scratch / "cards"), ["unset", "unset"])
+
+    def test_what_the_run_or_the_console_s_session_says_of_them_stays(self):
+        asked = self.scratch / "asked"
+        asked.mkdir(mode=0o750)
+        drivers, runtime, mode = self.also(self.scratch / "none",
+                                           extra_env={"ALSOFT_DRIVERS": "null", "XDG_RUNTIME_DIR": str(asked)})
+        self.assertEqual((drivers, runtime, mode), ("null", str(asked), "drwxr-x---"))
+        # The profile's own session names ALSA for OpenAL Soft: with --console-env that is what the game has,
+        # card or no card.
+        named = sim.profile_record("linux-arm64-gl-v0")["session"]["environment"]["ALSOFT_DRIVERS"]
+        (self.scratch / "cards").write_text(" 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n")
+        for cards in (self.scratch / "none", self.scratch / "cards"):
+            self.assertEqual(self.also(cards, console_env=True)[0], named)
+
+    def test_a_session_with_a_display_server_has_that_server_s_folder(self):
+        class Server:
+            runtime = self.scratch / "the server's"
+
+            def environment(self):
+                return {"XDG_RUNTIME_DIR": str(self.runtime), "WAYLAND_DISPLAY": "wayland-0"}
+
+            def alive(self):
+                return True
+
+            def stop(self):
+                return True
+
+        Server.runtime.mkdir(mode=0o700)
+        probe = self.scratch / "probe"
+        probe.write_text(self.ALSO)
+        told = self.scratch / "told"
+        with mock.patch.object(sim, "SOUND_CARDS", self.scratch / "none"), \
+                mock.patch.object(sim.display_server, "start", return_value=Server()):
+            record = sim.simulate(self.card(), sim.Launch(probe, "linux-arm64-wayland-v0", extra_env={"TOLD": str(told)},
+                                                          root=self.scratch), sim.StopPolicy(timeout=PATIENCE))
+        self.assertEqual((record["result"], record["sound"]["device"]), ("exited", "silent"))
+        self.assertEqual(told.read_text().splitlines()[1], str(Server.runtime))
+
 
 class SaveRequests(Scratch):
     def test_a_save_is_confirmed_once_the_card_holds_it(self):
