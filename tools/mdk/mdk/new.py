@@ -136,10 +136,15 @@ def _publish(destination: Path, fill: Callable[[Path], None]) -> Path:
     return destination
 
 
-def _kept(destination: Path, cause: Union[MdkError, OSError], kept: List[Path]) -> MdkError:
+def _kept(destination: Path, cause: Union[MdkError, OSError], kept: List[placing.Kept]) -> MdkError:
     """The failure `cause`, said again for a folder that could not be left as
     it was found: no promise that the same command will now work."""
-    names = ", ".join(os.path.relpath(path, destination) for path in kept)
+    def said(found: placing.Kept) -> str:
+        origin, where = (os.path.relpath(path, destination) for path in found)
+        # One that could not be put back under its own name is where it was examined, at the same path.
+        return origin if where == origin else f"{origin} (it could not be put back: it is now at {where})"
+
+    names = ", ".join(said(found) for found in kept)
     remedy = (f"These were changed or added in {destination} while the project was being made, and were kept as they "
               f"are: {names}. Everything else of this attempt was taken back. The folder is not empty now: look at "
               "them, then empty it or name another directory.")

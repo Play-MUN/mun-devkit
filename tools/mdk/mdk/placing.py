@@ -31,6 +31,13 @@ class _Put(NamedTuple):
     identity: Tuple[int, int]            # device and inode, as made
 
 
+class Kept(NamedTuple):
+    """Something that stayed after taking back: the name it had in the
+    destination, and where it is now (the same, unless it could not go back)."""
+    origin: Path
+    where: Path
+
+
 def _identity(found: os.stat_result) -> Tuple[int, int]:
     return found.st_dev, found.st_ino
 
@@ -82,42 +89,50 @@ class Placement:
             os.fchmod(descriptor, mode)
         self._unfinished = None
 
-    def take_back(self) -> List[Path]:
+    def take_back(self) -> List[Kept]:
         """Remove what this run placed and nobody touched since. Returns what
-        stayed instead: every path that was changed, replaced or added under
-        a folder of this run's, or that could not be examined. Empty means
-        the destination holds nothing of this attempt."""
-        kept: List[Path] = []
+        stayed instead: everything that was changed, replaced or added under
+        a folder of this run's, or that could not be examined, each with
+        where it is now. Empty means the destination holds nothing of this
+        attempt."""
+        kept: List[Kept] = []
         for put in reversed(self._put):          # a folder after what it holds
             try:
                 kept.extend(self._remove(put, kept))
             except OSError:                      # not known to be ours any more: it stays
-                kept.append(put.target)
+                kept.append(Kept(put.target, put.target))
         self._put.clear()
-        try:
-            os.rmdir(self._aside)
-        except OSError:                          # never made, or it holds something already reported
-            pass
+        # Of the folder things were examined in, only what still holds something stays.
+        for folder, _, _ in os.walk(self._aside, topdown=False):
+            try:
+                os.rmdir(folder)
+            except OSError:
+                pass
         return sorted(kept)
 
-    def _remove(self, put: _Put, kept: List[Path]) -> List[Path]:
+    def _remove(self, put: _Put, kept: List[Kept]) -> List[Kept]:
         """Take one entry back; gives what stays in its place."""
         try:
             now = os.lstat(put.target)
         except FileNotFoundError:
             return []
         if _identity(now) != put.identity:       # saved over, or something else by that name: never moved
-            return [put.target]
+            return [Kept(put.target, put.target)]
         if stat.S_ISDIR(now.st_mode):
             try:
                 os.rmdir(put.target)             # only ever an empty one
             except OSError:
-                return [path for path in sorted(put.target.iterdir()) if path not in kept]
+                known = {found.where for found in kept}
+                return [Kept(path, path) for path in sorted(put.target.iterdir()) if path not in known]
             return []
         # Looking and then removing would leave a moment for a save to land in between. So the name is taken
         # out of the folder first, whatever it holds by now, and what was taken is examined where nothing else writes.
-        os.makedirs(self._aside, mode=0o700, exist_ok=True)
-        held = self._aside / put.target.name
+        # Each entry has a place of its own there, at its own path: two files of one name in different folders
+        # never meet, and a file that has to stay there is found where its path says.
+        held = self._aside / put.target.relative_to(self.destination)
+        os.makedirs(held.parent, mode=0o700, exist_ok=True)
+        if os.path.lexists(held):                # nothing of this run's is there; whatever it is, it is not replaced
+            return [Kept(put.target, put.target)]
         try:
             os.rename(put.target, held)
         except FileNotFoundError:
@@ -125,7 +140,7 @@ class Placement:
         if self._as_made(held, put):
             os.unlink(held)
             return []
-        return [self._give_back(held, put.target)]
+        return [Kept(put.target, self._give_back(held, put.target))]
 
     def _as_made(self, held: Path, put: _Put) -> bool:
         found = os.lstat(held)

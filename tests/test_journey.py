@@ -373,24 +373,44 @@ class NewProject(unittest.TestCase):
                     self.assertIn(kept[0], failed.exception.remedy)
                     self.assertNotIn("nothing of this attempt was left behind", failed.exception.remedy)
 
-    def test_an_edited_file_that_cannot_go_back_to_its_name_is_kept_where_it_was_examined(self):
-        # A file system without hard links: the edited file cannot be returned without the risk of replacing.
-        folder = self.scratch / "no-links"
-        folder.mkdir()
+    def test_edited_files_that_cannot_go_back_to_their_names_are_each_kept_and_found_where_the_error_says(self):
+        """A file system without hard links: an edited file cannot be returned
+        to its name without the risk of replacing, so it stays where it was
+        examined. Two files of one name in different folders, as a game may
+        well have, with neither, one or both edited meanwhile."""
+        for name in ("content", "src"):
+            (self.template / name / "notes.txt").write_text(f"the sample's {name}/notes.txt")
+        both = ("content/notes.txt", "src/notes.txt")
+        for links in (False, True):
+            for edited in ((), both[1:], both[:1], both):
+                with self.subTest(links=links, edited=edited):
+                    folder = self.scratch / f"links-{links}-{len(edited)}-{'-'.join(edited).replace('/', '_')}"
+                    folder.mkdir()
 
-        def edits_then_fails():
-            (folder / "Makefile").write_text("theirs")
-            self.no_room()
+                    def edits_then_fails(folder=folder, edited=edited):
+                        for path in edited:
+                            (folder / path).write_text(f"their {path}")
+                        self.no_room()
 
-        fired = self.at(folder / "tests", edits_then_fails)
-        refusal = OSError(errno.EPERM, os.strerror(errno.EPERM))
-        with mock.patch.object(new.placing.os, "link", side_effect=refusal), self.assertRaises(MdkError) as failed:
-            self.create(folder)
-        self.assertTrue(fired)
-        left = self.tree(folder)
-        self.assertEqual((len(left), Path(left[0]).name), (1, "Makefile"))
-        self.assertEqual((folder / left[0]).read_text(), "theirs")
-        self.assertIn(left[0], failed.exception.remedy)                          # said where it is now
+                    fired = self.at(folder / "tests", edits_then_fails)
+                    refusal = OSError(errno.EPERM, os.strerror(errno.EPERM))
+                    link = mock.patch.object(new.placing.os, "link", side_effect=None if links else refusal,
+                                             wraps=os.link if links else None)
+                    with link, self.assertRaises(MdkError) as failed:
+                        self.create(folder)
+                    self.assertTrue(fired)
+                    left = self.tree(folder)
+                    # Every edit is there to be read, and nothing else is.
+                    self.assertEqual(sorted((folder / path).read_text() for path in left),
+                                     sorted(f"their {path}" for path in edited))
+                    for path in left:
+                        self.assertIn(path, failed.exception.remedy)             # said where it is now
+                    for path in edited:
+                        self.assertIn(path, failed.exception.remedy)             # and which file of the project it was
+                        where = path if links else next(now for now in left if now.endswith("-kept/" + path))
+                        self.assertEqual((folder / where).read_text(), f"their {path}")
+                    if not edited:
+                        self.assertIn("nothing of this attempt was left behind", failed.exception.remedy)
 
     def test_a_file_cut_short_while_it_is_written_is_taken_back(self):
         folder = self.scratch / "cut-short"
