@@ -32,6 +32,7 @@ the connection without an answer. `no_space` here is an injected answer, not
 a full file system."""
 
 import errno
+import functools
 import json
 import os
 import selectors
@@ -642,13 +643,10 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                                "A MUN game is an AArch64 Linux program; run it in the SDK's environment "
                                "with `mdk sim --container`.", str(exc))
             raise MdkError("E-START", f"The game could not be started: {exc}.")
-        shot = None
         taken: Dict[str, Any] = {}
+        shot: Optional[Callable[[], Any]] = None
         if compositor is not None and launch.screenshot is not None:
-            server, target = compositor, Path(launch.screenshot)
-
-            def shot() -> None:
-                taken["ok"] = server.screenshot(target)
+            shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), taken)
         stop = _wait_for_exit(process, started, policy, gate, ready, shot)
         gate.end_session()
         record.update(_result_of(process.returncode))
@@ -671,6 +669,10 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             gate.close()
         shutil.rmtree(holder, ignore_errors=True)
     return record
+
+
+def _take_picture(server: "display_server.Compositor", target: Path, taken: Dict[str, Any]) -> None:
+    taken["ok"] = server.screenshot(target)
 
 
 def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, ready: Path,
