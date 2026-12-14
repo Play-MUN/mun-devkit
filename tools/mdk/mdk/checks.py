@@ -253,9 +253,15 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
     if not card["title"].strip() or len(card["title"]) > validate.TITLE_MAX_CHARS:
         errors.append(MdkError("E-CARD-TITLE", "card.title is empty or longer than "
                                f"{validate.TITLE_MAX_CHARS} characters."))
-    if card["profile"] not in validate.PROFILES:
+    # A beta profile is one no released MUN OS knows: that is said once, as a remark (below).
+    if card["profile"] not in validate.PROFILES and project.profile["stage"] == "accepted":
         errors.append(MdkError("E-PROFILE", f"This MUN OS revision's validator does not know the profile "
                                f"{card['profile']!r}.", "It knows: " + ", ".join(validate.PROFILES) + "."))
+    if project.profile["stage"] != "accepted":
+        warnings.append(MdkError(
+            "W-PROFILE-BETA", f"The profile {project.profile['profile']} is a beta: {project.profile['status']}.",
+            "Use it to try a build early. What it promises may change, and a disk for it cannot be made "
+            "until a released MUN OS accepts it."))
     entry_errors, entry_warnings, entry = check_entry(project.entry, project.profile)
     errors += entry_errors
     warnings += entry_warnings

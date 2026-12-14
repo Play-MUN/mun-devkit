@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from . import loaded
 from .errors import MdkError
 from .project import profile_record
 
@@ -538,6 +539,7 @@ class Launch:
     extra_env: Optional[Dict[str, str]] = None
     console_env: bool = False
     root: Optional[Path] = None
+    libraries: bool = False        # ask the loader what the game loads (loaded.py)
 
 
 @dataclass(frozen=True)
@@ -584,7 +586,8 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     if stop_when not in STOP_STATES:
         raise MdkError("E-ARGUMENT", f"Unknown state to stop at: {stop_when!r}.",
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
-    session_of = profile_record(profile)["session"]
+    record_of = profile_record(profile)
+    session_of = record_of["session"]
     entry = Path(launch.entry)
     if not entry.is_file():
         raise MdkError("E-ENTRY", f"The entry {entry} does not exist.", "Build the project first (`mdk build`).")
@@ -615,6 +618,8 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         if launch.console_env:
             environment.update(session_of["environment"])
         environment.update(launch.extra_env or {})
+        if launch.libraries:
+            environment.update(loaded.environment(dest))
         gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
                         hold=faults.hold,
                         log=lambda line: log(f"session {session}: {line}"))
@@ -635,6 +640,8 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         record["stop"] = stop
         gate.wait_idle()                            # a write under way finishes, as the console accounts for it
         record["saves"] = list(gate.saves)
+        if launch.libraries:
+            record["libraries"] = loaded.judge(loaded.read(dest), record_of)
     finally:
         if gate is not None:
             gate.close()
@@ -707,4 +714,6 @@ def describe(record: Dict[str, Any]) -> str:
     lines = [f"session {record['session']}: {restored}",
              f"  game {ending} after {record['seconds']} s",
              f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")]
+    if "libraries" in record:
+        lines += loaded.describe(record["libraries"], record["profile"])
     return "\n".join(lines)

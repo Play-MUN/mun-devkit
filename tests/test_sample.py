@@ -83,6 +83,13 @@ class Sample(unittest.TestCase):
         self.assertIn("asked to stop", log)
         self.assertIn("exit 0", log)
 
+    def test_what_it_loads_while_it_runs_is_all_among_what_its_profile_promises(self):
+        record, _ = self.session("quit", "--libraries")
+        account = record["libraries"]
+        self.assertTrue(account["judged"])
+        self.assertIn("libSDL2-2.0.so.0", account["loaded"])
+        self.assertEqual(account["outside_profile"], [])
+
     def test_stop_after_asks_the_game_to_stop(self):
         # The option a person uses. At once: whether the game had installed
         # its handler yet is not this test's matter, only that it was asked.

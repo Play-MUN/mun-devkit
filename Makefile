@@ -8,6 +8,8 @@ PYTHON ?= python3
 MDK     = $(PYTHON) mdk
 VENV    = .local/venv
 PYTHON_SOURCES = mdk tools tests samples engines
+# Modules held to the formatter. A module joins when it is written or reworked.
+QUALITY_MODULES = tools/mdk/mdk/loaded.py tests/test_profiles.py tests/test_loaded.py
 
 check:
 	$(PYTHON) -m unittest discover -s tests -p 'test_*.py' -v
@@ -16,7 +18,8 @@ check:
 # The same tests as a gate: one that cannot run here fails instead of being
 # skipped. Needs the SDK environment, the sample's build, the engine and the
 # analysers (`make env sample dev-tools`, `engines/godot/fetch.sh`,
-# `engines/godot3/fetch.sh`, `engines/godot3/template/build.sh`).
+# `engines/godot3/fetch.sh`, `engines/godot3/template/build.sh`,
+# `engines/godot/template/build.sh`).
 check-full:
 	MDK_REQUIRE_ALL=1 $(PYTHON) -m unittest discover -s tests -p 'test_*.py'
 	$(MAKE) -C samples/hello-mun test BUILD=build/host
@@ -40,6 +43,8 @@ dev-tools:
 # that it knows no such rule: that log is shown only when the run fails.
 analyse:
 	$(VENV)/bin/pyflakes $(PYTHON_SOURCES)
+	$(VENV)/bin/ruff check -q $(PYTHON_SOURCES)
+	$(VENV)/bin/ruff format -q --check $(QUALITY_MODULES)
 	$(VENV)/bin/bandit -q -r $(PYTHON_SOURCES) 2>$(VENV)/bandit.log || { cat $(VENV)/bandit.log; exit 1; }
 	@echo "analyse: nothing unreviewed"
 

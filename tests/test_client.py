@@ -211,6 +211,40 @@ class Client(Scratch):
         document.update(changes)
         return (json.dumps({k: v for k, v in document.items() if v is not ...}, ensure_ascii=False) + "\n").encode("utf-8")
 
+    def test_no_damage_to_a_save_file_takes_the_client_out_of_its_statuses(self):
+        # A walk with a fixed seed over damaged copies of a good save: bytes
+        # changed, cut, repeated, nested deeper. Nothing here says what each
+        # one should give: only that the client answers with one of its own
+        # statuses and, on anything but OK, leaves the game's buffer alone.
+        # munc is built with the sanitizers, and run_munc fails on a crash or
+        # on any report of theirs.
+        import random
+        walk = random.Random(20261214)  # nosec B311: a repeatable walk for a test, not a secret
+        good = self.envelope()
+        statuses = set()
+        for _ in range(250):
+            damaged = bytearray(good)
+            for _ in range(walk.randint(1, 4)):
+                kind, at = walk.randrange(5), walk.randrange(len(damaged))
+                if kind == 0:
+                    damaged[at] = walk.randrange(256)
+                elif kind == 1:
+                    del damaged[at:at + walk.randint(1, 40)]
+                elif kind == 2:
+                    damaged[at:at] = damaged[at:at + walk.randint(1, 40)]
+                elif kind == 3:
+                    damaged[at:at] = walk.choice([b"[", b"{", b'"', b"\\", b"\x00", b"9" * 40, b"\xff\xfe"]) * walk.randint(1, 300)
+                else:
+                    damaged = damaged[:at]
+                if not damaged:
+                    damaged = bytearray(b" ")
+            got = self.run_munc(["load", str(walk.choice([16, 64, 4096]))], save_file=self.save_file(bytes(damaged)))
+            self.assertIn(got["status"], ("ok", "damaged", "too_large", "no_save"), bytes(damaged)[:120])
+            if got["status"] != "ok":
+                self.assertEqual(got["untouched"], "1", bytes(damaged)[:120])
+            statuses.add(got["status"])
+        self.assertIn("damaged", statuses)          # the walk did reach the paths it is for
+
     def test_no_save(self):
         self.assertEqual(self.run_munc(["load"])["status"], "unavailable")
         got = self.run_munc(["load"], save_file=self.scratch / "missing.json")

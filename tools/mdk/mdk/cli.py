@@ -161,7 +161,7 @@ def _sim_arguments(args) -> List[str]:
         passed += ["--fail", value]
     for value in args.env or []:
         passed += ["--env", value]
-    for flag in ("console_env", "json", "fresh", "hold_saves"):
+    for flag in ("console_env", "json", "fresh", "hold_saves", "libraries"):
         if getattr(args, flag):
             passed.append("--" + flag.replace("_", "-"))
     return passed
@@ -186,7 +186,7 @@ def cmd_sim(args) -> int:
         extra[name] = value
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
     launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=args.display,
-                        extra_env=extra, console_env=args.console_env)
+                        extra_env=extra, console_env=args.console_env, libraries=args.libraries)
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     record = sim.simulate(card, launch, policy, faults, log)
@@ -240,6 +240,8 @@ def parser() -> argparse.ArgumentParser:
                         "the save is written when the session ends")
     p.add_argument("--display", default="1920x1080", metavar="WxH", help="MUN_DISPLAY_MODE for a GL-profile game")
     p.add_argument("--env", action="append", metavar="NAME=VALUE", help="add a variable to the game's environment")
+    p.add_argument("--libraries", action="store_true",
+                   help="list what the game loads while it runs, and say which of it the profile does not promise")
     p.add_argument("--console-env", action="store_true",
                    help="also set the profile's device hints as a console does (KMS, ALSA)")
     p.add_argument("--fresh", action="store_true", help="start from a card with no save")

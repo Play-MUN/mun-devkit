@@ -281,6 +281,17 @@ class Godot3Card(Sessions):
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         self.assertEqual(self.on_the_card()["payload"], {"count": 2, "saves": 1})
 
+    def test_the_library_the_engine_opens_to_draw_is_reported_as_outside_the_profile(self):
+        # The engine asks SDL for OpenGL ES, and SDL opens libGLESv2.so.2 by
+        # name: nothing in the program says so, and the profile's packages do
+        # not bring it. The session's library report is what shows it.
+        record, _ = self.session("quit", "--libraries", build="release")
+        account = record["libraries"]
+        self.assertTrue(account["judged"])
+        outside = {found["library"]: found["package"] for found in account["outside_profile"]}
+        self.assertEqual(outside.get("libGLESv2.so.2"), "libgles2")
+        self.assertNotIn("libSDL2-2.0.so.0", outside)
+
     def test_content_without_a_pack_is_said_and_the_engine_does_not_start_a_game(self):
         (self.project / "build" / "content" / "game.pck").rename(self.project / "build" / "content" / "other.pck")
         record, log = self.session("quit", build="release")
