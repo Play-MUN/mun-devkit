@@ -627,6 +627,11 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         environment.update(launch.extra_env or {})
         if launch.libraries:
             environment.update(loaded.environment(dest))
+        if launch.screenshot is not None:
+            if session_of["display"] != "wayland":
+                raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
+                               "--screenshot is for a profile whose games draw through one.")
+            display_server.screenshot_target(Path(launch.screenshot))
         if session_of["display"] == "wayland":
             # The console gives such a game a display server of its own; so does the simulator.
             compositor = display_server.start(dest / "runtime", launch.display or "1920x1080")
@@ -665,7 +670,10 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             record["display"] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
                                  "lost": stop.get("reason") == "display_lost" or not compositor.alive()}
             if launch.screenshot is not None:
-                record["display"]["screenshot"] = str(launch.screenshot) if shot and taken.get("ok") else None
+                # Asked for by name: it is there, whole and new, or the record says why it is not.
+                failed = taken["failed"] if taken.get("asked") else "the game ended before it said it was ready"
+                record["display"]["screenshot"] = {"file": str(launch.screenshot), "taken": failed is None,
+                                                   **({} if failed is None else {"reason": failed})}
     finally:
         # Whatever ended this function (an error, an interruption), no game is
         # left running, no display server, no socket and no folder.
@@ -684,10 +692,12 @@ def status(record: Dict[str, Any]) -> int:
     exited with 0 by itself or on a stop, and the simulator's own parts held;
     3 when the game failed, crashed or had to be killed; 4 when the game's
     own result is good and the session is still not one to trust: its display
-    server was lost under it. The record has each of these apart."""
+    server was lost under it, or a picture asked for by name was not taken.
+    The record has each of these apart."""
     if record["result"] != "exited" or record["stop"].get("killed"):
         return 3
-    if record.get("display", {}).get("lost"):
+    shown = record.get("display", {})
+    if shown.get("lost") or not shown.get("screenshot", {"taken": True})["taken"]:
         return 4
     return 0
 
@@ -712,7 +722,7 @@ def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None
 
 
 def _take_picture(server: "display_server.Compositor", target: Path, taken: Dict[str, Any]) -> None:
-    taken["ok"] = server.screenshot(target)
+    taken["asked"], taken["failed"] = True, server.screenshot(target)
 
 
 def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, ready: Path,
@@ -792,6 +802,11 @@ def describe(record: Dict[str, Any]) -> str:
     if shown and shown["lost"]:
         lines.append("  E-SIM-DISPLAY-LOST the session's display server was lost while the game ran, and the session "
                      "was ended: this run says nothing good about the game, whatever its own exit")
+    picture = (shown or {}).get("screenshot")
+    if picture:
+        lines.append(f"  screenshot: {picture['file']}" if picture["taken"] else
+                     f"  E-SIM-SCREENSHOT the picture asked for was not taken: {picture['reason']}; {picture['file']} "
+                     "is as it was")
     if "libraries" in record:
         lines += loaded.describe(record["libraries"], record["profile"])
     return "\n".join(lines)

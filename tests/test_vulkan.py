@@ -75,7 +75,12 @@ class VulkanSample(unittest.TestCase):
         self.assertIn("hello-vulkan: first image shown", log)
         self.assertEqual(
             record["display"],
-            {"server": "weston, headless", "mode": "1920x1080", "lost": False, "screenshot": "/work/build/screen.png"},
+            {
+                "server": "weston, headless",
+                "mode": "1920x1080",
+                "lost": False,
+                "screenshot": {"file": "/work/build/screen.png", "taken": True},
+            },
         )
         # The display server's own picture of the screen: the whole of it is the colour the sample draws.
         width, height, rows = read_png(self.project / "build" / "screen.png")
@@ -110,6 +115,33 @@ class VulkanSample(unittest.TestCase):
         self.assertTrue(account["judged"])
         self.assertIn("libvulkan.so.1", account["loaded"])
         self.assertEqual((account["outside_profile"], account["unplaced"]), ([], []))
+
+    def test_a_folder_named_as_the_picture_is_refused_before_the_session(self):
+        (self.project / "build" / "shots").mkdir(exist_ok=True)
+        done = mdk(
+            "sim",
+            "--project",
+            str(self.project),
+            "--container",
+            "--json",
+            "--timeout",
+            "120",
+            "--stop-when",
+            "ready",
+            "--screenshot",
+            "build/shots",
+        )
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("E-SIM-SCREENSHOT", done.stderr)
+        self.assertNotIn("hello-vulkan:", done.stderr)  # the game was never started
+        self.assertEqual(list((self.project / "build" / "shots").iterdir()), [])
+
+    def test_its_display_lost_while_it_draws_ends_the_session_and_is_not_a_success(self):
+        done = mdk("sim", "--project", str(self.project), "--container", "--json", "--timeout", "120", "--lose-display")
+        record = json.loads(done.stdout)
+        self.assertTrue(record["display"]["lost"])
+        self.assertIn(done.returncode, (3, 4))  # the game's own end without a display is its own; never 0
+        self.assertEqual(done.returncode, 3 if record["result"] != "exited" or record["stop"].get("killed") else 4)
 
     def test_no_disk_is_made_for_it_yet(self):
         done = mdk("pack", "--project", str(self.project), timeout=300)

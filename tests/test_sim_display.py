@@ -16,7 +16,6 @@ import os
 import sys
 import threading
 import unittest
-from pathlib import Path
 from unittest import mock
 
 from support import PATIENCE, Scratch, save_line
@@ -49,11 +48,15 @@ def wait_for_ever():
 """
 HONOURS = "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
 IGNORES = "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
-SAVES = ("link = socket.socket(socket.AF_UNIX)\nlink.connect(os.environ['MUN_SAVE_SOCKET'])\n"
-         "link.sendall({line!r})\nanswer = link.recv(4096)\n")
+SAVES = (
+    "link = socket.socket(socket.AF_UNIX)\nlink.connect(os.environ['MUN_SAVE_SOCKET'])\n"
+    "link.sendall({line!r})\nanswer = link.recv(4096)\n"
+)
 
 
-class DisplayLost(Scratch):
+class Standing(Scratch):
+    """A session with the stand-in display server, and a way to see that nothing of it is left."""
+
     def setUp(self):
         super().setUp()
         server = self.scratch / "weston"
@@ -76,9 +79,12 @@ class DisplayLost(Scratch):
         def session():
             try:
                 outcome["record"] = sim.simulate(
-                    card, sim.Launch(entry, PROFILE, root=self.scratch, extra_env={"PID_FILE": str(self.pid_file)}, **launch),
-                    policy, log=lambda line: None)
-            except BaseException as exc:                  # a test looks at what ended the session
+                    card,
+                    sim.Launch(entry, PROFILE, root=self.scratch, extra_env={"PID_FILE": str(self.pid_file)}, **launch),
+                    policy,
+                    log=lambda line: None,
+                )
+            except BaseException as exc:  # a test looks at what ended the session
                 outcome["raised"] = exc
 
         worker = threading.Thread(target=session)
@@ -89,18 +95,22 @@ class DisplayLost(Scratch):
 
     def assert_nothing_is_left(self):
         pid = int(self.pid_file.read_text())
-        with self.assertRaises(ProcessLookupError):       # ended and waited for: not even a zombie of ours
+        with self.assertRaises(ProcessLookupError):  # ended and waited for: not even a zombie of ours
             os.kill(pid, 0)
         self.assertEqual([path.name for path in self.scratch.iterdir() if path.name.startswith("mun-")], [])
 
+
+class DisplayLost(Standing):
     def test_a_game_that_goes_on_without_its_display_is_ended_and_the_loss_is_the_session_s_result(self):
         _, outcome = self.run_game(HONOURS + "lose_the_display()\nwait_for_ever()\n")
         record = outcome["record"]
-        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
-                         (True, "display_lost", False))
-        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))       # the game's own result, kept
+        self.assertEqual(
+            (record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+            (True, "display_lost", False),
+        )
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))  # the game's own result, kept
         self.assertTrue(record["display"]["lost"])
-        self.assertEqual(sim.status(record), 4)                                        # and not a success
+        self.assertEqual(sim.status(record), 4)  # and not a success
         self.assertIn("E-SIM-DISPLAY-LOST", sim.describe(record))
         self.assert_nothing_is_left()
 
@@ -145,7 +155,109 @@ class DisplayLost(Scratch):
     def test_a_game_that_ends_by_itself_with_its_display_in_place(self):
         _, outcome = self.run_game("sys.exit(0)\n")
         record = outcome["record"]
-        self.assertEqual((record["stop"]["requested"], record["display"]["lost"], sim.status(record)), (False, False, 0))
+        self.assertEqual(
+            (record["stop"]["requested"], record["display"]["lost"], sim.status(record)), (False, False, 0)
+        )
+
+
+TOOL = """#!{python}
+import os, signal, sys
+{body}
+"""
+WRITES = "open('wayland-screenshot-1.png', 'wb').write({png!r} + b'the picture')\n"
+FAILS = "print('no output to capture', file=sys.stderr)\nsys.exit(1)\n"
+NEVER_ANSWERS = "signal.pause()\n"
+NOT_A_PICTURE = "open('wayland-screenshot-1.png', 'wb').write(b'not a picture')\n"
+
+
+class Screenshot(Standing):
+    """A picture asked for by name, with a stand-in for the display server's
+    screenshot tool: one that writes a picture, and ones that do not."""
+
+    READY = HONOURS + "say_ready()\nwait_for_ever()\n"
+
+    def tool(self, body):
+        if body is None:
+            found = {"weston": str(self.scratch / "weston")}
+        else:
+            program = self.scratch / "weston-screenshooter"
+            program.write_text(TOOL.format(python=sys.executable, body=body.format(png=display.PNG)))
+            program.chmod(0o755)
+            found = {"weston": str(self.scratch / "weston"), "weston-screenshooter": str(program)}
+        return mock.patch.object(display.shutil, "which", found.get)
+
+    def picture(self, body, target=None, game=None, patience=None):
+        target = target or self.scratch / "screen.png"
+        with (
+            self.tool(body),
+            mock.patch.object(display, "SCREENSHOT_PATIENCE", patience or display.SCREENSHOT_PATIENCE),
+        ):
+            _, outcome = self.run_game(game or self.READY, sim.StopPolicy(when="ready"), screenshot=target)
+        return target, outcome
+
+    def test_a_picture_taken_is_a_new_png_at_the_file_named_and_the_run_succeeds(self):
+        target = self.scratch / "screen.png"
+        target.write_bytes(b"from an earlier run")
+        target, outcome = self.picture(WRITES, target)
+        record = outcome["record"]
+        self.assertEqual(record["display"]["screenshot"], {"file": str(target), "taken": True})
+        self.assertEqual(target.read_bytes(), display.PNG + b"the picture")
+        self.assertEqual(sim.status(record), 0)
+        self.assertEqual([path.name for path in self.scratch.glob("screen.png*")], ["screen.png"])  # nothing beside it
+
+    def test_each_way_a_picture_is_not_taken_is_said_fails_the_run_and_keeps_the_earlier_file(self):
+        cases = (
+            (FAILS, None, "the screenshot tool failed: no output to capture"),
+            (NOT_A_PICTURE, None, "not a PNG"),
+            (None, None, "no screenshot tool here"),
+            (NEVER_ANSWERS, 0.2, "did not answer within 0.2 s"),
+            (WRITES, None, "before it said it was ready"),
+        )
+        for number, (body, patience, reason) in enumerate(cases):
+            with self.subTest(reason=reason):
+                target = self.scratch / f"screen-{number}.png"
+                target.write_bytes(b"from an earlier run")
+                game = "sys.exit(0)\n" if "before it said" in reason else None
+                target, outcome = self.picture(body, target, game, patience)
+                record = outcome["record"]
+                self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))  # the game's own result
+                self.assertFalse(record["display"]["screenshot"]["taken"])
+                self.assertIn(reason, record["display"]["screenshot"]["reason"])
+                self.assertEqual(sim.status(record), 4)
+                self.assertIn("E-SIM-SCREENSHOT", sim.describe(record))
+                self.assertEqual(target.read_bytes(), b"from an earlier run")
+                self.assert_nothing_is_left()
+
+    def test_a_folder_or_a_file_in_something_that_is_not_a_folder_is_refused_before_the_game_starts(self):
+        folder = self.scratch / "shots"
+        folder.mkdir()
+        (self.scratch / "plain").write_text("a file")
+        for target in (folder, self.scratch / "plain" / "screen.png", self.scratch / "missing" / "screen.png"):
+            with self.subTest(target=target.name):
+                _, outcome = self.picture(WRITES, target)
+                self.assertEqual(getattr(outcome.get("raised"), "code", None), "E-SIM-SCREENSHOT")
+                self.assertFalse(self.pid_file.exists())  # no game ran
+                self.assertEqual([path.name for path in self.scratch.iterdir() if path.name.startswith("mun-")], [])
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertEqual((self.scratch / "plain").read_text(), "a file")
+
+    def test_a_profile_with_no_display_server_has_no_picture_to_give(self):
+        entry = self.scratch / "entry"
+        entry.write_text(f"#!{sys.executable}\n")
+        entry.chmod(0o755)
+        with self.assertRaises(sim.MdkError) as refused:
+            sim.simulate(
+                self.card(),
+                sim.Launch(entry, "linux-arm64-v0", root=self.scratch, screenshot=self.scratch / "screen.png"),
+                log=lambda line: None,
+            )
+        self.assertEqual(refused.exception.code, "E-SIM-SCREENSHOT")
+
+    def test_a_run_that_asks_for_no_picture_ends_as_it_always_did(self):
+        with self.tool(FAILS):
+            _, outcome = self.run_game(self.READY, sim.StopPolicy(when="ready"))
+        self.assertNotIn("screenshot", outcome["record"]["display"])
+        self.assertEqual(sim.status(outcome["record"]), 0)
 
 
 if __name__ == "__main__":

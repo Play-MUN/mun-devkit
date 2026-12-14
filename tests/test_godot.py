@@ -293,7 +293,8 @@ class GodotWayland(unittest.TestCase):
         self.assertIsNotNone(said, log)
         self.assertGreaterEqual((int(said.group(1)), int(said.group(2))), (1, 3))
         self.assertIn("video Wayland", log)
-        self.assertEqual((record["display"]["lost"], record["display"]["screenshot"]), (False, "/work/build/screen.png"))
+        self.assertEqual((record["display"]["lost"], record["display"]["screenshot"]),
+                         (False, {"file": "/work/build/screen.png", "taken": True}))
         # The display server's own picture: the sample's bar along the top, its background, and text.
         width, height, rows = read_png(self.project / "build" / "screen.png")
         self.assertEqual((width, height), (1920, 1080))
@@ -304,6 +305,31 @@ class GodotWayland(unittest.TestCase):
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
                          (True, "stop", False))
+
+    def test_a_picture_asked_for_and_not_taken_fails_the_run_and_keeps_the_earlier_file(self):
+        # The game quits without ever saying it is ready: its own result is good, the request is not met.
+        earlier = self.project / "build" / "earlier.png"
+        earlier.write_bytes(b"an earlier picture")
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--fresh", "--timeout", "240", "--env", "MUN_HELLO_SCRIPT=up quit", "--screenshot", "build/earlier.png"]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        record = json.loads(done.stdout)                                   # still one JSON value
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual(record["display"]["screenshot"]["taken"], False)
+        self.assertIn("before it said it was ready", record["display"]["screenshot"]["reason"])
+        self.assertEqual(done.returncode, 4)
+        self.assertEqual(earlier.read_bytes(), b"an earlier picture")
+
+    def test_its_display_lost_while_it_draws_ends_the_session_and_is_not_a_success(self):
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--fresh", "--timeout", "240", "--env", "MUN_HELLO_SCRIPT=up ready idle:100000", "--lose-display"]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        record = json.loads(done.stdout)
+        self.assertTrue(record["display"]["lost"])
+        # What the engine does without its display is its own (it may end by a signal): never a success.
+        self.assertEqual(done.returncode, 3 if record["result"] != "exited" or record["stop"].get("killed") else 4)
 
     def test_it_saves_and_restores_while_it_draws(self):
         record, log = self.session("up up up save wait quit", "--fresh")
