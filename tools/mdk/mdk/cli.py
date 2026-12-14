@@ -223,8 +223,9 @@ def parser() -> argparse.ArgumentParser:
     command("doctor", cmd_doctor, "what this computer has and lacks")
     p = command("os", cmd_os, "the MUN OS revision the devkit works with")
     p.add_argument("action", choices=("fetch", "info", "reference"),
-                   help="fetch the pinned revision; say which revision is in use; or record the checkout named by "
-                        "--mun-os as this computer's development reference")
+                   help="fetch the pinned revision; say which revision is in use (information only: status 2 when "
+                        "the tools mdk reads differ, never a gate on the commit; `mdk check` with MDK_STRICT_PIN=1 is "
+                        "that gate); or record the checkout named by --mun-os as this computer's development reference")
     p.add_argument("--from", dest="source", metavar="PATH_OR_URL",
                    help="fetch from this repository instead of the one the lock names (a local clone avoids the network)")
     p = command("new", cmd_new, "start a project from the native sample")
@@ -239,6 +240,11 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     command("pack", cmd_pack, "make the card image and record it")
     p = command("sim", cmd_sim, "run the game in the session simulator")
+    p.epilog = ("exit status: 0 the game exited with 0 and everything asked of the simulator was done; "
+                "1 no session was run (an error, on standard error); "
+                "3 the game failed, crashed or had to be killed; "
+                "4 the game ended well but its display server was lost, or a picture or a loss of the display "
+                "that was asked for was not done (docs/errors.md)")
     p.add_argument("--container", action="store_true",
                    help="run inside the SDK environment (for an AArch64 Linux build on another host)")
     p.add_argument("--stop-after", type=float, metavar="SECONDS",
@@ -258,16 +264,18 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--env", action="append", metavar="NAME=VALUE", help="add a variable to the game's environment")
     p.add_argument("--screenshot", metavar="FILE",
                    help="for a profile with a display server: write the server's own picture of the screen to FILE "
-                        "(a PNG, in the project's folder) once the game says it is ready")
+                        "(a PNG, in the project's folder) once the game says it is ready; a picture not taken leaves "
+                        "FILE as it was and ends the run with status 4")
     p.add_argument("--lose-display", action="store_true",
                    help="for a profile with a display server: stop the server once the game says it is ready, to see "
-                        "what the game does; the session then ends with status 4")
+                        "what the game does. Never status 0: 3 if the game then fails or must be killed, 4 if it "
+                        "ends well, and 4 too if it ended before it was ready and the loss was never tried")
     p.add_argument("--libraries", action="store_true",
                    help="list what the game loads while it runs, and say which of it the profile does not promise")
     p.add_argument("--console-env", action="store_true",
                    help="also set the profile's device hints as a console does (KMS, ALSA)")
     p.add_argument("--fresh", action="store_true", help="start from a card with no save")
-    p.add_argument("--json", action="store_true", help="print the session record as JSON")
+    p.add_argument("--json", action="store_true", help="print the session record as JSON: the one value on standard output")
     return top
 
 

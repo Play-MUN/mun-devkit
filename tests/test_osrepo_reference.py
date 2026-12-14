@@ -9,7 +9,9 @@ The checkout used here is the one the tests run against. Recorded as a
 reference it must give the published lock's own facts when it is the pinned
 revision: that is the independent value these tests compare with."""
 
+import contextlib
 import hashlib
+import io
 import json
 import os
 import shutil
@@ -21,7 +23,7 @@ from unittest import mock
 
 from support import MUN_OS, needs
 
-from mdk import osrepo
+from mdk import cli, osrepo
 from mdk.errors import MdkError
 
 PUBLISHED = json.loads(osrepo.LOCK_FILE.read_text(encoding="utf-8"))
@@ -157,6 +159,20 @@ class Revision(Scratch):
             osrepo.require(str(self.os), quiet=True)
         self.assertEqual(refused.exception.code, "E-OS-PIN")
         self.assertIn(self.first, refused.exception.detail)
+
+    def test_os_info_describes_and_the_commands_that_need_the_revision_are_the_gate(self):
+        # Strict mode, another commit, the same tools: `mdk os info` says so and ends with 0;
+        # what refuses that revision is a command that needs it (`require`, as `mdk check` calls it).
+        self.launcher_only_commit()
+        said = io.StringIO()
+        with self.asking(strict=True):
+            with contextlib.redirect_stdout(said):
+                status = cli.main(["os", "info", "--mun-os", str(self.os)])
+            with self.assertRaises(MdkError) as refused:
+                osrepo.require(str(self.os), quiet=True)
+        self.assertEqual(status, 0)
+        self.assertIn(f"at another revision than {self.first[:12]}", said.getvalue())
+        self.assertEqual(refused.exception.code, "E-OS-PIN")
 
     def test_a_changed_tool_or_file_differs_committed_or_not(self):
         tree = next(iter(PUBLISHED["trees"]))

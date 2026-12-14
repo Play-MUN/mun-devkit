@@ -70,9 +70,9 @@ fails if `mdk` can say a code that is not here.
 | Code | When |
 | --- | --- |
 | `E-SIM-DISPLAY` | The game's profile gives it a display server, and the simulator could not start its own: there is none on this computer (use `--container`), or it did not come up. Also `--lose-display` with a profile that has no display server |
-| `E-SIM-DISPLAY-LOST` | The session's display server was lost while the game ran. The session is ended, and `mdk sim` ends with status 4 even if the game then exits with 0 |
+| `E-SIM-DISPLAY-LOST` | The session's display server was lost while the game ran. The session is ended. `mdk sim` ends with status 4 if the game then exits with 0, and with 3 if the game fails or has to be killed |
 | `E-SIM-NOT-DONE` | `--lose-display` was asked for and the game did not get to say it was ready (it ended first, or its display was lost by itself first): the loss was never tried. The game's own result is kept, and `mdk sim` ends with status 4, or with 3 if the game failed |
-| `E-SIM-SCREENSHOT` | `--screenshot` cannot be met: it names a folder or a file in something that is not one, the profile has no display server, or the picture was not taken (the game ended before it said it was ready, the tool failed or did not answer). The file named is left as it was, and `mdk sim` ends with status 4 |
+| `E-SIM-SCREENSHOT` | `--screenshot` cannot be met: it names a folder or a file in something that is not one, the profile has no display server, or the picture was not taken (the game ended before it said it was ready, the tool failed, wrote something that is not a whole PNG, or did not answer). A destination refused before the session ends `mdk sim` with status 1; a picture not taken ends it with 4. Either way the file named is left as it was |
 | `E-START` | The game could not be started |
 | `W-LIB-UNPLACED` | With `mdk sim --libraries`: the game loaded a library that no package of the SDK environment owns (one of the game's own, or one from a path of its own). `mdk` cannot say whether a console has it |
 | `W-LIB-LOADED` | With `mdk sim --libraries`: while it ran, the game loaded a library the profile does not promise. It was found only because the SDK environment has more in it than a console |
@@ -81,12 +81,22 @@ fails if `mdk` can say a code that is not here.
 
 | Status | Meaning |
 | --- | --- |
-| 0 | The game exited with 0, by itself or when it was stopped, and the simulator's own parts held |
-| 3 | The game failed, crashed, or had to be killed after the grace period |
-| 4 | The game's own result is good and the session is still not one to trust: its display server was lost, or a picture asked for with `--screenshot` was not taken |
-| 1 | The session could not be run: one of the errors above |
+| 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done |
+| 1 | The session was not run: a project, an option or a destination was refused before the game started (one of the errors above), or the simulator itself could not start |
+| 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3 |
+| 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, or a loss asked for with `--lose-display` was never tried because the game ended before it said it was ready |
 
-`mdk sim --json` gives each of these apart: `result` and `exit_code` or
-`signal` are the game's; `stop` says whether and why it was stopped;
-`display` says whether the display server was lost and, for a picture
-asked for, whether it was taken and why not.
+`mdk sim --json` gives each of these apart. Standard output is that one
+JSON value, or nothing when no session was run (status 1; the error is on
+standard error): `result` and `exit_code` or `signal` are the game's own; `stop`
+says whether and why it was stopped (`stop`, `timeout`, `display_lost`);
+`display.lost` says whether the display server was lost;
+`display.loss` (`requested`, `triggered`) and `display.screenshot` (`file`,
+`taken`, `reason`) say what was asked of the simulator and whether it was
+done.
+
+`mdk os info` only describes the MUN OS it finds: it ends with 2 when the
+tools mdk reads differ from the lock's, and with 0 otherwise, also in
+strict mode and also when the commit is another one with the same tools. To
+gate on the revision, use a command that needs it, such as `mdk check`
+with `MDK_STRICT_PIN=1`, which refuses anything but the very commit.
