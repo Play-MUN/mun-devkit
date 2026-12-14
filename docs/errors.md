@@ -61,6 +61,7 @@ fails if `mdk` can say a code that is not here.
 | `E-CONTENT` | The content folder does not exist, or the profile has no content |
 | `E-CONTENT-LINK` | The content holds a symbolic link; a disk holds files and folders only |
 | `E-CONTENT-ENTRY` | The content already has a file with the entry's name |
+| `E-GODOT-PACK` | A Godot 3 project's `game.pck`, as it stands in the content, is not a pack the engine would start a game from: missing, empty, another kind of file, cut short, exported by a newer Godot or by Godot 4, or without the project's settings. Looked at by `mdk check` and so by `mdk pack`, also when the file changed after the build. It reads no resource: a pack that passes can still lack what the game loads |
 | `W-CODE` | The content holds program code; a console never runs or loads anything from there |
 | `W-CARD-SIZE` | The entry and content nearly fill the disk's size |
 | `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no released MUN OS can read a disk made for it |

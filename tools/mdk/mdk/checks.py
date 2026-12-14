@@ -15,7 +15,7 @@ import shlex
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from . import elf, osrepo
+from . import elf, new, osrepo
 from .errors import MdkError
 from .project import Project
 
@@ -290,6 +290,10 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
         content_errors, content_warnings, content = check_content(project.content, project.entry.name)
         errors += content_errors
         warnings += content_warnings
+        # A game made with an engine has data only that engine can judge: the kind of project says which.
+        of_engine = new.ENGINES[new.engine_of(project.directory)].data
+        if of_engine is not None and not content_errors:
+            errors += of_engine(project.content)
     size_mib = card.get("size_mib")
     if entry and isinstance(size_mib, int):
         need = entry.get("size", 0) + content.get("bytes", 0)

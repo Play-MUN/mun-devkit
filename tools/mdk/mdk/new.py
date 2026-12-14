@@ -11,6 +11,7 @@ devkit's sample, and a later change to the sample does not reach it. It
 records the devkit revision it was started from (mun-devkit.lock.json)."""
 
 import functools
+import importlib.util
 import json
 import os
 import re
@@ -70,6 +71,8 @@ class Engine(NamedTuple):
     make_engine: Optional[str]              # the devkit's script that builds the engine, when there is one
     engine: Optional[Callable[[], Path]]    # where that build leaves it
     rewrite: Callable[..., None]
+    # What `mdk check` looks at in the game's data besides what it checks of every game: content folder -> findings.
+    data: Optional[Callable[[Path], List[MdkError]]] = None
 
 
 def _c(rewrite, name: str, title: str, card_id: str, relative: str) -> None:
@@ -110,6 +113,25 @@ def _godot(sample: str, sample_id: str, sample_title: str, said: str, adapter: s
     return fill
 
 
+def _godot3_pack(content: Path) -> List[MdkError]:
+    """The pack the engine is started with, as it stands in the content now.
+    The engine's folder knows the format (engines/godot3/template/pack.py);
+    this asks it, so that a build and a check cannot disagree."""
+    source = osrepo.DEVKIT_ROOT / "engines" / "godot3" / "template" / "pack.py"
+    spec = importlib.util.spec_from_file_location("mun_godot3_pack", source)
+    if spec is None or spec.loader is None:
+        raise MdkError("E-NEW-TEMPLATE", f"{source} cannot be loaded.", "The devkit's files and mdk disagree: report it.")
+    packs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(packs)
+    pack = content / "game.pck"
+    found = "there is no such file" if not pack.is_file() else packs.problem(pack)
+    if not found:
+        return []
+    return [MdkError("E-GODOT-PACK", f"content/{pack.name} is not a pack the engine starts a game from: {found}.",
+                     "The engine would start and find no game. Export the pack again with the Godot 3 editor "
+                     "(Project > Export > Export PCK/Zip), or build it from game/, then run `mdk build`.")]
+
+
 ENGINES: Dict[str, Engine] = {
     "c": Engine(
         "a program in C, with SDL and OpenGL ES", lambda: TEMPLATE,
@@ -127,7 +149,8 @@ ENGINES: Dict[str, Engine] = {
         "", "engines/godot3/template/build.sh",
         lambda: osrepo.DEVKIT_ROOT / ".local" / "godot3" / _pinned("engines/godot3/engine.pin", "frt") / "mun" / "mun-godot3",
         _godot("hello-mun-godot3", "mun.hellogodotthree", "MUN Hello (Godot 3)", "MUN Hello for Godot 3", "$(ADDON)",
-               "python3 $(MUN_DEVKIT)/engines/godot3/template/pack.py")),
+               "python3 $(MUN_DEVKIT)/engines/godot3/template/pack.py"),
+        data=_godot3_pack),
     "godot4": Engine(
         "a Godot 4 project (beta: it can be built and simulated, not packed yet)",
         lambda: osrepo.DEVKIT_ROOT / "samples" / "hello-mun-godot",

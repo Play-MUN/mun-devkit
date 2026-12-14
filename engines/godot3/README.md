@@ -122,6 +122,15 @@ the next build. The order is:
    written.
 4. After a change to the game, export again and build again.
 
+A file that is not a pack the engine would open is refused, by the build
+and again by `mdk check` and `mdk pack` on the copy in `build/content/`
+(`E-GODOT-PACK`): an empty file, another kind of file, one cut short, one
+exported by Godot 4 or by a Godot 3 newer than this engine, or one without
+the project's settings. The same question from a terminal is
+`python3 engines/godot3/template/pack.py --check FILE.pck`. It looks at
+the pack's header and index as the engine does when it opens one, and reads
+no resource: a pack that passes can still lack a scene the game loads.
+
 This order is tested with a pack made by the devkit's packer standing in
 for the editor's; an export of imported resources by a real Godot 3 editor
 was not tried here.

@@ -290,6 +290,36 @@ class Godot3Journey(EngineJourney, unittest.TestCase):
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("export the pack with the Godot editor first", refused.stdout + refused.stderr)
 
+    def test_a_file_that_is_no_pack_is_refused_before_it_can_reach_a_disk(self):
+        tool = self.printed[1].rsplit(" ", 1)[0]
+        settings = self.project / "mun-project.toml"
+        text = settings.read_text(encoding="utf-8")
+        image = self.project / "build" / "star-well.img"
+        offered = {"empty.pck": b"", "settings.pck": (self.project / "game" / "project.godot").read_bytes()}
+        (self.project / "export").mkdir()
+        for name, data in offered.items():
+            with self.subTest(offered=name):
+                (self.project / "export" / name).write_bytes(data)
+                settings.write_text(text.replace('run = "make"', f'run = "make PCK=export/{name}"'), encoding="utf-8")
+                refused = self.shell(f"{tool} build", self.project)
+                self.assertNotEqual(refused.returncode, 0)
+                self.assertIn("is not a pack this engine starts a game from", refused.stdout + refused.stderr)
+                self.assertIn("Export it again with the Godot 3 editor", refused.stdout + refused.stderr)
+                self.assertEqual((self.project / "export" / name).read_bytes(), data)
+                self.assertFalse((self.project / "build" / "content" / "game.pck").exists())
+        # A control, and then the same pack damaged after the build: what is checked is what would go on the disk.
+        settings.write_text(text, encoding="utf-8")
+        for step in ("build", "check"):
+            done = self.shell(f"{tool} {step}", self.project)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        built = self.project / "build" / "content" / "game.pck"
+        built.write_bytes(built.read_bytes()[:40])
+        for step, status in (("check", 2), ("pack", 1)):
+            refused = self.shell(f"{tool} {step}", self.project)
+            self.assertEqual(refused.returncode, status, refused.stdout + refused.stderr)
+            self.assertIn("E-GODOT-PACK", refused.stdout + refused.stderr)
+        self.assertFalse(image.exists())
+
 
 @needs(engine_built("godot4"))
 class Godot4Journey(EngineJourney, unittest.TestCase):

@@ -56,6 +56,7 @@ ifeq ($(strip $(PCK)),)
 	python3 $(MUN_DEVKIT)/engines/godot3/template/pack.py $(BUILD)/game $@
 else
 	@test -f "$(PCK)" || { echo "PCK names $(PCK), and there is no such file: export the pack with the Godot editor first" >&2; exit 1; }
+	@python3 "$(MUN_DEVKIT)/engines/godot3/template/pack.py" --check "$(PCK)" || { echo "Export it again with the Godot 3 editor (Project > Export > Export PCK/Zip); $(PCK) was left as it is" >&2; exit 1; }
 	mkdir -p $(BUILD)/content
 	cmp -s "$(PCK)" $@ || cp "$(PCK)" $@
 endif
