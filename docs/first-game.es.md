@@ -20,8 +20,11 @@ parada. Lo que el simulador no puede decirte está al final.
   ordenador que no sea Linux ARM64 también se ejecuta ahí.
 - Para la imagen de disco (paso 6): e2fsprogs 1.47 o posterior (macOS: `brew
   install e2fsprogs`).
-- Para un juego con Godot: `curl`, y el editor de Godot de esa versión para
-  trabajar después en tu juego. Estos pasos no abren el editor.
+- Para un juego con Godot: `curl` (y `unzip` para Godot 4), y el editor de
+  Godot de esa versión para trabajar después en tu juego. Estos pasos no
+  abren el editor.
+- Solo para el `make test` del proyecto en C: un compilador de C en tu
+  ordenador.
 
 No instalas nada del devkit: `mdk` es un archivo de su carpeta, y cada orden
 de abajo dice dónde está.
@@ -148,6 +151,33 @@ La imagen la hace y la vuelve a leer la herramienta de MUN OS. Para un
 proyecto de Godot 4, `mdk pack` responde `E-PROFILE-BETA` y no hace nada: es
 el límite de la beta, no un fallo de tu juego.
 
+## Cada día después
+
+La primera sesión de arriba partía de cero a propósito. A partir de ahora:
+
+```sh
+../mdk build
+../mdk check
+../mdk sim --container
+```
+
+Sin `--fresh`, el disco simulado (`build/sim-card`) conserva tu partida de
+una sesión a la siguiente, como el de una consola; `--fresh` lo vacía para
+empezar de nuevo. Sin `MUN_HELLO_SCRIPT` nadie juega por ti: el juego sigue
+hasta que sale o lo detienes (Ctrl-C), y en el entorno de compilación no
+tiene ventana, así que conserva una lista de pasos mientras trabajes ahí. En un ordenador sin
+tarjeta de sonido, que es el caso dentro del entorno de compilación, la
+sesión recibe un dispositivo de sonido silencioso y lo dice en una línea.
+
+Con Godot 3, cuando tu juego tenga imágenes, sonidos o fuentes, su pack lo
+exporta el editor de Godot, no el devkit: expórtalo (Project > Export >
+Export PCK/Zip) a un archivo fuera de `build/`, por ejemplo
+`export/game.pck`, y nómbralo en `mun-project.toml` con `run = "make
+PCK=export/game.pck"`. Cada `../mdk build` copia entonces ese archivo al
+contenido del disco, y `check`, `sim` y `pack` lo usan; tu archivo
+exportado no se modifica nunca. Vuelve a exportar cuando cambie el juego y
+después compila.
+
 ## Qué has visto y qué no
 
 | | C | Godot 3 | Godot 4 (beta) |
@@ -165,7 +195,6 @@ controladores.
 
 ## Siguiente
 
-- Cambia el juego y repite los pasos 4 y 5: ese es todo el ciclo.
 - `../mdk sim --help` tiene el resto del simulador: un guardado que la
   consola rechaza, uno que nunca responde, una parada cuando el juego dice
   que está listo.

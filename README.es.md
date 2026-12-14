@@ -239,6 +239,12 @@ mdk sim --container --screenshot build/screen.png --stop-when ready   # un perfi
 mdk sim --fresh                          # empezar con una tarjeta sin partida
 ```
 
+Sin `--fresh`, la tarjeta simulada conserva su partida de una sesión a la
+siguiente: esa es la orden de cada día, y `--fresh` la manera de empezar de
+nuevo. En un ordenador sin tarjeta de sonido (el entorno de compilación lo
+es) la sesión recibe un dispositivo de sonido silencioso, y el resumen lo
+dice.
+
 No reproduce el sandbox (usuario, dispositivos, sistema de solo lectura,
 contenido no ejecutable, límites de memoria y de tareas), la pantalla, el
 sonido o los dispositivos de entrada, ni una tarjeta real. Un juego que

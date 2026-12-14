@@ -20,8 +20,10 @@ simulator cannot tell you is said at the end.
   ARM64 Linux it runs there too.
 - For a disk image (step 6): e2fsprogs 1.47 or later (macOS: `brew install
   e2fsprogs`).
-- For a Godot game: `curl`, and the Godot editor of that version to work on
-  your game afterwards. The steps here do not open the editor.
+- For a Godot game: `curl` (and `unzip` for Godot 4), and the Godot editor of
+  that version to work on your game afterwards. The steps here do not open
+  the editor.
+- Only for the C project's own `make test`: a C compiler on your computer.
 
 You install nothing of the devkit: `mdk` is a file in its folder, and every
 command below says where it is.
@@ -143,6 +145,32 @@ The image is made and read back by MUN OS's own tool. For a Godot 4 project
 `mdk pack` answers `E-PROFILE-BETA` and makes nothing: that is the beta's
 limit, not a fault of your game.
 
+## Every day after
+
+The first session above was a clean start on purpose. From now on:
+
+```sh
+../mdk build
+../mdk check
+../mdk sim --container
+```
+
+Without `--fresh` the simulated disk (`build/sim-card`) keeps your save from
+one session to the next, as a console's does; `--fresh` empties it to start
+again. Without `MUN_HELLO_SCRIPT` nobody plays for you: the game runs until
+it leaves or you stop it (Ctrl-C), and in the build environment it has no
+window, so keep a list of steps while you work there. On a computer with no sound
+card, which is the case inside the build environment, the session gets a
+silent sound device and says so in one line.
+
+With Godot 3, once your game has pictures, sounds or fonts, its pack is
+exported by the Godot editor, not by the devkit: export it (Project > Export
+> Export PCK/Zip) to a file outside `build/`, for example `export/game.pck`,
+and name it in `mun-project.toml` with `run = "make PCK=export/game.pck"`.
+Every `../mdk build` then copies that file into the disk's content, and
+`check`, `sim` and `pack` use it; your exported file is never changed.
+Export again whenever the game changes, then build.
+
 ## What you have seen, and what you have not
 
 | | C | Godot 3 | Godot 4 (beta) |
@@ -159,7 +187,6 @@ fast a console runs it, nor what its GPU and drivers do.
 
 ## Next
 
-- Change the game and run step 4 and 5 again: that is the whole loop.
 - `../mdk sim --help` has the rest of the simulator: a save the console
   refuses, one it never answers, a stop when the game says it is ready.
 - Saves from C: the [README](../README.md#saves-from-c). Godot:

@@ -42,6 +42,10 @@ here; with the devkit's folder on your `PATH`, write `mdk` instead.
 
 {files} `MUN_DEVKIT` names
 the devkit this project builds with (`{devkit}` from here).
+
+Day to day it is `build`, `check` and `sim` without `--fresh`: the simulated
+disk in `build/sim-card` keeps the save from one session to the next, and
+`--fresh` empties it to start again.{own}
 """
 
 
@@ -291,8 +295,8 @@ def commands(found: project.Project, engine: str, mdk: str) -> List[Tuple[str, s
         lines.append((script, "once: the engine, built for MUN (it takes a while)"))
     lines += [(f"{mdk} build", "for a console, inside the SDK environment"),
               (f"{mdk} check", "the build against its runtime profile"),
-              (f"{mdk} sim --container --fresh {kind.options}{FIRST_SESSION}", "a session that saves"),
-              (f"{mdk} sim --container {kind.options}{NEXT_SESSION}", "the next one restores that save")]
+              (f"{mdk} sim --container --fresh {kind.options}{FIRST_SESSION}", "a first session: no save yet, and it saves"),
+              (f"{mdk} sim --container {kind.options}{NEXT_SESSION}", "every session after: it keeps the save and restores it")]
     if found.profile["stage"] == "accepted":
         lines.append((f"{mdk} pack", f"build/{found.name}.img"))
     return lines
@@ -360,5 +364,6 @@ def _fill(directory: Path, destination: Path, card: Tuple[str, str, str], mun_os
     (directory / "README.md").write_text(
         README.format(title=title, summary="\n\n".join([kind.summary, *notes(found)]), devkit=relative,
                       mdk=mdk_from(destination), files=kind.files,
+                      own=" `make test` needs a C compiler on this computer." if engine == "c" else "",
                       commands="\n".join(f"{line:<{width}}   # {why}" for line, why in listed)),
         encoding="utf-8")

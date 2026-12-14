@@ -100,6 +100,12 @@ The simulator gives the session a display server of its own, as a console
 would, and the second line leaves the server's picture of the screen in
 `build/screen.png`.
 
+The editor keeps its own state in `game/.godot/` (its caches, and after an
+export the export's credentials). It belongs to one computer: the sample
+and a project made by `mdk new` leave it out of Git, and `mdk new` does not
+copy it. The identifiers it writes beside scripts (`*.uid`) are files of the
+game.
+
 ## Not settled
 
 - **The profile.** A Godot 4 game draws through a display server, which

@@ -223,6 +223,11 @@ mdk sim --container --screenshot build/screen.png --stop-when ready   # a profil
 mdk sim --fresh                          # start from a card with no save
 ```
 
+Without `--fresh` the simulated card keeps its save from one session to the
+next: that is the everyday command, and `--fresh` the way to start again. On
+a computer with no sound card (the build environment is one) the session is
+given a silent sound device, and the summary says so.
+
 It does not reproduce the sandbox (user, devices, read-only system,
 non-executable content, memory and task limits), the display, sound or
 input devices, or a real card. A game that passes in it follows the
