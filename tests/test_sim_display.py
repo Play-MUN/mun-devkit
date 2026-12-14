@@ -13,11 +13,14 @@ test_godot.py."""
 
 import json
 import os
+import struct
 import sys
 import threading
+import zlib
 import unittest
 from unittest import mock
 
+from pictures import read_png
 from support import PATIENCE, Scratch, save_line
 
 from mdk import display, sim
@@ -164,10 +167,34 @@ TOOL = """#!{python}
 import os, signal, sys
 {body}
 """
-WRITES = "open('wayland-screenshot-1.png', 'wb').write({png!r} + b'the picture')\n"
+WRITES = "open('wayland-screenshot-1.png', 'wb').write({png!r})\n"
+SIGNATURE_ONLY = "open('wayland-screenshot-1.png', 'wb').write({png!r}[:8])\n"
+CUT_SHORT = "open('wayland-screenshot-1.png', 'wb').write({png!r}[:-20])\n"
+ONE_BYTE_WRONG = "p = bytearray({png!r}); p[45] ^= 1; open('wayland-screenshot-1.png', 'wb').write(bytes(p))\n"
+MORE_AFTER_THE_END = "open('wayland-screenshot-1.png', 'wb').write({png!r} + b'more')\n"
 FAILS = "print('no output to capture', file=sys.stderr)\nsys.exit(1)\n"
 NEVER_ANSWERS = "signal.pause()\n"
 NOT_A_PICTURE = "open('wayland-screenshot-1.png', 'wb').write(b'not a picture')\n"
+
+
+def chunk(kind: bytes, body: bytes) -> bytes:
+    return struct.pack(">I", len(body)) + kind + body + struct.pack(">I", zlib.crc32(kind + body))
+
+
+def png(width: int, height: int, colour: bytes) -> bytes:
+    """A whole PNG of one colour, written out here: the signature, a header
+    (8-bit RGB), the rows (each a filter byte of 0 and its pixels) packed,
+    and the end."""
+    rows = (b"\x00" + colour * width) * height
+    return (
+        display.PNG
+        + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
+        + chunk(b"IDAT", zlib.compress(rows))
+        + chunk(b"IEND", b"")
+    )
+
+
+PICTURE = png(4, 3, bytes((227, 154, 99)))
 
 
 class Screenshot(Standing):
@@ -181,7 +208,7 @@ class Screenshot(Standing):
             found = {"weston": str(self.scratch / "weston")}
         else:
             program = self.scratch / "weston-screenshooter"
-            program.write_text(TOOL.format(python=sys.executable, body=body.format(png=display.PNG)))
+            program.write_text(TOOL.format(python=sys.executable, body=body.format(png=PICTURE)))
             program.chmod(0o755)
             found = {"weston": str(self.scratch / "weston"), "weston-screenshooter": str(program)}
         return mock.patch.object(display.shutil, "which", found.get)
@@ -198,17 +225,27 @@ class Screenshot(Standing):
     def test_a_picture_taken_is_a_new_png_at_the_file_named_and_the_run_succeeds(self):
         target = self.scratch / "screen.png"
         target.write_bytes(b"from an earlier run")
+        neighbour = self.scratch / "screen.png.part"
+        neighbour.write_bytes(b"the user's own file")
         target, outcome = self.picture(WRITES, target)
+        self.assertEqual(neighbour.read_bytes(), b"the user's own file")  # only the file named is given up
         record = outcome["record"]
         self.assertEqual(record["display"]["screenshot"], {"file": str(target), "taken": True})
-        self.assertEqual(target.read_bytes(), display.PNG + b"the picture")
+        self.assertEqual(target.read_bytes(), PICTURE)
+        self.assertEqual(read_png(target)[:2], (4, 3))  # and a reader of pictures takes it
         self.assertEqual(sim.status(record), 0)
-        self.assertEqual([path.name for path in self.scratch.glob("screen.png*")], ["screen.png"])  # nothing beside it
+        self.assertEqual(
+            sorted(path.name for path in self.scratch.glob("screen.png*")), ["screen.png", "screen.png.part"]
+        )
 
     def test_each_way_a_picture_is_not_taken_is_said_fails_the_run_and_keeps_the_earlier_file(self):
         cases = (
             (FAILS, None, "the screenshot tool failed: no output to capture"),
-            (NOT_A_PICTURE, None, "not a PNG"),
+            (NOT_A_PICTURE, None, "not a whole PNG (no PNG signature)"),
+            (SIGNATURE_ONLY, None, "not a whole PNG (no header first"),
+            (CUT_SHORT, None, "not a whole PNG (cut short"),
+            (ONE_BYTE_WRONG, None, "not a whole PNG (a chunk's checksum"),
+            (MORE_AFTER_THE_END, None, "not a whole PNG (no header first, no end last, or bytes after the end)"),
             (None, None, "no screenshot tool here"),
             (NEVER_ANSWERS, 0.2, "did not answer within 0.2 s"),
             (WRITES, None, "before it said it was ready"),
@@ -217,6 +254,8 @@ class Screenshot(Standing):
             with self.subTest(reason=reason):
                 target = self.scratch / f"screen-{number}.png"
                 target.write_bytes(b"from an earlier run")
+                neighbour = self.scratch / f"screen-{number}.png.part"
+                neighbour.write_bytes(b"the user's own file")
                 game = "sys.exit(0)\n" if "before it said" in reason else None
                 target, outcome = self.picture(body, target, game, patience)
                 record = outcome["record"]
@@ -226,7 +265,41 @@ class Screenshot(Standing):
                 self.assertEqual(sim.status(record), 4)
                 self.assertIn("E-SIM-SCREENSHOT", sim.describe(record))
                 self.assertEqual(target.read_bytes(), b"from an earlier run")
+                self.assertEqual(neighbour.read_bytes(), b"the user's own file")
+                self.assertEqual(
+                    sorted(path.name for path in self.scratch.glob(f"screen-{number}.png*")),
+                    [f"screen-{number}.png", f"screen-{number}.png.part"],
+                )  # and nothing new
                 self.assert_nothing_is_left()
+
+    def test_a_picture_that_cannot_be_put_in_place_leaves_the_earlier_one_and_nothing_else(self):
+        for step in ("mkstemp", "replace"):  # no room for the copy; the last move refused
+            with self.subTest(step=step):
+                target = self.scratch / f"blocked-{step}.png"
+                target.write_bytes(b"from an earlier run")
+                module, name = (display.tempfile, "mkstemp") if step == "mkstemp" else (display.os, "replace")
+                with mock.patch.object(module, name, side_effect=OSError(28, "No space left on device")):
+                    target, outcome = self.picture(WRITES, target)
+                record = outcome["record"]
+                self.assertIn("could not be written", record["display"]["screenshot"]["reason"])
+                self.assertEqual(sim.status(record), 4)
+                self.assertEqual(target.read_bytes(), b"from an earlier run")
+                self.assertEqual([path.name for path in self.scratch.glob(f"blocked-{step}.png*")], [target.name])
+
+    def test_two_pictures_asked_for_at_once_leave_one_whole_picture_and_nothing_beside_it(self):
+        with self.tool(WRITES):
+            server = display.start(self.scratch / "runtime", "64x64")
+            self.addCleanup(server.stop)
+            target = self.scratch / "both.png"
+            answers = []
+            workers = [threading.Thread(target=lambda: answers.append(server.screenshot(target))) for _ in range(4)]
+            for worker in workers:
+                worker.start()
+            for worker in workers:
+                worker.join(PATIENCE)
+        self.assertEqual(answers, [None, None, None, None])
+        self.assertEqual(target.read_bytes(), PICTURE)
+        self.assertEqual([path.name for path in self.scratch.glob("both.png*")], ["both.png"])
 
     def test_a_folder_or_a_file_in_something_that_is_not_a_folder_is_refused_before_the_game_starts(self):
         folder = self.scratch / "shots"

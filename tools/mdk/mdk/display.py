@@ -17,8 +17,11 @@ what the console's own will be once MUN OS has chosen it."""
 
 import os
 import shutil
+import struct
 import subprocess  # nosec B404: starts the session's display server
+import tempfile
 import time
+import zlib
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
@@ -28,6 +31,47 @@ SOCKET = "mun-display"
 START_PATIENCE = 20.0  # seconds: bounds a compositor that never comes up; never decides a result
 SCREENSHOT_PATIENCE = 20.0  # seconds: bounds a screenshot tool that never answers
 PNG = b"\x89PNG\r\n\x1a\n"
+
+
+def png_fault(data: bytes) -> Optional[str]:
+    """Why `data` is not a whole PNG picture, or None when it is one: the
+    signature, then chunks each of the length it says with the checksum it
+    carries, the header first and the end last, and image data that unpacks
+    to exactly the rows the header describes. A file cut short anywhere, or
+    with anything after its end, is not whole."""
+    if data[:8] != PNG:
+        return "no PNG signature"
+    at, kinds, packed, header = 8, [], b"", b""
+    while at < len(data):
+        if len(data) - at < 12:
+            return "cut short in a chunk's frame"
+        length, kind = struct.unpack(">I4s", data[at : at + 8])
+        body = data[at + 8 : at + 8 + length]
+        if len(body) != length or len(data) < at + 12 + length:
+            return "cut short in a chunk"
+        if zlib.crc32(kind + body) != struct.unpack(">I", data[at + 8 + length : at + 12 + length])[0]:
+            return "a chunk's checksum does not match"
+        kinds.append(kind)
+        if kind == b"IHDR":
+            header = body
+        elif kind == b"IDAT":
+            packed += body
+        at += 12 + length
+        if kind == b"IEND":
+            break
+    if not kinds or kinds[0] != b"IHDR" or kinds[-1] != b"IEND" or at != len(data) or len(header) != 13:
+        return "no header first, no end last, or bytes after the end"
+    width, height, depth, colour, _, _, interlace = struct.unpack(">IIBBBBB", header)
+    channels = {0: 1, 2: 3, 3: 1, 4: 2, 6: 4}.get(colour)
+    if width == 0 or height == 0 or channels is None or interlace != 0:
+        return "a header this reader does not take"
+    try:
+        rows = zlib.decompress(packed)
+    except zlib.error:
+        return "its image data does not unpack"
+    if len(rows) != height * (1 + (width * channels * depth + 7) // 8):
+        return "its image data is not the size its header says"
+    return None
 
 
 def screenshot_target(target: Path) -> Path:
@@ -99,19 +143,20 @@ class Compositor:
         drew. Returns None when `target` now holds that picture, and otherwise
         the reason it does not.
 
-        The picture is taken into a file of the session's own and put in
-        place only when it is whole: on any failure `target` is as it was, a
-        picture from an earlier run included."""
+        Only `target` is ever given up, and only for a whole picture. The
+        tool writes into a folder of this call's own; what it wrote is read
+        as a PNG from its first byte to its last; it is then copied to a file
+        beside `target` that this call creates and no other can have, and
+        moved over `target` in one step. On any failure `target` is as it
+        was, and so is every other file beside it, whatever it is called."""
         tool = shutil.which("weston-screenshooter")
         if tool is None:
             return "there is no screenshot tool here (weston-screenshooter)"
         if not self.alive():
             return "the display server was gone"
-        shots = self.runtime / "shots"
+        staged: Optional[Path] = None
         try:
-            shots.mkdir(exist_ok=True)
-            for old in shots.glob("*.png"):
-                old.unlink()
+            shots = Path(tempfile.mkdtemp(prefix="shot-", dir=str(self.runtime)))
             done = subprocess.run(  # nosec B603: Weston's own tool by the full path which() found, no shell, no arguments
                 [tool],
                 cwd=str(shots),
@@ -124,15 +169,26 @@ class Compositor:
             if done.returncode != 0 or not taken:
                 said = done.stderr.decode("utf-8", "replace").strip().splitlines()
                 return "the screenshot tool failed" + (f": {said[-1]}" if said else "")
-            if taken[-1].read_bytes()[:8] != PNG:
-                return "the screenshot tool wrote something that is not a PNG"
-            beside = target.with_name(target.name + ".part")
-            shutil.copyfile(taken[-1], beside)
-            os.replace(beside, target)
+            picture = taken[-1].read_bytes()
+            fault = png_fault(picture)
+            if fault is not None:
+                return f"the screenshot tool wrote something that is not a whole PNG ({fault})"
+            handle, name = tempfile.mkstemp(prefix=target.name + ".", suffix=".part", dir=str(target.parent))
+            staged = Path(name)
+            with os.fdopen(handle, "wb") as beside:
+                beside.write(picture)
+            os.replace(staged, target)
+            staged = None
         except subprocess.TimeoutExpired:
             return f"the screenshot tool did not answer within {SCREENSHOT_PATIENCE:g} s"
         except OSError as exc:
             return f"the picture could not be written: {exc}"
+        finally:
+            if staged is not None:  # this call's own file, and no other
+                try:
+                    staged.unlink()
+                except OSError:
+                    pass
         return None
 
     def stop(self) -> None:
