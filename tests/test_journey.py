@@ -319,6 +319,19 @@ class Godot3Journey(EngineJourney, unittest.TestCase):
             self.assertEqual(refused.returncode, status, refused.stdout + refused.stderr)
             self.assertIn("E-GODOT-PACK", refused.stdout + refused.stderr)
         self.assertFalse(image.exists())
+        # The same damaged pack, and a lock that no longer says what kind of project this is: as typed, check and
+        # pack refuse it with mdk's own error, and no disk is made of a Godot 3 game taken for a program in C.
+        lock = self.project / "mun-devkit.lock.json"
+        said = lock.read_text(encoding="utf-8")
+        for damaged in ('{"engine":', "[]", said.replace('"godot3"', '"godto3"'), said.replace('"godot3"', '["godot3"]')):
+            self.assertNotEqual(damaged, said)
+            lock.write_text(damaged, encoding="utf-8")
+            for step, status in (("check", 2), ("pack", 1)):
+                refused = self.shell(f"{tool} {step}", self.project)
+                self.assertEqual(refused.returncode, status, refused.stdout + refused.stderr)
+                self.assertIn("E-DEVKIT-LOCK", refused.stdout + refused.stderr)
+                self.assertNotIn("Traceback", refused.stdout + refused.stderr)
+            self.assertFalse(image.exists())
 
 
 @needs(engine_built("godot4"))

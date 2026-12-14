@@ -173,12 +173,37 @@ def _local_state(kind: Engine, sample: Path, folder: str, names: List[str]) -> L
 
 
 def engine_of(directory: Path) -> str:
-    """Which of ENGINES a project made by `mdk new` is (its lock says)."""
+    """Which of ENGINES a project is, as its `mun-devkit.lock.json` says.
+
+    A project with no such file, or whose file names no engine, is one from
+    before engines were recorded: a program in C. A file that is there and
+    cannot be read, is not what `mdk new` writes, or names an engine mdk
+    does not know raises E-DEVKIT-LOCK: taking such a project for a program
+    in C would skip what is checked of its engine's data, without a word."""
+    lock = Path(directory) / "mun-devkit.lock.json"
+
+    def refuse(why: str) -> MdkError:
+        kinds = ", ".join(f'"{name}"' for name in ENGINES)
+        return MdkError("E-DEVKIT-LOCK", f"{lock.name} {why}.",
+                        f'It says which kind of project this is: `"engine"` is one of {kinds}. Put the file back as '
+                        "`mdk new` wrote it (Git has it), or take the line from a new project of the same kind.")
+
     try:
-        said = json.loads((Path(directory) / "mun-devkit.lock.json").read_text(encoding="utf-8")).get("engine", "c")
-    except (OSError, ValueError):
-        said = "c"
-    return said if said in ENGINES else "c"
+        text = lock.read_text(encoding="utf-8")
+    except FileNotFoundError:
+        return "c"
+    except (OSError, ValueError) as exc:
+        raise refuse(f"cannot be read ({getattr(exc, 'strerror', None) or exc})")
+    try:
+        said = json.loads(text)
+    except ValueError as exc:
+        raise refuse(f"is not JSON ({exc})")
+    if not isinstance(said, dict):
+        raise refuse("is not a JSON object")
+    engine = said.get("engine", "c")
+    if not isinstance(engine, str) or engine not in ENGINES:
+        raise refuse(f"names the engine {json.dumps(engine)}, which is not one mdk knows")
+    return engine
 
 
 def devkit_revision() -> Optional[str]:

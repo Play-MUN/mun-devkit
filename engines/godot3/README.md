@@ -131,6 +131,16 @@ the project's settings. The same question from a terminal is
 the pack's header and index as the engine does when it opens one, and reads
 no resource: a pack that passes can still lack a scene the game loads.
 
+When each look happens: the build looks at the file `PCK=` names, every
+time it copies it. `mdk check` and `mdk pack` look at
+`build/content/game.pck` when the project's `mun-devkit.lock.json` says
+`"engine": "godot3"`, which is what `mdk new --engine godot3` writes. A
+project without that file, or without `engine` in it, is taken for a
+program in C and its data is its own business: a Godot 3 project made
+another way gets the second look by adding that line. A lock that is
+damaged or names an unknown engine is an error (`E-DEVKIT-LOCK`), not a
+program in C.
+
 This order is tested with a pack made by the devkit's packer standing in
 for the editor's; an export of imported resources by a real Godot 3 editor
 was not tried here.

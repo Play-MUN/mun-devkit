@@ -14,6 +14,7 @@ pinned engine runs such a pack is shown where the engine runs
 (tests/test_journey.py). No engine and no editor run here."""
 
 import importlib.util
+import json
 import shutil
 import struct
 import subprocess  # nosec B404: runs the devkit's packer as a makefile does
@@ -132,6 +133,52 @@ class Checked(unittest.TestCase):
             self.assertFalse(report["ok"])
             self.assertTrue(next(e for e in report["errors"] if e.code == "E-GODOT-PACK").remedy)
             pack.write_bytes(good)
+
+    def godot3_with_an_empty_pack(self):
+        made = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS, engine="godot3")
+        (made / "build" / "content").mkdir(parents=True)
+        (made / "build" / "content" / "game.pck").touch()
+        return made, made / "mun-devkit.lock.json"
+
+    def test_a_lock_that_is_damaged_or_names_no_known_engine_is_refused_and_not_taken_for_c(self):
+        made, lock = self.godot3_with_an_empty_pack()
+        written = json.loads(lock.read_text(encoding="utf-8"))
+        self.assertEqual(written["engine"], "godot3")
+        damaged = ('{"engine":', "[]", '"godot3"', "", json.dumps({**written, "engine": ["godot3"]}),
+                   json.dumps({**written, "engine": "godto3"}), json.dumps({**written, "engine": None}))
+        for text in damaged:
+            with self.subTest(lock=text[:24]):
+                lock.write_text(text, encoding="utf-8")
+                codes, report = self.codes(made)
+                self.assertIn("E-DEVKIT-LOCK", codes)
+                self.assertFalse(report["ok"])
+                self.assertTrue(next(e for e in report["errors"] if e.code == "E-DEVKIT-LOCK").remedy)
+        lock.write_bytes(b"\xff\xfe not text")
+        self.assertIn("E-DEVKIT-LOCK", self.codes(made)[0])
+        lock.unlink()
+        lock.mkdir()                                                       # there, and not a file that can be read
+        self.assertIn("E-DEVKIT-LOCK", self.codes(made)[0])
+
+    def test_a_project_from_before_engines_were_recorded_is_a_program_in_c_as_it_was(self):
+        # No lock, or a lock with no engine in it: nothing is asked of its data, and nothing is said of its lock.
+        made, lock = self.godot3_with_an_empty_pack()
+        written = json.loads(lock.read_text(encoding="utf-8"))
+        self.assertIn("E-GODOT-PACK", self.codes(made)[0])                 # a control: as written, the pack is looked at
+        del written["engine"]
+        lock.write_text(json.dumps(written), encoding="utf-8")
+        for step in ("without the engine", "without the file"):
+            with self.subTest(step=step):
+                if step == "without the file":
+                    lock.unlink()
+                codes, _ = self.codes(made)
+                self.assertNotIn("E-DEVKIT-LOCK", codes)
+                self.assertNotIn("E-GODOT-PACK", codes)
+
+    def test_a_game_in_c_with_a_damaged_lock_is_refused_too(self):
+        made = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
+        self.assertNotIn("E-DEVKIT-LOCK", self.codes(made)[0])
+        (made / "mun-devkit.lock.json").write_text("[]")
+        self.assertIn("E-DEVKIT-LOCK", self.codes(made)[0])
 
     def test_a_game_in_c_may_call_its_data_what_it_likes(self):
         made = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)

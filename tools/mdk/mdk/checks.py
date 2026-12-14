@@ -262,6 +262,11 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
             "W-PROFILE-BETA", f"The profile {project.profile['profile']} is a beta: {project.profile['status']}.",
             "Use it to try a build early. What it promises may change, and a disk for it cannot be made "
             "until a released MUN OS accepts it."))
+    try:
+        of_engine = new.ENGINES[new.engine_of(project.directory)].data
+    except MdkError as unknown:          # which kind of project this is cannot be told: nothing passes on a guess
+        errors.append(unknown)
+        of_engine = None
     entry_errors, entry_warnings, entry = check_entry(project.entry, project.profile)
     errors += entry_errors
     warnings += entry_warnings
@@ -291,7 +296,6 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
         errors += content_errors
         warnings += content_warnings
         # A game made with an engine has data only that engine can judge: the kind of project says which.
-        of_engine = new.ENGINES[new.engine_of(project.directory)].data
         if of_engine is not None and not content_errors:
             errors += of_engine(project.content)
     size_mib = card.get("size_mib")
