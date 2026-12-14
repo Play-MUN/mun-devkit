@@ -24,7 +24,8 @@ import subprocess  # nosec B404: asks the package database of the SDK environmen
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Set
 
-LOADED = re.compile(r"calling init: (\S+)")
+# To the end of the line: a path may have spaces in it.
+LOADED = re.compile(r"calling init: (.+?)\s*$", re.MULTILINE)
 STEM = "loader"
 
 
@@ -55,25 +56,27 @@ def _query(*arguments: str) -> Optional[str]:
 
 def promised_packages(roots: List[str]) -> Optional[Set[str]]:
     """`roots` and every package they need, as this system's package database
-    has them. None where there is no such database."""
+    has them. Of the alternatives of one requirement ("a | b") only the first
+    is followed: it is the one a system gets unless someone chose otherwise,
+    and that this environment has both installed says nothing of a console.
+    None where there is no such database, or it did not answer."""
     listing = _query("dpkg-query", "-W", "-f", "${Package}\t${Depends}, ${Pre-Depends}\n")
-    if listing is None:
+    if not listing:
         return None
     needs: Dict[str, List[str]] = {}
     for line in listing.splitlines():
         name, _, depends = line.partition("\t")
-        # "a (>= 1) | b, c:any": the alternatives of each requirement, names only.
+        # "a (>= 1) | b, c:any": the first alternative of each requirement, its name only.
         needs[name] = [
-            re.split(r"[ (:]", choice.strip(), 1)[0]
+            re.split(r"[ (:]", requirement.split("|")[0].strip(), 1)[0]
             for requirement in depends.split(",")
-            for choice in requirement.split("|")
-            if choice.strip()
+            if requirement.strip()
         ]
     found: Set[str] = set()
     pending = list(roots)
     while pending:
         name = pending.pop()
-        if name in needs and name not in found:  # an alternative that is not installed is not there
+        if name in needs and name not in found:
             found.add(name)
             pending += needs[name]
     return found
@@ -91,32 +94,45 @@ def package_of(path: str) -> Optional[str]:
 
 
 def judge(paths: List[str], profile: Dict[str, Any]) -> Dict[str, Any]:
-    """The session record's account of the libraries loaded."""
+    """The session record's account of the libraries loaded.
+
+    `loaded` is what was observed. With a package database each one is then
+    placed: nothing is said of one whose package the profile's packages
+    bring; `outside_profile` lists those of another package; `unplaced`
+    lists those no package owns, or whose owner could not be asked: they are
+    not known to be promised, and not known to be missing either."""
     names = [Path(path).name for path in paths]
+    if not paths:
+        # The loader said nothing: a static program, or no report was written.
+        return {"loaded": [], "judged": False, "reason": "the loader reported no library"}
     roots = list(profile["base_packages"]) + sorted(set(profile["libraries"].values())) + list(profile["packages"])
     promised = promised_packages(roots)
     if promised is None:
-        return {"loaded": names, "judged": False}
-    outside = []
+        return {"loaded": names, "judged": False, "reason": "no package database answered here"}
+    outside, unplaced = [], []
     for path in paths:
         package = package_of(path)
-        if package not in promised:
+        if package is None:
+            unplaced.append(Path(path).name)
+        elif package not in promised:
             outside.append({"library": Path(path).name, "package": package})
-    return {"loaded": names, "judged": True, "outside_profile": outside}
+    return {"loaded": names, "judged": True, "outside_profile": outside, "unplaced": unplaced}
 
 
 def describe(account: Dict[str, Any], profile: str) -> List[str]:
     lines = [f"  libraries loaded: {len(account['loaded'])}"]
     if not account["judged"]:
         return lines + [
-            "    not judged here: run in the SDK environment (--container) to know which the profile promises"
+            f"    not judged: {account['reason']}. In the SDK environment (--container) a dynamic "
+            "program's libraries are placed among what the profile promises"
         ]
     for found in account["outside_profile"]:
-        origin = f"package {found['package']}" if found["package"] else "no package"
         lines.append(
-            f"    W-LIB-LOADED {found['library']} ({origin}) is not among what {profile} promises: "
-            "a console may not have it"
+            f"    W-LIB-LOADED {found['library']} (package {found['package']}) is not among what {profile} "
+            "promises: a console may not have it"
         )
-    if not account["outside_profile"]:
+    for name in account["unplaced"]:
+        lines.append(f"    W-LIB-UNPLACED {name} belongs to no package here: mdk cannot say whether a console has it")
+    if not account["outside_profile"] and not account["unplaced"]:
         lines.append(f"    all of them are among what {profile} promises")
     return lines

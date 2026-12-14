@@ -540,6 +540,7 @@ class Launch:
     console_env: bool = False
     root: Optional[Path] = None
     libraries: bool = False        # ask the loader what the game loads (loaded.py)
+    game_output: Optional[Any] = None   # where the game's standard output goes; None: this process's own
 
 
 @dataclass(frozen=True)
@@ -626,7 +627,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         started = time.monotonic()
         try:
             process = subprocess.Popen(  # nosec B603: the developer's own entry, no arguments, no shell: running it is what a session is
-                [str(game)], cwd=str(work), env=environment, stdin=subprocess.DEVNULL)
+                [str(game)], cwd=str(work), env=environment, stdin=subprocess.DEVNULL, stdout=launch.game_output)
         except OSError as exc:
             if exc.errno == errno.ENOEXEC:
                 raise MdkError("E-HOST-ARCH", f"{entry} cannot run on this computer.",

@@ -74,12 +74,11 @@ class GodotProbe(unittest.TestCase):
                    "--timeout", "240", "--env", f"MUN_HELLO_SCRIPT={script}", *options]
         done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
             command, capture_output=True, text=True, timeout=900)
-        # The engine prints to standard output, before the record.
-        start = done.stdout.rfind("\n{\n")
+        # With --json, standard output is the record alone; the engine's words are on standard error.
         try:
-            return json.loads(done.stdout[start:]), done.stdout[:start] + done.stderr
+            return json.loads(done.stdout), done.stderr
         except ValueError:
-            self.fail(f"no session record:\n{done.stdout}\n{done.stderr}")
+            self.fail(f"standard output is not one JSON value:\n{done.stdout}\n{done.stderr}")
 
     def test_the_engine_build_is_the_pinned_one_and_saves_from_gdscript(self):
         record, log = self.session("up up up save wait quit")
@@ -201,11 +200,10 @@ class GodotCard(unittest.TestCase):
                    "--timeout", "240", "--env", f"MUN_HELLO_SCRIPT={script}", *options]
         done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
             command, capture_output=True, text=True, timeout=900)
-        start = done.stdout.rfind("\n{\n")
         try:
-            return json.loads(done.stdout[start:]), done.stdout[:start] + "\n" + done.stderr
+            return json.loads(done.stdout), done.stderr
         except ValueError:
-            self.fail(f"no session record:\n{done.stdout}\n{done.stderr}")
+            self.fail(f"standard output is not one JSON value:\n{done.stdout}\n{done.stderr}")
 
     def test_the_engine_is_hardened_and_the_beta_profile_is_said_once(self):
         self.assertIn("branch protection: yes", self.built)

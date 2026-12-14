@@ -194,7 +194,10 @@ def cmd_sim(args) -> int:
         extra[name] = value
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
     launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=args.display,
-                        extra_env=extra, console_env=args.console_env, libraries=args.libraries)
+                        extra_env=extra, console_env=args.console_env, libraries=args.libraries,
+                        # With --json, standard output is the record and nothing else: what the game
+                        # prints goes with the rest of what is said to a person, on standard error.
+                        game_output=sys.stderr if args.json else None)
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     record = sim.simulate(card, launch, policy, faults, log)

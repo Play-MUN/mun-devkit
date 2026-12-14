@@ -70,4 +70,5 @@ fails if `mdk` can say a code that is not here.
 | Code | When |
 | --- | --- |
 | `E-START` | The game could not be started |
+| `W-LIB-UNPLACED` | With `mdk sim --libraries`: the game loaded a library that no package of the SDK environment owns (one of the game's own, or one from a path of its own). `mdk` cannot say whether a console has it |
 | `W-LIB-LOADED` | With `mdk sim --libraries`: while it ran, the game loaded a library the profile does not promise. It was found only because the SDK environment has more in it than a console |

@@ -82,12 +82,11 @@ class Sessions(unittest.TestCase):
                    "--timeout", "240", *OFF_SCREEN, *options]
         done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
             command, capture_output=True, text=True, timeout=900)
-        # The engine prints to standard output, before the record.
-        start = done.stdout.rfind("\n{\n")
+        # With --json, standard output is the record alone; the game's words are on standard error.
         try:
-            return json.loads(done.stdout[start:]), done.stdout[:start] + "\n" + done.stderr
+            return json.loads(done.stdout), done.stderr
         except ValueError:
-            self.fail(f"no session record:\n{done.stdout}\n{done.stderr}")
+            self.fail(f"standard output is not one JSON value:\n{done.stdout}\n{done.stderr}")
 
     def card_holds(self, text):
         self.save.mkdir(parents=True)
