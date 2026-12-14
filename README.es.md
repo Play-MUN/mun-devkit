@@ -214,7 +214,10 @@ recompilarlos.
 `mdk pack` ejecuta `mun-card create` de MUN OS y después
 `mun-card inspect`, y escribe `build/<name>.card.json`: el SHA-256 de la
 imagen, lo que una consola lee de ella, el hash y las bibliotecas del
-ejecutable, y las revisiones de las herramientas. Las mismas entradas y el
+ejecutable, y las revisiones de las herramientas; y la edición de la
+tarjeta, el nombre que MUN OS da al contenido del juego esté donde esté,
+cuando el MUN OS en uso la indica (las versiones hasta v0.1.0-dev.5 no lo
+hacen). Las mismas entradas y el
 mismo e2fsprogs dan la misma imagen, byte a byte.
 
 ### El simulador

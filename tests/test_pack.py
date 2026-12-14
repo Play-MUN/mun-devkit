@@ -10,6 +10,7 @@ import shutil
 import subprocess  # nosec B404: runs mdk and MUN OS's card tool
 import sys
 import unittest
+from pathlib import Path
 
 from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
 
@@ -41,6 +42,39 @@ class Pack(Scratch):
     def mdk(self, *arguments):
         return subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
             [sys.executable, str(ROOT / "mdk"), *arguments], capture_output=True, text=True)
+
+    def inspected(self, image: Path):
+        """What MUN OS's own tool says of an image, asked here and not through mdk."""
+        done = subprocess.run(  # nosec B603: this Python and the MUN OS checkout's card tool, no shell, on an image the test made
+            osrepo.card_tool(MUN_OS) + ["inspect", str(image), "--json"], capture_output=True, text=True)
+        return json.loads(done.stdout)
+
+    def test_the_record_has_the_edition_mun_os_gives_the_card_and_none_of_its_own(self):
+        """The edition is MUN OS's name for a game's content. mdk does not
+        work it out: the record carries what `mun-card inspect` says, and
+        nothing when the MUN OS in use does not tell editions (the published
+        v0.1.0-dev.5 does not; with it this test shows only the absence)."""
+        target = self.project_copy()
+        record_file, image = target / "build" / "hello-mun.card.json", target / "build" / "hello-mun.img"
+
+        def packed():
+            done = self.mdk("pack", "--project", str(target))
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            return json.loads(record_file.read_text()), done.stdout
+
+        record, said = packed()
+        seen = self.inspected(image)
+        self.assertEqual(record.get("edition"), seen.get("edition"))
+        self.assertEqual("edition" in record, "edition" in seen)
+        self.assertEqual("edition " in said, "edition" in seen)
+        if "edition" not in seen:
+            return
+        self.assertIn(f"edition {seen['edition']}", said)
+        self.assertEqual(packed()[0]["edition"], record["edition"])              # the same content, the same name
+        (target / "build" / "content" / "added.txt").write_text("more of the game")
+        changed, _ = packed()
+        self.assertNotEqual(changed["edition"], record["edition"])               # other content, another name
+        self.assertEqual(changed["edition"], self.inspected(image)["edition"])
 
     def test_the_card_is_valid_holds_the_build_and_is_reproducible(self):
         target = self.project_copy()

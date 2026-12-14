@@ -76,11 +76,17 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
         "content": report["content"],
         "tools": {"mdk": __version__, "mun_os": osrepo.identity(mun_os), "mke2fs": tool_line.replace("mke2fs: ", "")},
     }
+    # The content's own name, the same wherever the game is kept (MUN OS's docs/library.md). A MUN OS that
+    # does not tell editions yet says nothing of it, and neither does the record.
+    if isinstance(seen.get("edition"), str):
+        record["edition"] = seen["edition"]
     record_path = project.output / f"{project.name}.card.json"
     record_path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"card     {project.image}")
     print(f"         sha256 {record['image_sha256']}")
     print(f"         a console reads it as: {record['card']['title']} ({record['card']['id']}) "
           f"v{record['card']['version']}, {record['card']['profile']}, entry {record['card']['entry']}")
+    if "edition" in record:
+        print(f"         edition {record['edition']}")
     print(f"record   {record_path}")
     return record

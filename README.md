@@ -199,7 +199,9 @@ engine's or a library's objects are not the developer's to rebuild.
 
 `mdk pack` runs MUN OS's `mun-card create` and then `mun-card inspect`, and
 writes `build/<name>.card.json`: the image's SHA-256, what a console reads
-from it, the entry's hash and libraries, and the tool revisions. The same
+from it, the entry's hash and libraries, and the tool revisions; and the
+card's edition, MUN OS's name for the game's content wherever it is kept,
+when the MUN OS in use tells it (the releases up to v0.1.0-dev.5 do not). The same
 inputs and the same e2fsprogs give the same image, byte for byte.
 
 ### The simulator
