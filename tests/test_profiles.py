@@ -29,16 +29,38 @@ UNITS = {"M": "MiB", "G": "GiB"}
 
 def launcher_profiles():
     """The launcher's PROFILES table, read from its source without running it."""
-    tree = ast.parse((MUN_OS / "services" / "mun-launchd" / "launchd.py").read_text(encoding="utf-8"))
-    names = {}
-    for node in tree.body:
-        if isinstance(node, ast.Assign) and len(node.targets) == 1 and isinstance(node.targets[0], ast.Name):
-            name = node.targets[0].id
-            if isinstance(node.value, ast.Constant) and isinstance(node.value.value, str):
-                names[name] = node.value.value
-            elif name == "PROFILES":
-                table = node.value
-    return {names[key.id]: ast.literal_eval(value) for key, value in zip(table.keys, table.values)}
+    source = MUN_OS / "services" / "mun-launchd" / "launchd.py"
+    names, table = {}, None
+    for node in ast.parse(source.read_text(encoding="utf-8")).body:
+        # `NAME = value` and `NAME: Type = value` are the same statement to this reader.
+        if isinstance(node, ast.Assign) and len(node.targets) == 1:
+            target, value = node.targets[0], node.value
+        elif isinstance(node, ast.AnnAssign) and node.value is not None:
+            target, value = node.target, node.value
+        else:
+            continue
+        if not isinstance(target, ast.Name):
+            continue
+        if isinstance(value, ast.Constant) and isinstance(value.value, str):
+            names[target.id] = value.value
+        elif target.id == "PROFILES":
+            table = value
+    if not isinstance(table, ast.Dict):
+        raise AssertionError(
+            f"{source} has no PROFILES table this test can read: it is a top-level dictionary "
+            "there, and the test compares the devkit's records with it"
+        )
+    profiles = {}
+    for key, value in zip(table.keys, table.values):
+        name = names.get(key.id) if isinstance(key, ast.Name) else getattr(key, "value", None)
+        if name is None:
+            raise AssertionError(f"{source}: a key of PROFILES is not a name this test can resolve: {ast.dump(key)}")
+        try:
+            profiles[name] = ast.literal_eval(value)
+        except ValueError:
+            # A constructor call with keyword arguments: the same facts, named.
+            profiles[name] = {keyword.arg: ast.literal_eval(keyword.value) for keyword in value.keywords}
+    return profiles
 
 
 def amount(text: str) -> str:

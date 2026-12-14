@@ -79,6 +79,14 @@ def cmd_os(args) -> int:
     if args.action == "fetch":
         root = osrepo.fetch(args.source)
         print(f"fetched  {root}")
+    elif args.action == "reference":
+        root = osrepo.find(args.mun_os)
+        made = osrepo.write_reference(root)
+        print(f"reference  {osrepo.REFERENCE_FILE}\n"
+              f"           {made['release']} ({made['commit'][:12]}), from {root}\n"
+              f"next       run mdk with {osrepo.REFERENCE_VARIABLE}={osrepo.DEVELOPMENT} to check against it; "
+              "without it the published pin is used, as always")
+        return 0
     else:
         root = osrepo.find(args.mun_os)
     found = osrepo.identity(root)
@@ -208,7 +216,9 @@ def parser() -> argparse.ArgumentParser:
 
     command("doctor", cmd_doctor, "what this computer has and lacks")
     p = command("os", cmd_os, "the MUN OS revision the devkit works with")
-    p.add_argument("action", choices=("fetch", "info"))
+    p.add_argument("action", choices=("fetch", "info", "reference"),
+                   help="fetch the pinned revision; say which revision is in use; or record the checkout named by "
+                        "--mun-os as this computer's development reference")
     p.add_argument("--from", dest="source", metavar="PATH_OR_URL",
                    help="fetch from this repository instead of the one the lock names (a local clone avoids the network)")
     p = command("new", cmd_new, "start a project from the native sample")

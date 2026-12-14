@@ -115,6 +115,22 @@ MUN OS (`.local/mun-os` después de `mdk os fetch`): `./mun get`,
 la imagen copiada a su `.local/gamecards/NAME.img`
 (`docs/getting-started.md` de MUN OS).
 
+### Otra revisión de MUN OS
+
+`mun-os.lock.json` es la revisión de MUN OS con la que se comprobó este
+devkit, y `mdk` avisa cuando el MUN OS que encuentra es otro (un error con
+`MDK_STRICT_PIN=1`). Para trabajar contra un MUN OS que todavía no se ha
+publicado, registra esa revisión exacta en tu ordenador y pídela por su
+nombre:
+
+```sh
+mdk os reference --mun-os ../mun-os      # su commit, el árbol de herramientas y las sumas, guardados en .local/
+MDK_OS_REFERENCE=development mdk check   # comprobado contra esa revisión, con el mismo rigor que contra el pin
+```
+
+Nada de ello se escribe en el devkit, y sin la variable se usa el pin
+publicado, como siempre.
+
 ### El entorno de compilación
 
 `mdk build` ejecuta la orden de compilación del proyecto en un contenedor

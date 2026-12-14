@@ -26,8 +26,67 @@ LOCK_FILE = DEVKIT_ROOT / "mun-os.lock.json"
 FETCHED = DEVKIT_ROOT / ".local" / "mun-os"
 
 
+# A development reference: the same facts as the lock, about another exact
+# revision of MUN OS, kept on this computer only (`mdk os reference`). It is
+# used only when asked for by name, so that work against a MUN OS that is
+# not released yet is checked as strictly as work against the released one,
+# and nothing about that revision is written into the devkit.
+REFERENCE_FILE = DEVKIT_ROOT / ".local" / "mun-os.reference.json"
+REFERENCE_VARIABLE = "MDK_OS_REFERENCE"
+DEVELOPMENT = "development"
+
+
+def development() -> bool:
+    """Whether this run was asked to check against the development reference."""
+    asked = os.environ.get(REFERENCE_VARIABLE, "")
+    if asked not in ("", DEVELOPMENT):
+        raise MdkError("E-OS-REFERENCE", f"{REFERENCE_VARIABLE}={asked!r} is not a reference mdk knows.",
+                       f"Unset it for the published pin, or set it to {DEVELOPMENT!r}.")
+    return asked == DEVELOPMENT
+
+
 def lock() -> Dict[str, Any]:
-    return json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+    """What MUN OS is checked against: the published pin, or the development
+    reference when this run asks for it."""
+    if not development():
+        return json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+    try:
+        return json.loads(REFERENCE_FILE.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        raise MdkError("E-OS-REFERENCE", "There is no development reference of MUN OS on this computer to check against.",
+                       "Make one from the checkout you mean, with `mdk os reference --mun-os DIR`, or unset "
+                       f"{REFERENCE_VARIABLE} to use the published pin.", str(exc))
+
+
+def write_reference(root: Path) -> Dict[str, Any]:
+    """Record `root`, a MUN OS checkout, as this computer's development
+    reference: its commit, the trees and the hashes of the files the
+    published lock names. The parts mdk reads must be committed there: a
+    reference is an exact revision, not a state of a working folder."""
+    published = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
+    commit = _git(root, "rev-parse", "HEAD")
+    if commit is None:
+        raise MdkError("E-OS-REFERENCE", f"{root} is not a Git checkout of MUN OS.",
+                       "A development reference is made from a checkout: it records a commit.")
+    trees, files = {}, {}
+    for tree in published["trees"]:
+        if _git(root, "status", "--porcelain", "--", tree):
+            raise MdkError("E-OS-REFERENCE", f"{tree} has uncommitted changes in {root}.",
+                           "Commit them there first: a reference is an exact revision.")
+        trees[tree] = _git(root, "rev-parse", f"HEAD:{tree}")
+    for name in published["files_sha256"]:
+        if _git(root, "status", "--porcelain", "--", name):
+            raise MdkError("E-OS-REFERENCE", f"{name} has uncommitted changes in {root}.",
+                           "Commit them there first: a reference is an exact revision.")
+        files[name] = _sha256(root / name)
+    reference = {"_comment": "A development reference of MUN OS for this computer only (mdk os reference). Not the "
+                             "published pin, which is mun-os.lock.json.",
+                 "repository": published["repository"],
+                 "release": "development " + (_git(root, "describe", "--tags", "--always") or commit[:12]),
+                 "commit": commit, "trees": trees, "files_sha256": files}
+    REFERENCE_FILE.parent.mkdir(parents=True, exist_ok=True)
+    REFERENCE_FILE.write_text(json.dumps(reference, indent=2) + "\n", encoding="utf-8")
+    return reference
 
 
 def find(explicit: Optional[str] = None) -> Path:
@@ -146,8 +205,9 @@ def identity(root: Path) -> Dict[str, Any]:
 
 def describe(found: Dict[str, Any]) -> str:
     revision = found["describe"] or (found["commit"][:12] if found["commit"] else "a copy without Git metadata")
-    words = {"match": "matches the pinned tools", "unverified": "not verified here",
-             "differs": "DIFFERS from the pinned tools"}[found["pin"]]
+    against = "this computer's development reference" if development() else "the pinned tools"
+    words = {"match": f"matches {against}", "unverified": "not verified here",
+             "differs": f"DIFFERS from {against}"}[found["pin"]]
     return f"MUN OS tools: {found['path']} at {revision}; {words} ({found['pinned_release']})"
 
 

@@ -107,6 +107,22 @@ To see the card in MUN OS's virtual console, from the MUN OS checkout
 --window`, then `./mun dev vm dev card-attach NAME` with the image copied to
 its `.local/gamecards/NAME.img` (MUN OS's `docs/getting-started.md`).
 
+### Another revision of MUN OS
+
+`mun-os.lock.json` is the revision of MUN OS this devkit was checked
+against, and `mdk` says so when the MUN OS it finds is another one (an
+error with `MDK_STRICT_PIN=1`). To work against a MUN OS that is not
+released yet, record that exact revision on your own computer and ask for
+it by name:
+
+```sh
+mdk os reference --mun-os ../mun-os      # its commit, tool tree and file hashes, kept in .local/
+MDK_OS_REFERENCE=development mdk check   # checked against that revision, as strictly as against the pin
+```
+
+Nothing about it is written into the devkit, and without the variable the
+published pin is used, as always.
+
 ### The build environment
 
 `mdk build` runs the project's build command in a Debian 13 ARM64 container
