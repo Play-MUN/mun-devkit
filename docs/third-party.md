@@ -9,7 +9,8 @@ Nothing below is copied into this repository unless the table says so.
 | Debian 13 "trixie" base image and packages (GCC, glibc, Python, Mesa) | The build environment (`tools/env/Dockerfile`) | Each package's own; Debian main | No; fetched when the environment is built |
 | SDL 2 | The sample's window, input and threads; linked dynamically against the console's copy | zlib | No |
 | OpenAL Soft | The sample's sound; linked dynamically against the console's copy | LGPL-2.0-or-later | No |
-| Mesa | Software rendering of the sample in checks | MIT and others | No |
+| Mesa | Software rendering of the samples in checks: OpenGL, and Vulkan for the beta profile | MIT and others | No |
+| Weston | The display server the simulator gives a session of a profile that has one, with no screen behind it | MIT | No |
 | e2fsprogs | Used by MUN OS's card tool to build images | GPL-2.0 and others | No |
 | Bandit 1.8.6 and pyflakes 3.4.0, and what Bandit imports | Analyse the devkit's own Python (`make analyse`); installed by `make dev-tools` from `tools/dev-requirements.txt`. Not needed to use the devkit or to build a game | Apache-2.0 (Bandit, stevedore), MIT (pyflakes, markdown-it-py, mdurl, rich, PyYAML), BSD-2-Clause (Pygments) | No |
 | [Contributor Covenant](https://www.contributor-covenant.org) 2.1, in English and in Spanish | The code of conduct (`CODE_OF_CONDUCT.md`, `CODE_OF_CONDUCT.es.md`), with this project's contact address | CC BY 4.0 | **Yes**, with its attribution |

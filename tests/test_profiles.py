@@ -76,7 +76,7 @@ class Records(unittest.TestCase):
             with self.subTest(profile=name):
                 self.assertEqual(sorted(record), keys)
                 self.assertEqual(record["profile"], name)
-                self.assertEqual(sorted(record["session"]), ["display_mode", "environment", "variables"])
+                self.assertEqual(sorted(record["session"]), ["display", "display_mode", "environment", "variables"])
                 self.assertIsInstance(record["content"], bool)
 
     def test_the_profiles_are_the_ones_the_console_s_validator_and_launcher_know(self):

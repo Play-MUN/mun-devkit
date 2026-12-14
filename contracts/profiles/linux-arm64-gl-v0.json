@@ -24,6 +24,6 @@
   "graphics": {},
   "limits": {"memory": "2 GiB", "tasks": 64},
   "content": true,
-  "session": {"display_mode": true, "environment": {"SDL_VIDEODRIVER": "kmsdrm", "SDL_AUDIODRIVER": "alsa", "ALSOFT_DRIVERS": "alsa"}, "variables": []},
+  "session": {"display": "kms", "display_mode": true, "environment": {"SDL_VIDEODRIVER": "kmsdrm", "SDL_AUDIODRIVER": "alsa", "ALSOFT_DRIVERS": "alsa"}, "variables": []},
   "card_variant": "game-gl"
 }

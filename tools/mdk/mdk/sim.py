@@ -47,6 +47,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from . import display as display_server
 from . import loaded
 from .errors import MdkError
 from .project import profile_record
@@ -541,6 +542,7 @@ class Launch:
     root: Optional[Path] = None
     libraries: bool = False        # ask the loader what the game loads (loaded.py)
     game_output: Optional[Any] = None   # where the game's standard output goes; None: this process's own
+    screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
 
 
 @dataclass(frozen=True)
@@ -600,6 +602,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     work.mkdir(parents=True)
     record: Dict[str, Any] = {"session": session, "profile": profile, "card": card.info["id"]}
     gate = None
+    compositor = None
     try:
         game = dest / "game"
         shutil.copyfile(entry, game)
@@ -621,6 +624,11 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         environment.update(launch.extra_env or {})
         if launch.libraries:
             environment.update(loaded.environment(dest))
+        if session_of["display"] == "wayland":
+            # The console gives such a game a display server of its own; so does the simulator.
+            compositor = display_server.start(dest / "runtime", launch.display or "1920x1080")
+            environment.update(compositor.environment())
+            environment["XDG_CACHE_HOME"] = str(work / ".cache")
         gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
                         hold=faults.hold,
                         log=lambda line: log(f"session {session}: {line}"))
@@ -634,7 +642,14 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                                "A MUN game is an AArch64 Linux program; run it in the SDK's environment "
                                "with `mdk sim --container`.", str(exc))
             raise MdkError("E-START", f"The game could not be started: {exc}.")
-        stop = _wait_for_exit(process, started, policy, gate, ready)
+        shot = None
+        taken: Dict[str, Any] = {}
+        if compositor is not None and launch.screenshot is not None:
+            server, target = compositor, Path(launch.screenshot)
+
+            def shot() -> None:
+                taken["ok"] = server.screenshot(target)
+        stop = _wait_for_exit(process, started, policy, gate, ready, shot)
         gate.end_session()
         record.update(_result_of(process.returncode))
         record["seconds"] = round(time.monotonic() - started, 3)
@@ -643,20 +658,35 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         record["saves"] = list(gate.saves)
         if launch.libraries:
             record["libraries"] = loaded.judge(loaded.read(dest), record_of)
+        if compositor is not None:
+            # A display server that is gone before it was stopped was lost under the game.
+            record["display"] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
+                                 "lost": not compositor.alive()}
+            if launch.screenshot is not None:
+                record["display"]["screenshot"] = str(launch.screenshot) if shot and taken.get("ok") else None
     finally:
+        if compositor is not None:
+            compositor.stop()
         if gate is not None:
             gate.close()
         shutil.rmtree(holder, ignore_errors=True)
     return record
 
 
-def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, ready: Path) -> Dict[str, Any]:
+def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, ready: Path,
+                   when_ready: Optional[Callable[[], Any]] = None) -> Dict[str, Any]:
+    """Wait for the game to end, stopping it as `policy` says. `when_ready`
+    is called once, when the game has said it is ready and before any stop:
+    the moment a picture of its screen means something."""
     reached = STOP_STATES[policy.when]
     stop: Dict[str, Any] = {"requested": False}
     deadline = None if policy.after is None else started + policy.after
     limit = None if policy.timeout is None else started + policy.timeout
     while process.poll() is None:
         now = time.monotonic()
+        if when_ready is not None and STOP_STATES["ready"](gate, ready):
+            when_ready()
+            when_ready = None
         reason = "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
                  "timeout" if limit is not None and now >= limit else None
         if reason is None:

@@ -15,6 +15,6 @@
   "graphics": {},
   "limits": {"memory": "512 MiB", "tasks": 32},
   "content": false,
-  "session": {"display_mode": false, "environment": {}, "variables": []},
+  "session": {"display": "framebuffer", "display_mode": false, "environment": {}, "variables": []},
   "card_variant": "game"
 }

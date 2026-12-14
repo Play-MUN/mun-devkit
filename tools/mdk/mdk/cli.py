@@ -162,7 +162,7 @@ def cmd_pack(args) -> int:
 def _sim_arguments(args) -> List[str]:
     """The simulator's own options, to repeat inside the environment."""
     passed: List[str] = []
-    for name in ("stop_after", "stop_when", "timeout", "save_delay", "display"):
+    for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot"):
         value = getattr(args, name)
         if value is not None:
             passed += ["--" + name.replace("_", "-"), str(value)]
@@ -198,7 +198,8 @@ def cmd_sim(args) -> int:
                         extra_env=extra, console_env=args.console_env, libraries=args.libraries,
                         # With --json, standard output is the record and nothing else: what the game
                         # prints goes with the rest of what is said to a person, on standard error.
-                        game_output=sys.stderr if args.json else None)
+                        game_output=sys.stderr if args.json else None,
+                        screenshot=(found.directory / args.screenshot) if args.screenshot else None)
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     record = sim.simulate(card, launch, policy, faults, log)
@@ -254,6 +255,9 @@ def parser() -> argparse.ArgumentParser:
                         "the save is written when the session ends")
     p.add_argument("--display", default="1920x1080", metavar="WxH", help="MUN_DISPLAY_MODE for a GL-profile game")
     p.add_argument("--env", action="append", metavar="NAME=VALUE", help="add a variable to the game's environment")
+    p.add_argument("--screenshot", metavar="FILE",
+                   help="for a profile with a display server: write the server's own picture of the screen to FILE "
+                        "(a PNG, in the project's folder) once the game says it is ready")
     p.add_argument("--libraries", action="store_true",
                    help="list what the game loads while it runs, and say which of it the profile does not promise")
     p.add_argument("--console-env", action="store_true",
