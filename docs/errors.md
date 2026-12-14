@@ -69,8 +69,9 @@ fails if `mdk` can say a code that is not here.
 
 | Code | When |
 | --- | --- |
-| `E-SIM-DISPLAY` | The game's profile gives it a display server, and the simulator could not start its own: there is none on this computer (use `--container`), or it did not come up |
+| `E-SIM-DISPLAY` | The game's profile gives it a display server, and the simulator could not start its own: there is none on this computer (use `--container`), or it did not come up. Also `--lose-display` with a profile that has no display server |
 | `E-SIM-DISPLAY-LOST` | The session's display server was lost while the game ran. The session is ended, and `mdk sim` ends with status 4 even if the game then exits with 0 |
+| `E-SIM-NOT-DONE` | `--lose-display` was asked for and the game did not get to say it was ready (it ended first, or its display was lost by itself first): the loss was never tried. The game's own result is kept, and `mdk sim` ends with status 4, or with 3 if the game failed |
 | `E-SIM-SCREENSHOT` | `--screenshot` cannot be met: it names a folder or a file in something that is not one, the profile has no display server, or the picture was not taken (the game ended before it said it was ready, the tool failed or did not answer). The file named is left as it was, and `mdk sim` ends with status 4 |
 | `E-START` | The game could not be started |
 | `W-LIB-UNPLACED` | With `mdk sim --libraries`: the game loaded a library that no package of the SDK environment owns (one of the game's own, or one from a path of its own). `mdk` cannot say whether a console has it |

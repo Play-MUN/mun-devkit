@@ -627,6 +627,9 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         environment.update(launch.extra_env or {})
         if launch.libraries:
             environment.update(loaded.environment(dest))
+        if launch.lose_display and session_of["display"] != "wayland":
+            raise MdkError("E-SIM-DISPLAY", f"The profile {profile} has no display server to lose.",
+                           "--lose-display is for a profile whose games draw through one.")
         if launch.screenshot is not None:
             if session_of["display"] != "wayland":
                 raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
@@ -655,7 +658,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         if compositor is not None and launch.screenshot is not None:
             shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), taken)
         if compositor is not None and launch.lose_display:
-            shot = functools.partial(_then, shot, compositor.stop)
+            shot = functools.partial(_then, shot, functools.partial(_lose, compositor, taken))
         stop = _wait_for_exit(process, started, policy, gate, ready, shot, compositor)
         gate.end_session()
         record.update(_result_of(process.returncode))
@@ -669,6 +672,10 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             # Lost: gone while the game ran (the session was then ended), or found gone at its end.
             record["display"] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
                                  "lost": stop.get("reason") == "display_lost" or not compositor.alive()}
+            if launch.lose_display:
+                # Asked for and done are two things: a game that ends before it
+                # says it is ready leaves the loss asked for and never tried.
+                record["display"]["loss"] = {"requested": True, "triggered": bool(taken.get("lost_on_request"))}
             if launch.screenshot is not None:
                 # Asked for by name: it is there, whole and new, or the record says why it is not.
                 failed = taken["failed"] if taken.get("asked") else "the game ended before it said it was ready"
@@ -692,12 +699,15 @@ def status(record: Dict[str, Any]) -> int:
     exited with 0 by itself or on a stop, and the simulator's own parts held;
     3 when the game failed, crashed or had to be killed; 4 when the game's
     own result is good and the session is still not one to trust: its display
-    server was lost under it, or a picture asked for by name was not taken.
-    The record has each of these apart."""
+    server was lost under it (asked for with --lose-display or not), or
+    something the run asked of the simulator was not done: a picture not
+    taken, a loss of the display never tried. The record has each apart."""
     if record["result"] != "exited" or record["stop"].get("killed"):
         return 3
     shown = record.get("display", {})
-    if shown.get("lost") or not shown.get("screenshot", {"taken": True})["taken"]:
+    unmet = (not shown.get("screenshot", {"taken": True})["taken"]         # a picture asked for and not taken
+             or not shown.get("loss", {"triggered": True})["triggered"])   # a loss asked for and never tried
+    if shown.get("lost") or unmet:
         return 4
     return 0
 
@@ -713,6 +723,12 @@ def _end(process) -> bool:
         process.kill()
         process.wait()
         return True
+
+
+def _lose(server: "display_server.Compositor", taken: Dict[str, Any]) -> None:
+    """Stop the display server because the run asked for it, and say so."""
+    taken["lost_on_request"] = True
+    server.stop()
 
 
 def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None:
@@ -799,9 +815,16 @@ def describe(record: Dict[str, Any]) -> str:
              f"  game {ending} after {record['seconds']} s",
              f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")]
     shown = record.get("display")
-    if shown and shown["lost"]:
+    asked = (shown or {}).get("loss")
+    if asked and asked["triggered"]:
+        lines.append("  display server: stopped once the game was ready, as asked (--lose-display); what the game did "
+                     "then is above")
+    elif shown and shown["lost"]:
         lines.append("  E-SIM-DISPLAY-LOST the session's display server was lost while the game ran, and the session "
                      "was ended: this run says nothing good about the game, whatever its own exit")
+    if asked and not asked["triggered"]:
+        lines.append("  E-SIM-NOT-DONE --lose-display was asked for and never done: the game did not get to say it was "
+                     "ready, so nothing was learnt of what it does when its display goes")
     picture = (shown or {}).get("screenshot")
     if picture:
         lines.append(f"  screenshot: {picture['file']}" if picture["taken"] else

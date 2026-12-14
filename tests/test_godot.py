@@ -328,8 +328,24 @@ class GodotWayland(unittest.TestCase):
             command, capture_output=True, text=True, timeout=900)
         record = json.loads(done.stdout)
         self.assertTrue(record["display"]["lost"])
+        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": True})
         # What the engine does without its display is its own (it may end by a signal): never a success.
         self.assertEqual(done.returncode, 3 if record["result"] != "exited" or record["stop"].get("killed") else 4)
+
+    def test_a_loss_asked_for_that_it_quits_before_fails_the_run_and_the_same_quit_alone_does_not(self):
+        # The game quits by itself before it says it is ready: nothing was taken from it.
+        for options, status in ((["--lose-display"], 4), ([], 0)):
+            with self.subTest(options=options):
+                command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container",
+                           "--json", "--fresh", "--timeout", "240", "--env", "MUN_HELLO_SCRIPT=up quit", *options]
+                done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+                    command, capture_output=True, text=True, timeout=900)
+                record = json.loads(done.stdout)
+                self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))  # the game's own, kept
+                self.assertEqual((record["stop"]["requested"], record["display"]["lost"]), (False, False))
+                self.assertEqual(record["display"].get("loss"),
+                                 {"requested": True, "triggered": False} if options else None)
+                self.assertEqual(done.returncode, status)
 
     def test_it_saves_and_restores_while_it_draws(self):
         record, log = self.session("up up up save wait quit", "--fresh")

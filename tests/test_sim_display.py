@@ -145,8 +145,62 @@ class DisplayLost(Standing):
         _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", lose_display=True)
         record = outcome["record"]
         self.assertEqual((record["stop"]["reason"], record["display"]["lost"]), ("display_lost", True))
+        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": True})
         self.assertEqual(sim.status(record), 4)
+        self.assertNotIn("E-SIM-NOT-DONE", sim.describe(record))
         self.assert_nothing_is_left()
+
+    def test_a_loss_asked_for_and_never_tried_fails_the_run_and_keeps_the_game_s_own_result(self):
+        # The game ends before it says it is ready: with 0, and with a failure of its own.
+        for code, status in ((0, 4), (5, 3)):
+            with self.subTest(exit_code=code):
+                _, outcome = self.run_game(f"sys.exit({code})\n", lose_display=True)
+                record = outcome["record"]
+                # "exited" is an exit with 0 and "failed" any other one (docs/runtime.md).
+                self.assertEqual((record["result"], record["exit_code"]), ("failed" if code else "exited", code))
+                self.assertFalse(record["stop"]["requested"])
+                self.assertEqual(record["display"]["lost"], False)  # the server stood to the end
+                self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": False})
+                self.assertEqual(sim.status(record), status)
+                self.assertIn("E-SIM-NOT-DONE", sim.describe(record))
+                self.assertNotIn("E-SIM-DISPLAY-LOST", sim.describe(record))
+                self.assert_nothing_is_left()
+
+    def test_a_display_lost_by_itself_is_not_the_loss_that_was_asked_for(self):
+        # The server goes before the game is ready: lost, and the test asked for was still never made.
+        _, outcome = self.run_game(HONOURS + "lose_the_display()\nwait_for_ever()\n", lose_display=True)
+        record = outcome["record"]
+        self.assertEqual((record["stop"]["reason"], record["display"]["lost"]), ("display_lost", True))
+        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": False})
+        self.assertEqual(sim.status(record), 4)
+        self.assertIn("E-SIM-DISPLAY-LOST", sim.describe(record))
+        self.assertIn("E-SIM-NOT-DONE", sim.describe(record))
+        self.assert_nothing_is_left()
+
+    def test_a_game_that_fails_once_its_display_is_taken_keeps_its_failure(self):
+        body = "signal.signal(signal.SIGTERM, lambda *_: sys.exit(9))\nsay_ready()\nwait_for_ever()\n"
+        _, outcome = self.run_game(body, lose_display=True)
+        record = outcome["record"]
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", 9))
+        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": True})
+        self.assertEqual(sim.status(record), 3)
+        self.assert_nothing_is_left()
+
+    def test_a_profile_with_no_display_server_has_none_to_lose(self):
+        for profile in ("linux-arm64-v0", "linux-arm64-gl-v0"):
+            with self.subTest(profile=profile):
+                entry = self.scratch / "entry"
+                entry.write_text(GAME.format(python=sys.executable, body="sys.exit(0)\n"))
+                entry.chmod(0o755)
+                with self.assertRaises(sim.MdkError) as refused:
+                    sim.simulate(
+                        self.card(),
+                        sim.Launch(entry, profile, root=self.scratch, extra_env={"PID_FILE": str(self.pid_file)},
+                                   lose_display=True),
+                        log=lambda line: None,
+                    )
+                self.assertEqual(refused.exception.code, "E-SIM-DISPLAY")
+                self.assertFalse(self.pid_file.exists())  # no game ran
 
     def test_an_interruption_while_the_game_runs_leaves_no_game_and_no_session(self):
         # As Ctrl-C at the moment the game says it is ready.
@@ -161,6 +215,7 @@ class DisplayLost(Standing):
         self.assertEqual(
             (record["stop"]["requested"], record["display"]["lost"], sim.status(record)), (False, False, 0)
         )
+        self.assertNotIn("loss", record["display"])  # nothing was asked of the display
 
 
 TOOL = """#!{python}
