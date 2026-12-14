@@ -5,6 +5,7 @@
 sessions run in the session simulator inside the SDK environment, drawing
 off screen with Mesa's software renderer."""
 
+import hashlib
 import json
 import shutil
 import subprocess  # nosec B404: runs mdk as a developer would
@@ -42,6 +43,16 @@ def pin() -> dict:
 
 PIN = pin()
 LOCAL = ROOT / ".local" / "godot3" / PIN["frt"]
+
+
+def fingerprint(directory: Path) -> dict:
+    """Every file under `directory` with the SHA-256 of its content: what a
+    test compares before and after to show it left a folder alone."""
+    found = {}
+    for path in sorted(Path(directory).rglob("*")):
+        if path.is_file() and not path.is_symlink():
+            found[str(path.relative_to(directory))] = hashlib.sha256(path.read_bytes()).hexdigest()
+    return found
 
 
 def environment() -> str:

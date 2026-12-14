@@ -28,7 +28,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from godot3 import GAME, LOCAL, PIN, PROJECT, Sessions, environment
+from godot3 import GAME, LOCAL, PIN, PROJECT, Sessions, environment, fingerprint
 from support import ROOT, needs
 
 TEMPLATE = ROOT / "engines" / "godot3" / "template"
@@ -37,6 +37,19 @@ STREAM_PROBE = """#!/bin/sh
 cp -r /opt/mun-devkit/tests/godot3-stream "$HOME/project"
 exec /opt/mun-devkit/.local/godot3/{release}/mun/mun-godot3-debug --path "$HOME/project"
 """
+
+
+def setUpModule():
+    global SAMPLE_BEFORE
+    SAMPLE_BEFORE = fingerprint(ROOT / "samples" / "hello-mun-godot3")
+
+
+def tearDownModule():
+    # No test here may change the sample itself, its build folder included.
+    after = fingerprint(ROOT / "samples" / "hello-mun-godot3")
+    if after != SAMPLE_BEFORE:
+        changed = sorted(set(SAMPLE_BEFORE.items()) ^ set(after.items()))
+        raise AssertionError(f"the tests changed the sample's own folder: {changed[:6]}")
 
 
 def packer():
@@ -300,8 +313,11 @@ class Godot3Card(Sessions):
         self.assertEqual(record["result"], "failed")
 
     def test_the_sample_builds_as_a_developer_builds_it_with_the_adapter_in_its_pack(self):
-        sample = ROOT / "samples" / "hello-mun-godot3"
-        shutil.rmtree(sample / "build", True)
+        # A copy: the sample's own build folder holds whatever its user has
+        # made there, a simulated disk's saves among it, and is not a test's.
+        sample = self.project / "sample"
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot3", sample, symlinks=True,
+                        ignore=shutil.ignore_patterns("build"))
         done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
             [sys.executable, str(ROOT / "mdk"), "build", "--project", str(sample)],
             capture_output=True, text=True, timeout=900)
