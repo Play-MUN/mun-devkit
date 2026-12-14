@@ -16,7 +16,7 @@ import subprocess  # nosec B404: asks Git for the devkit's own revision, once
 from pathlib import Path
 from typing import Optional
 
-from . import __version__, osrepo
+from . import __version__, osrepo, project
 from .errors import MdkError
 
 TEMPLATE = osrepo.DEVKIT_ROOT / "samples" / "hello-mun"
@@ -99,6 +99,6 @@ def create(name: str, directory: Path, title: Optional[str], card_id: Optional[s
     (directory / ".gitignore").write_text("build/\n", encoding="utf-8")
     lock = {"_comment": "The MUN Devkit revision this project was started from or last checked with.",
             "repository": "https://github.com/Play-MUN/mun-devkit", "commit": devkit_revision() or "unknown",
-            "mdk": __version__, "profile": "linux-arm64-gl-v0"}
+            "mdk": __version__, "profile": project.load(directory, mun_os).card["profile"]}
     (directory / "mun-devkit.lock.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     return directory

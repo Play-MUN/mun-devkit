@@ -10,5 +10,7 @@
   "base_libraries": ["libc.so.6", "libm.so.6", "libdl.so.2", "libpthread.so.0", "librt.so.1", "libgcc_s.so.1", "ld-linux-aarch64.so.1"],
   "libraries": {},
   "limits": {"memory": "512 MiB", "tasks": 32},
+  "content": false,
+  "session": {"display_mode": false, "environment": {}},
   "card_variant": "game"
 }

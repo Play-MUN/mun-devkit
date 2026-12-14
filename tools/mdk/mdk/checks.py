@@ -277,9 +277,10 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
                     "`mdk build` saw the build print. Build with `mdk build`, with a tool that prints them."))
     content: Dict[str, Any] = {}
     if project.content is not None:
-        if project.profile["card_variant"] != "game-gl":
-            errors.append(MdkError("E-CONTENT", f"The card tool adds content only to a {project.profile['profile']} "
-                                   "card's GL variant.", "Use the GL profile, or keep the data inside the entry."))
+        if not project.profile["content"]:
+            errors.append(MdkError("E-CONTENT", f"The profile {project.profile['profile']} has no content: the "
+                                   "console mounts none for it.",
+                                   "Use a profile with content, or keep the data inside the entry."))
         content_errors, content_warnings, content = check_content(project.content, project.entry.name)
         errors += content_errors
         warnings += content_warnings

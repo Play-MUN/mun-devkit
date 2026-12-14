@@ -48,6 +48,7 @@ from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 from .errors import MdkError
+from .project import profile_record
 
 SAVE_MAX_BYTES = 64 * 1024               # a game's payload, measured as compact JSON in UTF-8 (docs/saves.md)
 # The request line the console accepts: the payload may spell every
@@ -58,10 +59,6 @@ SAVE_REQUEST_TIMEOUT = 10.0              # a connection that asks nothing for th
 SAVE_CLIENTS_MAX = 8                     # connections held at once
 STOP_GRACE = 3.0                         # seconds between SIGTERM and SIGKILL (docs/runtime.md)
 SAVE_FORMATS = {"earlier": "neptune-save/1", "mun": "mun-save/1"}
-PROFILE_ENVIRONMENT = {
-    "linux-arm64-v0": {},
-    "linux-arm64-gl-v0": {"SDL_VIDEODRIVER": "kmsdrm", "SDL_AUDIODRIVER": "alsa", "ALSOFT_DRIVERS": "alsa"},
-}
 # The console's sentence for each code a card answers a save with.
 CARD_FAULTS = {
     "no_space": "No hay espacio en la Game Card para guardar la partida",
@@ -587,9 +584,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     if stop_when not in STOP_STATES:
         raise MdkError("E-ARGUMENT", f"Unknown state to stop at: {stop_when!r}.",
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
-    if profile not in PROFILE_ENVIRONMENT:
-        raise MdkError("E-PROFILE", f"Unknown runtime profile {profile!r}.",
-                       "The console knows: " + ", ".join(PROFILE_ENVIRONMENT) + ".")
+    session_of = profile_record(profile)["session"]
     entry = Path(launch.entry)
     if not entry.is_file():
         raise MdkError("E-ENTRY", f"The entry {entry} does not exist.", "Build the project first (`mdk build`).")
@@ -610,7 +605,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                  "RUNTIME_PROFILE": profile, "SAVE_FILE": str(work / "save.json"), "SAVE_SOCKET": str(dest / "save.sock")}
         if launch.content is not None:
             facts["CONTENT_DIR"] = str(Path(launch.content).resolve())
-        if launch.display and profile == "linux-arm64-gl-v0":
+        if launch.display and session_of["display_mode"]:
             facts["DISPLAY_MODE"] = launch.display
         environment = {"MUN_" + name: value for name, value in facts.items()}
         environment["HOME"] = str(work)
@@ -618,7 +613,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         environment[READY_VARIABLE] = str(ready)
         environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         if launch.console_env:
-            environment.update(PROFILE_ENVIRONMENT[profile])
+            environment.update(session_of["environment"])
         environment.update(launch.extra_env or {})
         gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
                         hold=faults.hold,
