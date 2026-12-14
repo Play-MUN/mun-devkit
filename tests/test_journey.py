@@ -413,6 +413,47 @@ class NewEngineProject(unittest.TestCase):
         self.assertFalse((self.scratch / "star-well").exists())
 
 
+@needs("" if shutil.which("cc") and shutil.which("make") else "no C compiler or make on this computer")
+class OwnComputer(unittest.TestCase):
+    """The one step of a C project's README that runs on the developer's own
+    computer, `make test`, typed as the README has it, wherever the devkit is."""
+
+    def setUp(self):
+        self.scratch = Path(tempfile.mkdtemp(prefix="mdk own ")).resolve()     # a space on the way, as in "My Games"
+        self.addCleanup(shutil.rmtree, self.scratch, True)
+
+    def make_test(self, project: Path):
+        readme = (project / "README.md").read_text(encoding="utf-8")
+        line = next(line.split("   # ")[0].strip() for line in readme.splitlines() if line.startswith("make test"))
+        return subprocess.run(  # nosec B603, B607: a shell on purpose, with the README's own line
+            ["sh", "-c", line], cwd=str(project), env={**os.environ, "PATH": "/usr/local/bin:/usr/bin:/bin"},
+            capture_output=True, text=True, timeout=300)
+
+    def test_make_test_works_with_and_without_a_space_on_the_way_to_the_devkit(self):
+        made = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
+        makefile = (made / "Makefile").read_text(encoding="utf-8")
+        plain = f"MUN_DEVKIT ?= {os.path.relpath(ROOT.resolve(), made)}"
+        self.assertIn(plain + "\n", makefile)                       # a control: the way as mdk wrote it
+        done = self.make_test(made)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        # The same devkit reached through a folder with a space in its name, as mdk would write that way.
+        (self.scratch / "my sdk").symlink_to(ROOT.resolve(), target_is_directory=True)
+        spaced = f"MUN_DEVKIT ?= {os.path.relpath(self.scratch / 'my sdk', made)}"
+        self.assertIn(" ", spaced.split("?= ")[1])
+        (made / "Makefile").write_text(makefile.replace(plain, spaced), encoding="utf-8")
+        shutil.rmtree(made / "build")
+        done = self.make_test(made)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue((made / "build" / "test_game").is_file())
+
+    def test_the_program_still_gets_every_hardening_option(self):
+        # The sample's makefile takes the devkit's options from the devkit, wherever it is.
+        makefile = (new.TEMPLATE / "Makefile").read_text(encoding="utf-8")
+        self.assertIn("include $(DEVKIT)/mk/hardening.mk", makefile)
+        self.assertIn("$(MUN_HARDEN_CFLAGS)", makefile)
+        self.assertIn("$(MUN_HARDEN_LDFLAGS)", makefile)
+
+
 class NewProject(unittest.TestCase):
     """`mdk new` and the sample it starts from, with a changed sample put in
     the sample's place. No build: these need no environment."""
