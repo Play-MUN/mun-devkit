@@ -137,9 +137,13 @@ class Placement:
             os.rename(put.target, held)
         except FileNotFoundError:
             return []
-        if self._as_made(held, put):
-            os.unlink(held)
-            return []
+        try:
+            if self._as_made(held, put):
+                os.unlink(held)
+                return []
+        except OSError:
+            # The rename succeeded. If comparison or cleanup fails, the file is already here.
+            return [Kept(put.target, held)]
         return [Kept(put.target, self._give_back(held, put.target))]
 
     def _as_made(self, held: Path, put: _Put) -> bool:

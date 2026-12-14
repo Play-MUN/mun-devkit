@@ -412,6 +412,29 @@ class NewProject(unittest.TestCase):
                     if not edited:
                         self.assertIn("nothing of this attempt was left behind", failed.exception.remedy)
 
+    def test_the_error_locates_an_edit_that_cannot_be_read_after_the_move(self):
+        folder = self.scratch / "unreadable"
+        folder.mkdir()
+        read = Path.read_bytes
+
+        def edit_then_fail():
+            (folder / "README.md").write_bytes(b"my notes")
+            self.no_room()
+
+        def unreadable(path):
+            if path.parent.name.endswith("-kept") and path.name == "README.md":
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+            return read(path)
+
+        fired = self.at(folder / "tests", edit_then_fail)
+        with mock.patch.object(Path, "read_bytes", unreadable), self.assertRaises(MdkError) as failed:
+            self.create(folder)
+        self.assertTrue(fired)
+        self.assertEqual(failed.exception.code, "E-NEW-WRITE")
+        left, = self.tree(folder)
+        self.assertEqual((folder / left).read_bytes(), b"my notes")
+        self.assertIn(left, failed.exception.remedy)
+
     def test_a_file_cut_short_while_it_is_written_is_taken_back(self):
         folder = self.scratch / "cut-short"
         folder.mkdir()
