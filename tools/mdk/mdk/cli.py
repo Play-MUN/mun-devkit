@@ -269,7 +269,7 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--lose-display", action="store_true",
                    help="for a profile with a display server: stop the server once the game says it is ready, to see "
                         "what the game does. Never status 0: 3 if the game then fails or must be killed, 4 if it "
-                        "ends well, and 4 too if it ended before it was ready and the loss was never tried")
+                        "ends well, including when the game or display server ended before the test ran")
     p.add_argument("--libraries", action="store_true",
                    help="list what the game loads while it runs, and say which of it the profile does not promise")
     p.add_argument("--console-env", action="store_true",

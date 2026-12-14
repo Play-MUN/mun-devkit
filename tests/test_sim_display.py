@@ -141,6 +141,27 @@ class DisplayLost(Standing):
         self.assertEqual(sim.status(record), 0)
         self.assert_nothing_is_left()
 
+    def test_the_server_exits_during_capture_before_the_requested_loss(self):
+        def capture(server, target):
+            target.write_bytes(PICTURE)
+            # The compositor exits on its own before the simulator can stop it.
+            (server.runtime / "leave").write_bytes(b"")
+            self.assertEqual(server.process.wait(timeout=PATIENCE), 7)
+
+        with mock.patch.object(display.Compositor, "screenshot", capture):
+            _, outcome = self.run_game(
+                HONOURS + "say_ready()\nwait_for_ever()\n", screenshot=self.scratch / "shot.png", lose_display=True
+            )
+        self.assertNotIn("raised", outcome)
+        record = outcome["record"]
+        self.assertTrue(record["display"]["screenshot"]["taken"])
+        self.assertTrue(record["display"]["lost"])
+        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": False})
+        self.assertEqual((record["exit_code"], sim.status(record)), (0, 4))
+        self.assertIn("E-SIM-DISPLAY-LOST", sim.describe(record))
+        self.assertIn("E-SIM-NOT-DONE", sim.describe(record))
+        self.assert_nothing_is_left()
+
     def test_the_option_that_loses_the_display_on_purpose(self):
         _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", lose_display=True)
         record = outcome["record"]

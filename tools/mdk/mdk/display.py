@@ -191,14 +191,17 @@ class Compositor:
                     pass
         return None
 
-    def stop(self) -> None:
-        if self.alive():
-            self.process.terminate()
-            try:
-                self.process.wait(timeout=STOP_GRACE)
-            except subprocess.TimeoutExpired:
-                self.process.kill()
-                self.process.wait()
+    def stop(self) -> bool:
+        """Return whether the server was still running when asked to stop."""
+        if not self.alive():
+            return False
+        self.process.terminate()
+        try:
+            self.process.wait(timeout=STOP_GRACE)
+        except subprocess.TimeoutExpired:
+            self.process.kill()
+            self.process.wait()
+        return True
 
 
 def start(runtime: Path, mode: str, clock: Callable[[], float] = time.monotonic) -> Compositor:

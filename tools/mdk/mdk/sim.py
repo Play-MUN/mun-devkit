@@ -727,8 +727,7 @@ def _end(process) -> bool:
 
 def _lose(server: "display_server.Compositor", taken: Dict[str, Any]) -> None:
     """Stop the display server because the run asked for it, and say so."""
-    taken["lost_on_request"] = True
-    server.stop()
+    taken["lost_on_request"] = server.stop()
 
 
 def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None:
@@ -823,8 +822,8 @@ def describe(record: Dict[str, Any]) -> str:
         lines.append("  E-SIM-DISPLAY-LOST the session's display server was lost while the game ran, and the session "
                      "was ended: this run says nothing good about the game, whatever its own exit")
     if asked and not asked["triggered"]:
-        lines.append("  E-SIM-NOT-DONE --lose-display was asked for and never done: the game did not get to say it was "
-                     "ready, so nothing was learnt of what it does when its display goes")
+        lines.append("  E-SIM-NOT-DONE the simulator could not trigger the requested display loss before the "
+                     "game or its display server stopped")
     picture = (shown or {}).get("screenshot")
     if picture:
         lines.append(f"  screenshot: {picture['file']}" if picture["taken"] else

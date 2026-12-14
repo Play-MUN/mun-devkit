@@ -71,7 +71,7 @@ fails if `mdk` can say a code that is not here.
 | --- | --- |
 | `E-SIM-DISPLAY` | The game's profile gives it a display server, and the simulator could not start its own: there is none on this computer (use `--container`), or it did not come up. Also `--lose-display` with a profile that has no display server |
 | `E-SIM-DISPLAY-LOST` | The session's display server was lost while the game ran. The session is ended. `mdk sim` ends with status 4 if the game then exits with 0, and with 3 if the game fails or has to be killed |
-| `E-SIM-NOT-DONE` | `--lose-display` was asked for and the game did not get to say it was ready (it ended first, or its display was lost by itself first): the loss was never tried. The game's own result is kept, and `mdk sim` ends with status 4, or with 3 if the game failed |
+| `E-SIM-NOT-DONE` | The game or its display server stopped before the simulator could trigger `--lose-display`. This can also happen during a screenshot after the game signals readiness. The game's own result is kept, and `mdk sim` ends with status 4, or with 3 if the game failed |
 | `E-SIM-SCREENSHOT` | `--screenshot` cannot be met: it names a folder or a file in something that is not one, the profile has no display server, or the picture was not taken (the game ended before it said it was ready, the tool failed, wrote something that is not a whole PNG, or did not answer). A destination refused before the session ends `mdk sim` with status 1; a picture not taken ends it with 4. Either way the file named is left as it was |
 | `E-START` | The game could not be started |
 | `W-LIB-UNPLACED` | With `mdk sim --libraries`: the game loaded a library that no package of the SDK environment owns (one of the game's own, or one from a path of its own). `mdk` cannot say whether a console has it |
@@ -84,7 +84,7 @@ fails if `mdk` can say a code that is not here.
 | 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done |
 | 1 | The session was not run: a project, an option or a destination was refused before the game started (one of the errors above), or the simulator itself could not start |
 | 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3 |
-| 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, or a loss asked for with `--lose-display` was never tried because the game ended before it said it was ready |
+| 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, or the simulator could not trigger the requested display loss |
 
 `mdk sim --json` gives each of these apart. Standard output is that one
 JSON value, or nothing when no session was run (status 1; the error is on
