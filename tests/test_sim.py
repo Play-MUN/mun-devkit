@@ -6,6 +6,7 @@ docs/saves.md): what a request must be, what each refusal says, what the
 card holds afterwards, and what a session is handed back."""
 
 import json
+import sys
 import threading
 import unittest
 
@@ -327,3 +328,59 @@ class Restore(Scratch):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Sessions(Scratch):
+    """A whole session of a small stand-in game: a script the simulator runs
+    as it runs a game's entry."""
+
+    def game(self, body: str):
+        entry = self.scratch / "entry"
+        entry.write_text(f"#!{sys.executable}\nimport os, signal, sys\n{body}")
+        entry.chmod(0o755)
+        return entry
+
+    def session(self, entry, **options):
+        return sim.run_session(entry, self.card(), "linux-arm64-v0", root=self.scratch, timeout=PATIENCE,
+                               log=lambda line: None, **options)
+
+    def test_a_game_that_does_not_save_is_stopped_when_it_says_it_is_ready(self):
+        # The game installs its handler, then says so with the file; it would
+        # wait for ever. No amount of time decides when it is asked to stop.
+        entry = self.game("signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+                          f"open(os.environ[{sim.READY_VARIABLE!r}], 'w').close()\n"
+                          "while True:\n    signal.pause()\n")
+        record = self.session(entry, stop_when="ready")
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
+
+    def test_only_a_regular_file_at_the_session_s_own_path_says_ready(self):
+        # A folder there, or a file of that name among the game's own, is not the word.
+        entry = self.game(f"os.mkdir(os.environ[{sim.READY_VARIABLE!r}])\n"
+                          "open(os.path.join(os.environ['HOME'], 'ready'), 'w').close()\n"
+                          f"assert not os.environ[{sim.READY_VARIABLE!r}].startswith(os.environ['HOME'] + os.sep)\n"
+                          "sys.exit(5)\n")
+        record = self.session(entry, stop_when="ready")
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", 5))
+        self.assertFalse(record["stop"]["requested"])
+
+    def test_what_counts_as_the_word(self):
+        # The state itself, with no process whose end could hide the answer.
+        ready = sim.STOP_STATES["ready"]
+        path = self.scratch / "ready"
+        self.assertFalse(ready(None, path))                       # nothing there
+        path.mkdir()
+        self.assertFalse(ready(None, path))                       # a folder
+        path.rmdir()
+        (self.scratch / "file").write_text("")
+        path.symlink_to(self.scratch / "file")
+        self.assertFalse(ready(None, path))                       # a link to a file
+        path.unlink()
+        path.write_text("")
+        self.assertTrue(ready(None, path))                        # a regular file
+
+    def test_a_game_that_never_says_it_is_ready_is_not_stopped(self):
+        record = self.session(self.game("sys.exit(4)\n"), stop_when="ready")
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", 4))
+        self.assertFalse(record["stop"]["requested"])

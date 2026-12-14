@@ -14,6 +14,7 @@ from support import ROOT, isolate_git, needs, unavailable
 from mdk import osrepo
 
 COMPILED_IN = {"client/c/mun.c", "client/c/mun.h"}
+COMPILED_IN_UNDER = ("engines/godot3/template/modules/",)      # an engine module: inside the engine a game ships
 # Files that cannot carry a comment, or are the terms themselves: they follow
 # the table in docs/licensing.md by where they are.
 WITHOUT_HEADER = (".md", ".json", ".tscn", ".txt")
@@ -21,7 +22,7 @@ WITHOUT_HEADER_NAMES = {".gitignore", "LICENSE", "NOTICE"}
 
 
 def expected(path: str) -> str:
-    if path in COMPILED_IN:
+    if path in COMPILED_IN or path.startswith(COMPILED_IN_UNDER):
         return "Apache-2.0 WITH LLVM-exception"
     if path.startswith("samples/") or "/addons/" in path:
         return "MIT-0"
@@ -63,7 +64,8 @@ class Licensing(unittest.TestCase):
 
     def test_the_parts_are_the_ones_the_page_names(self):
         page = (ROOT / "docs" / "licensing.md").read_text(encoding="utf-8")
-        for words in ("`client/c/mun.h` and `client/c/mun.c`", "`samples/`", "`addons/`", "`mdk new`",
+        for words in ("`client/c/mun.h` and `client/c/mun.c`", "`engines/godot3/template/modules/`", "`samples/`",
+                      "`addons/`", "`mdk new`",
                       "`Apache-2.0`", "`Apache-2.0 WITH LLVM-exception`", "`MIT-0`"):
             self.assertIn(words, page)
 

@@ -503,11 +503,19 @@ class SaveGate:
 
 
 # What a session can be stopped at (`mdk sim --stop-when`): a state of its
-# saves, read from the service.
-STOP_STATES: Dict[Optional[str], Callable[[SaveGate], bool]] = {
-    None: lambda gate: False,
-    "saving": lambda gate: gate.saving,
-    "saved": lambda gate: gate.confirmed > 0,
+# saves, read from the service, or the game's own word that it is ready: it
+# creates the file whose path the simulator gives it in READY_VARIABLE. The
+# path is the session's own and outside the game's working directory, so no
+# file of the game's can be taken for it, and only a regular file counts. A
+# console sets no such variable: this is the simulator's, so that a game
+# that does not save can be stopped at a known moment and not after a guess
+# of how long it takes to start.
+READY_VARIABLE = "MUN_SIM_READY_FILE"
+STOP_STATES: Dict[Optional[str], Callable[[SaveGate, Path], bool]] = {
+    None: lambda gate, ready: False,
+    "saving": lambda gate, ready: gate.saving,
+    "saved": lambda gate, ready: gate.confirmed > 0,
+    "ready": lambda gate, ready: ready.is_file() and not ready.is_symlink(),
 }
 
 
@@ -561,7 +569,8 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
     The game is ended as the console ends it (SIGTERM, then SIGKILL after
     the grace period) `stop_after` seconds from its start, or when what
     `stop_when` names has happened: "saving" (a save is in the card,
-    unanswered) or "saved" (the card holds a save of this session).
+    unanswered), "saved" (the card holds a save of this session) or "ready"
+    (the game has created the file named in its READY_VARIABLE).
     `hold_saves` makes the card keep each save unanswered while the session
     lasts. `timeout` is the simulator's own bound for a run nobody stops,
     after which the game is ended the same way and the record says so."""
@@ -605,6 +614,8 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             facts["DISPLAY_MODE"] = launch.display
         environment = {"MUN_" + name: value for name, value in facts.items()}
         environment["HOME"] = str(work)
+        ready = dest / "ready"
+        environment[READY_VARIABLE] = str(ready)
         environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         if launch.console_env:
             environment.update(PROFILE_ENVIRONMENT[profile])
@@ -622,7 +633,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                                "A MUN game is an AArch64 Linux program; run it in the SDK's environment "
                                "with `mdk sim --container`.", str(exc))
             raise MdkError("E-START", f"The game could not be started: {exc}.")
-        stop = _wait_for_exit(process, started, policy, gate)
+        stop = _wait_for_exit(process, started, policy, gate, ready)
         gate.end_session()
         record.update(_result_of(process.returncode))
         record["seconds"] = round(time.monotonic() - started, 3)
@@ -636,14 +647,14 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     return record
 
 
-def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate) -> Dict[str, Any]:
+def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, ready: Path) -> Dict[str, Any]:
     reached = STOP_STATES[policy.when]
     stop: Dict[str, Any] = {"requested": False}
     deadline = None if policy.after is None else started + policy.after
     limit = None if policy.timeout is None else started + policy.timeout
     while process.poll() is None:
         now = time.monotonic()
-        reason = "stop" if (deadline is not None and now >= deadline) or reached(gate) else \
+        reason = "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
                  "timeout" if limit is not None and now >= limit else None
         if reason is None:
             time.sleep(0.02)
