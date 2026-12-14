@@ -74,6 +74,10 @@ say they are measured in virtual machines only.
 
 ## From nothing to a saved game
 
+New to MUN? [Your first MUN game](docs/first-game.md) is one page from an
+empty folder to a game that saves and restores, in C, with Godot 3 or with
+Godot 4. In short, for a game in C:
+
 ```sh
 ./mdk doctor                    # what this computer has and lacks
 ./mdk os fetch                  # once: MUN OS's tools at the pinned revision
@@ -90,8 +94,9 @@ cd star-well
            --env "MUN_HELLO_SCRIPT=up save wait quit"           # the next one restores
 ```
 
-`mdk new` copies the native sample under the project's name; from then on
-the project is its own. `tests/test_journey.py` runs exactly these steps and
+`mdk new` copies the native sample under the project's name (`--engine
+godot3` or `--engine godot4` copies that engine's sample instead); from then
+on the project is its own. `tests/test_journey.py` runs exactly these steps and
 requires each result. `make sample` at the top builds and packs the sample
 itself; `make check` runs the tests this computer can run and names the ones
 it skipped, and `make check-full` fails on any it cannot run.

@@ -12,8 +12,10 @@ MUN OS's own tool. What it does not show is the game on a console.
 Skipped, with the reason, without the SDK environment or e2fsprogs."""
 
 import errno
+import functools
 import json
 import os
+import shlex
 import shutil
 import stat
 import subprocess  # nosec B404: runs mdk as a developer would
@@ -154,6 +156,205 @@ class Journey(unittest.TestCase):
         self.assertEqual((self.holder / "taken" / "file").read_text(), "mine")
 
 
+def engine_built(engine: str) -> str:
+    """Why a project of that kind cannot be built here, or "" when it can."""
+    kind = new.ENGINES[engine]
+    if ready():
+        return ready()
+    return "" if kind.engine().is_file() else f"the MUN build of the engine is not there (run {kind.make_engine})"
+
+
+class EngineJourney:
+    """The first steps of a project made with an engine, as a person who has
+    never used the devkit is given them: the lines `mdk new` prints, typed as
+    printed in a folder with a space in its name and with no mdk on the PATH."""
+
+    ENGINE = ""
+    PREFIX = ""  # what the sample's game writes before each of its lines
+
+    def setUp(self):
+        isolate_git(self)
+        (ROOT / ".local").mkdir(exist_ok=True)
+        self.place = Path(tempfile.mkdtemp(prefix="first-", dir=str(ROOT / ".local"))) / "my games"
+        self.addCleanup(shutil.rmtree, self.place.parent, True)
+        self.place.mkdir()
+        self.environment = {**os.environ, "PATH": "/usr/local/bin:/usr/bin:/bin"}
+        self.made = mdk("new", "star-well", "--engine", self.ENGINE, "--title", "Star Well", cwd=self.place)
+        self.assertEqual(self.made.returncode, 0, self.made.stdout + self.made.stderr)
+        self.project = self.place / "star-well"
+        self.printed = [line[9:] for line in self.made.stdout.splitlines() if line.startswith(("next     ", "         "))]
+
+    def shell(self, line: str, cwd: Path):
+        return subprocess.run(  # nosec B603, B607: a shell on purpose, with a line a person is told to type
+            ["sh", "-c", line], cwd=str(cwd), env=self.environment, capture_output=True, text=True, timeout=900)
+
+    def walk(self) -> str:
+        self.assertTrue(self.printed[0].startswith("cd "), self.made.stdout)
+        said = []
+        for line in self.printed[1:]:
+            done = self.shell(line, self.project)
+            self.assertEqual(done.returncode, 0, f"{line}\n{done.stdout}\n{done.stderr}")
+            said.append(done.stdout + done.stderr)
+        return "\n".join(said)
+
+    def test_the_printed_commands_build_check_save_and_restore(self):
+        said = self.walk()
+        self.assertIn("check: passed", said)
+        # The first session starts with no save, counts to two and saves; the next restores it and saves three.
+        self.assertIn(f"{self.PREFIX}: restore: no_save (count 0, saves 0)", said)
+        self.assertIn(f"{self.PREFIX}: restore: ok (count 2, saves 1)", said)
+        save = self.project / "build" / "sim-card" / "saves" / "game.starwell" / "save.json"
+        self.assertEqual(json.loads(save.read_text())["payload"], {"count": 3, "saves": 2})
+
+    def test_the_project_s_own_page_has_the_same_commands(self):
+        readme = (self.project / "README.md").read_text(encoding="utf-8")
+        block = readme.split("```sh\n", 1)[1].split("```", 1)[0].splitlines()
+        self.assertEqual([line.split("   # ")[0].rstrip() for line in block], self.printed[1:])
+        self.assertIn("# Star Well", readme)
+
+    def test_the_game_is_the_project_s_own_from_the_first_moment(self):
+        adapter = self.project / "game" / "addons" / "mun"
+        self.assertTrue(adapter.is_dir() and not adapter.is_symlink())  # a copy: nothing leads back to the devkit
+        self.assertIn('config/name="Star Well"', (self.project / "game" / "project.godot").read_text(encoding="utf-8"))
+        lock = json.loads((self.project / "mun-devkit.lock.json").read_text())
+        self.assertEqual(lock["engine"], self.ENGINE)
+        self.assertEqual(lock["profile"], mdk_profile(self.project))
+
+
+def mdk_profile(directory: Path) -> str:
+    """The profile the project's own description names."""
+    return next(line.split('"')[1] for line in (directory / "mun-project.toml").read_text(encoding="utf-8").splitlines()
+                if line.startswith("profile = "))
+
+
+@needs(engine_built("godot3"))
+class Godot3Journey(EngineJourney, unittest.TestCase):
+    ENGINE, PREFIX = "godot3", "hello-mun-godot3"
+
+    def test_its_profile_is_accepted_and_the_last_command_makes_the_disk(self):
+        self.assertEqual(self.printed[-1].split()[-1], "pack")
+        self.assertNotIn("note     ", self.made.stdout)
+        self.walk()
+        self.assertTrue((self.project / "build" / "star-well.img").is_file())
+
+
+@needs(engine_built("godot4"))
+class Godot4Journey(EngineJourney, unittest.TestCase):
+    ENGINE, PREFIX = "godot4", "hello-mun-godot"
+
+    def test_the_beta_is_said_before_the_first_command_and_no_disk_is_made(self):
+        told = [line for line in self.made.stdout.splitlines() if line.startswith("note     ")]
+        self.assertIn("is a beta", told[0])
+        self.assertIn("`mdk pack` refuses it", told[0])
+        self.assertIn("software", told[1])
+        self.assertLess(self.made.stdout.index("note     "), self.made.stdout.index("next     "))
+        self.assertIn("is a beta", (self.project / "README.md").read_text(encoding="utf-8"))
+        self.assertEqual([line for line in self.printed if line.split()[-1] == "pack"], [])  # not among the steps
+        self.walk()
+        packing = self.printed[1].rsplit(" ", 1)[0] + " pack"  # the printed tool, asked for the disk all the same
+        refused = self.shell(packing, self.project)
+        self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+        self.assertIn("E-PROFILE-BETA", refused.stderr)
+        self.assertEqual(list((self.project / "build").glob("*.img")), [])
+
+
+class NewEngineProject(unittest.TestCase):
+    """`mdk new` for an engine and the sample it starts from, with a changed
+    sample put in the sample's place. No build: these need no environment."""
+
+    def setUp(self):
+        self.scratch = Path(tempfile.mkdtemp(prefix="mdk-new-"))
+        self.addCleanup(shutil.rmtree, self.scratch, True)
+
+    def with_a_copy_of_the_sample(self, engine: str) -> Path:
+        copy = self.scratch / f"sample-{engine}"
+        shutil.copytree(new.ENGINES[engine].sample(), copy, ignore=shutil.ignore_patterns("build"))
+        changed = {**new.ENGINES, engine: new.ENGINES[engine]._replace(sample=lambda: copy)}
+        patch = mock.patch.object(new, "ENGINES", changed)
+        patch.start()
+        self.addCleanup(patch.stop)
+        return copy
+
+    def test_each_engine_s_project_is_whole_and_builds_from_its_own_folder(self):
+        for engine in ("godot3", "godot4"):
+            with self.subTest(engine=engine):
+                made = new.create("star-well", self.scratch / engine / "star-well", "Star Well", None, MUN_OS, engine)
+                makefile = (made / "Makefile").read_text(encoding="utf-8")
+                self.assertNotIn("$(BUILD)/game", makefile)      # exported as it is: nothing staged over it
+                self.assertIn(" game $@", makefile)
+                adapter = made / "game" / "addons" / "mun"
+                self.assertFalse(adapter.is_symlink())
+                source = new.ENGINES[engine].sample() / "game" / "addons" / "mun"
+                self.assertEqual(sorted(path.name for path in adapter.iterdir()), sorted(path.name for path in source.iterdir()))
+                self.assertIn('name = "star-well"', (made / "mun-project.toml").read_text(encoding="utf-8"))
+
+    def test_rewording_a_sample_s_comments_does_not_stop_a_new_project(self):
+        for engine in ("godot3", "godot4"):
+            with self.subTest(engine=engine):
+                copy = self.with_a_copy_of_the_sample(engine)
+                for name, old in (("Makefile", "# game/addons/mun is a link to the devkit's adapter"),
+                                  ("mun-project.toml", "the devkit's Godot")):
+                    text = (copy / name).read_text(encoding="utf-8")
+                    self.assertIn(old, text)
+                    (copy / name).write_text(text.replace(old, "# Said another way"), encoding="utf-8")
+                made = new.create("star-well", self.scratch / engine / "star-well", None, None, MUN_OS, engine)
+                self.assertIn(" game $@", (made / "Makefile").read_text(encoding="utf-8"))
+
+    def test_a_creation_that_fails_leaves_nothing_and_the_same_command_then_works(self):
+        for engine in ("godot3", "godot4"):
+            with self.subTest(engine=engine):
+                copy = self.with_a_copy_of_the_sample(engine)
+                good = (copy / "Makefile").read_text(encoding="utf-8")
+                (copy / "Makefile").write_text(good.replace("MUN_DEVKIT ?= ../..", "MUN_DEVKIT ?= elsewhere"), encoding="utf-8")
+                place = self.scratch / engine / "games"
+                place.mkdir(parents=True)
+                (place / "notes.txt").write_text("mine")
+                with self.assertRaises(MdkError) as failed:
+                    new.create("star-well", place / "star-well", None, None, MUN_OS, engine)
+                self.assertEqual(failed.exception.code, "E-NEW-TEMPLATE")
+                self.assertEqual(sorted(path.name for path in place.iterdir()), ["notes.txt"])
+                (copy / "Makefile").write_text(good, encoding="utf-8")
+                made = new.create("star-well", place / "star-well", None, None, MUN_OS, engine)
+                self.assertTrue((made / "game" / "main.gd").is_file())
+                self.assertEqual((place / "notes.txt").read_text(), "mine")
+
+    def test_the_first_game_page_has_the_commands_mdk_prints_for_a_project_made_as_it_says(self):
+        # The page makes the project inside the devkit's folder, so the tool is `../mdk` from it.
+        page = (ROOT / "docs" / "first-game.md").read_text(encoding="utf-8")
+        on_the_page = {" ".join(line.split("   # ")[0].split()) for block in page.split("```sh\n")[1:]
+                       for line in block.split("```", 1)[0].splitlines()}
+        for engine in new.ENGINES:
+            with self.subTest(engine=engine):
+                made = new.create("star-well", self.scratch / engine / "star-well", "Star Well", None, MUN_OS, engine)
+                with mock.patch.object(new, "mdk_from", lambda directory: "../mdk"):
+                    printed = new.next_steps(made, made.parent, MUN_OS)
+                script = new.ENGINES[engine].make_engine
+                self.assertEqual([line for line in printed if line not in on_the_page and not line.endswith("build.sh")], [])
+                self.assertIn("./mdk new star-well --title \"Star Well\"" + ("" if engine == "c" else f" --engine {engine}"),
+                              on_the_page)
+                if script:
+                    self.assertIn(script, on_the_page)
+                    self.assertTrue((ROOT / script).is_file())
+
+    def test_the_engine_s_build_is_the_first_step_only_while_the_engine_is_not_there(self):
+        for engine in ("godot3", "godot4"):
+            with self.subTest(engine=engine):
+                made = new.create("star-well", self.scratch / engine / "my games" / "star-well", None, None, MUN_OS, engine)
+                kind = new.ENGINES[engine]
+                there = self.scratch / engine / "engine"
+                with mock.patch.dict(new.ENGINES, {engine: kind._replace(engine=functools.partial(Path, there))}):
+                    first = new.next_steps(made, made.parent, MUN_OS)[1]
+                    self.assertEqual(Path(shlex.split(first)[0]).resolve(), (ROOT / kind.make_engine).resolve())
+                    there.write_text("built")
+                    self.assertTrue(new.next_steps(made, made.parent, MUN_OS)[1].endswith(" build"))
+
+    def test_a_kind_of_project_mdk_does_not_know_is_refused(self):
+        with self.assertRaises(MdkError) as refused:
+            new.create("star-well", self.scratch / "star-well", None, None, MUN_OS, "unreal")
+        self.assertEqual(refused.exception.code, "E-NEW-ENGINE")
+        self.assertFalse((self.scratch / "star-well").exists())
+
+
 class NewProject(unittest.TestCase):
     """`mdk new` and the sample it starts from, with a changed sample put in
     the sample's place. No build: these need no environment."""
@@ -214,7 +415,7 @@ class NewProject(unittest.TestCase):
                 self.assertNotIn("Traceback", done.stderr)
                 self.assertEqual(self.facts(folder), before)                      # not removed and made again
                 self.assertEqual(sorted(path.name for path in folder.iterdir()),
-                                 sorted([".gitignore", "README.md", "mun-devkit.lock.json", *new.COPIED]))
+                                 sorted([".gitignore", "README.md", "mun-devkit.lock.json", *new.ENGINES["c"].copied]))
                 self.assertIn('name = "orbit-probe"', (folder / "mun-project.toml").read_text(encoding="utf-8"))
                 self.assertIn("next     cd .\n", done.stdout)                     # said from where the terminal still is
                 self.assertEqual(sorted(path.name for path in folder.parent.iterdir()), ["my game"])
@@ -484,7 +685,7 @@ class NewProject(unittest.TestCase):
         (self.scratch / "there").mkdir()
         for folder in (self.scratch / "there", self.scratch / "fresh"):
             made = self.create(folder)
-            for item in new.COPIED:
+            for item in new.ENGINES["c"].copied:
                 for source in ([self.template / item] if (self.template / item).is_file()
                                else [path for path in (self.template / item).rglob("*") if path.is_file()]):
                     target = made / source.relative_to(self.template)

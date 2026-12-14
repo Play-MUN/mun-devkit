@@ -98,9 +98,11 @@ def cmd_os(args) -> int:
 
 def cmd_new(args) -> int:
     mun_os = osrepo.require(args.mun_os)
-    made = new.create(args.name, Path(args.directory or args.name), args.title, args.card_id, mun_os)
+    made = new.create(args.name, Path(args.directory or args.name), args.title, args.card_id, mun_os, args.engine)
     print(f"created  {made}")
-    for count, line in enumerate(new.next_steps(made, Path.cwd())):
+    for line in new.notes(project.load(made, mun_os)):
+        print(f"note     {line}")
+    for count, line in enumerate(new.next_steps(made, Path.cwd(), mun_os)):
         print(("next     " if count == 0 else "         ") + line)
     return 0
 
@@ -226,8 +228,11 @@ def parser() -> argparse.ArgumentParser:
                         "that gate); or record the checkout named by --mun-os as this computer's development reference")
     p.add_argument("--from", dest="source", metavar="PATH_OR_URL",
                    help="fetch from this repository instead of the one the lock names (a local clone avoids the network)")
-    p = command("new", cmd_new, "start a project from the native sample")
+    p = command("new", cmd_new, "start a project from one of the devkit's samples")
     p.add_argument("name", help="the project's name: lowercase letters, digits and '-'")
+    p.add_argument("--engine", choices=tuple(new.ENGINES), default="c",
+                   help="what the game is made with: " + "; ".join(f"{k}, {v.says}" for k, v in new.ENGINES.items())
+                        + " (default: c)")
     p.add_argument("--directory", metavar="DIR", help="where to make it (default: ./NAME)")
     p.add_argument("--title", help="the game's title on the card (default: from the name)")
     p.add_argument("--id", dest="card_id", metavar="ID", help="card.id, which names the save (default: game.NAME)")

@@ -78,6 +78,10 @@ runs.
 
 ## A game
 
+To start one of your own, `./mdk new NAME --engine godot4` copies the sample
+below under your name, with the adapter as the project's own copy;
+[Your first MUN game](../../docs/first-game.md) walks through it.
+
 [`samples/hello-mun-godot`](../../samples/hello-mun-godot) is the model:
 the Godot project in `game/` with one export preset, and beside it a
 `mun-project.toml` whose entry is the engine and whose content is the pack.

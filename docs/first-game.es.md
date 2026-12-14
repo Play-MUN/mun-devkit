@@ -1,0 +1,175 @@
+# Tu primer juego para MUN
+
+[English](first-game.md) · **Español**
+
+De una carpeta vacía a un juego que arranca, guarda y recupera su partida,
+en tu propio ordenador. Una sola página, en orden. Elige cómo quieres hacer
+el juego al llegar al paso 3: en C, con Godot 3 o con Godot 4.
+
+Nada de esto necesita una consola. El juego se ejecuta en el **simulador de
+sesión** del devkit, que lo arranca como lo hace una consola MUN: los mismos
+argumentos, las mismas carpetas, el mismo servicio de guardado, la misma
+parada. Lo que el simulador no puede decirte está al final.
+
+## 1. Qué necesitas
+
+- Un ordenador con macOS o Linux, `git` y Python 3.9 o posterior.
+- Un entorno de contenedores que ejecute imágenes `linux/arm64`, con la
+  orden `docker` (Docker Desktop, OrbStack, Colima o el propio Docker en
+  Linux). El juego se compila para la consola dentro de él, y en un
+  ordenador que no sea Linux ARM64 también se ejecuta ahí.
+- Para la imagen de disco (paso 6): e2fsprogs 1.47 o posterior (macOS: `brew
+  install e2fsprogs`).
+- Para un juego con Godot: `curl`, y el editor de Godot de esa versión para
+  trabajar después en tu juego. Estos pasos no abren el editor.
+
+No instalas nada del devkit: `mdk` es un archivo de su carpeta, y cada orden
+de abajo dice dónde está.
+
+## 2. Una vez: prepara el devkit
+
+```sh
+git clone https://github.com/Play-MUN/mun-devkit
+cd mun-devkit
+./mdk doctor        # lo que este ordenador tiene y lo que le falta
+./mdk os fetch      # las herramientas de MUN OS, en la revisión que nombra el devkit
+./mdk env build     # el entorno de compilación (necesita red; unos minutos)
+```
+
+Ejecuta `./mdk doctor` otra vez: cada línea debe decir `ok`. Una línea que
+dice `MISSING` dice también qué hacer.
+
+## 3. Empieza tu juego
+
+Una de estas opciones, desde la carpeta del devkit. `star-well` es el nombre
+del proyecto; usa el tuyo (minúsculas, dígitos y `-`).
+
+### En C
+
+```sh
+./mdk new star-well --title "Star Well"
+```
+
+Un programa pequeño con SDL y OpenGL ES: `src/game.c` es el juego,
+`src/main.c` la sesión, el guardado y el bucle.
+
+### Con Godot 3
+
+```sh
+engines/godot3/template/build.sh     # una vez: el motor, compilado para MUN
+./mdk new star-well --title "Star Well" --engine godot3
+```
+
+`game/` es un proyecto de Godot 3 que abres con el editor. La primera orden
+compila el motor que ejecuta una consola, de la versión que nombra
+`engines/godot3/engine.pin`; es el paso más largo de esta página y se hace
+una vez.
+
+### Con Godot 4 (beta)
+
+```sh
+engines/godot/template/build.sh      # una vez: el motor, compilado para MUN
+./mdk new star-well --title "Star Well" --engine godot4
+```
+
+`game/` es un proyecto de Godot 4 que dibuja con Vulkan a través de un
+servidor gráfico. **Es una beta**: MUN OS ha propuesto el perfil de
+ejecución que necesita y aún no lo ha aceptado. Hoy puedes compilar,
+comprobar y simular el juego; todavía no se puede hacer un disco para él, y
+`mdk new` lo dice antes que nada.
+
+`mdk new` termina imprimiendo las órdenes del paso siguiente, escritas para
+el lugar donde está tu proyecto. El `README.md` del propio proyecto también
+las tiene.
+
+## 4. Compílalo y compruébalo
+
+```sh
+cd star-well
+../mdk build        # para una consola, dentro del entorno de compilación
+../mdk check        # lo compilado frente a lo que una consola da a un juego
+```
+
+`check` termina con `check: passed`. Un proyecto de Godot recibe además el
+aviso `W-HARDEN-BUILD`: el motor se compiló antes, así que no se vieron las
+órdenes de compilación de esta vez. Un proyecto de Godot 4 recibe también
+`W-PROFILE-BETA`.
+
+## 5. Juega, guarda y recupera la partida
+
+El ejemplo del que partes se puede dirigir con una lista de pasos, para que
+una sesión se juegue sola: `up` suma uno a un contador, `save` pide a la
+consola que guarde, `wait` espera la respuesta, `quit` sale.
+
+En C:
+
+```sh
+../mdk sim --container --fresh --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up up save wait quit"
+../mdk sim --container --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up save wait quit"
+```
+
+Con Godot 3 o Godot 4:
+
+```sh
+../mdk sim --container --fresh --env "MUN_HELLO_SCRIPT=up up save wait quit"
+../mdk sim --container --env "MUN_HELLO_SCRIPT=up save wait quit"
+```
+
+La primera sesión parte de un disco sin partida (`--fresh`). Entre sus
+líneas:
+
+```text
+restore: no_save (count 0, saves 0)
+save confirmed
+game exited (0)
+saves: 1 written
+```
+
+La segunda encuentra lo que dejó la primera:
+
+```text
+restore: ok (count 2, saves 1)
+```
+
+Ese es todo el contrato de un guardado: el juego pide, la consola escribe y
+confirma, y la sesión siguiente lo lee. Las líneas del propio juego empiezan
+por el nombre del ejemplo (`hello-mun`); el código ya es tuyo, ese nombre
+incluido.
+
+## 6. Haz el disco
+
+Para un juego en C o con Godot 3:
+
+```sh
+../mdk pack         # build/star-well.img, y un registro de lo que contiene
+```
+
+La imagen la hace y la vuelve a leer la herramienta de MUN OS. Para un
+proyecto de Godot 4, `mdk pack` responde `E-PROFILE-BETA` y no hace nada: es
+el límite de la beta, no un fallo de tu juego.
+
+## Qué has visto y qué no
+
+| | C | Godot 3 | Godot 4 (beta) |
+| --- | --- | --- | --- |
+| Compila para una consola y pasa `mdk check` | sí | sí | sí, con el aviso de beta |
+| Arranca, guarda y recupera en el simulador | sí | sí | sí |
+| Imagen de disco | sí | sí | todavía no |
+| En una consola | esta página no lo muestra | esta página no lo muestra | esta página no lo muestra |
+
+El simulador dibuja por software, y en estos pasos el juego en C se ejecuta
+sin ventana. Muestra que tu juego arranca como lo arranca una consola,
+encuentra su contenido, guarda, recupera y se detiene a tiempo. No muestra
+a qué velocidad lo ejecuta una consola, ni lo que hacen su GPU y sus
+controladores.
+
+## Siguiente
+
+- Cambia el juego y repite los pasos 4 y 5: ese es todo el ciclo.
+- `../mdk sim --help` tiene el resto del simulador: un guardado que la
+  consola rechaza, uno que nunca responde, una parada cuando el juego dice
+  que está listo.
+- Guardar desde C: el [README](../README.es.md#guardar-desde-c). Godot:
+  [engines/godot3](../engines/godot3/README.md) y
+  [engines/godot](../engines/godot/README.md).
+- Todos los códigos con los que `mdk` puede responder: [errors.md](errors.md).
