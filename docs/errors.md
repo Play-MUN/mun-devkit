@@ -17,7 +17,7 @@ fails if `mdk` can say a code that is not here.
 | `E-ENV-BUILD` | Building that environment failed; the reason is printed above the report |
 | `E-OS-TOOLS` | No MUN OS checkout was found: `mdk os fetch` |
 | `E-OS-FETCH` | Git failed while fetching MUN OS |
-| `E-OS-PIN` | The MUN OS found is not the revision `mun-os.lock.json` describes (only with `MDK_STRICT_PIN=1`, or after a fetch) |
+| `E-OS-PIN` | With `MDK_STRICT_PIN=1`: the MUN OS found is not the very commit the lock names, whether its tools differ or only the commit does. Also after a fetch that did not bring what the lock describes |
 | `E-TOOL` | A tool `mdk` runs (Git, the container runtime) ended with an error it did not expect; its own message follows |
 | `E-OS-REFERENCE` | A development reference of MUN OS was asked for (`MDK_OS_REFERENCE=development`) and there is none here, or it could not be made from the checkout named |
 | `E-HOST-ARCH` | The game cannot run on this computer: it is an AArch64 Linux program. Use `mdk sim --container` |

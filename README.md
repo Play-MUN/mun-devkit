@@ -111,8 +111,10 @@ its `.local/gamecards/NAME.img` (MUN OS's `docs/getting-started.md`).
 ### Another revision of MUN OS
 
 `mun-os.lock.json` is the revision of MUN OS this devkit was checked
-against, and `mdk` says so when the MUN OS it finds is another one (an
-error with `MDK_STRICT_PIN=1`). To work against a MUN OS that is not
+against. `mdk` tells two things apart about the MUN OS it finds: whether
+the tools it reads from it are the pinned ones, and whether it is the very
+commit. Other tools are a warning; the same tools at another commit are
+said without one. With `MDK_STRICT_PIN=1` only the very commit passes. To work against a MUN OS that is not
 released yet, record that exact revision on your own computer and ask for
 it by name:
 

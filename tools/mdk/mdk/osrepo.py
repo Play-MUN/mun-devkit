@@ -177,12 +177,21 @@ def _sha256(path: Path) -> Optional[str]:
 
 def identity(root: Path) -> Dict[str, Any]:
     """What this checkout is, and whether it is what the devkit was checked
-    against. `pin` is "match", "differs" or "unverified" (no Git metadata, as
-    inside the build container, where the host has already reported it)."""
+    against. Two answers, kept apart:
+
+    `pin` is about the tools mdk reads from it (the trees and files the lock
+    names): "match", "differs", or "unverified" (no Git metadata, as inside
+    the build container, where the host has already reported it).
+
+    `exact` is about the revision itself: True when HEAD is the very commit
+    the lock names, False when it is another commit, even one with the same
+    tools (a change to the launcher alone, say), None when there is no Git
+    metadata to tell."""
     pinned = lock()
     commit = _git(root, "rev-parse", "HEAD")
     found: Dict[str, Any] = {"path": str(root), "commit": commit, "describe": _git(root, "describe", "--tags", "--always"),
                              "pinned_release": pinned["release"], "pinned_commit": pinned["commit"], "differences": []}
+    found["exact"] = None if commit is None else commit == pinned["commit"]
     if commit is None:
         found["pin"] = "unverified"
     else:
@@ -208,17 +217,27 @@ def describe(found: Dict[str, Any]) -> str:
     against = "this computer's development reference" if development() else "the pinned tools"
     words = {"match": f"matches {against}", "unverified": "not verified here",
              "differs": f"DIFFERS from {against}"}[found["pin"]]
+    if found["pin"] == "match" and found["exact"] is False:
+        words += f", at another revision than {found['pinned_commit'][:12]}"
     return f"MUN OS tools: {found['path']} at {revision}; {words} ({found['pinned_release']})"
 
 
 def require(explicit: Optional[str] = None, quiet: bool = False) -> Path:
-    """The checkout, after reporting its revision. A difference from the pin
-    is a warning, or an error with MDK_STRICT_PIN=1."""
+    """The checkout, after reporting its revision. Tools that differ from the
+    pin are a warning; the same tools at another revision are said without
+    one. With MDK_STRICT_PIN=1 both are errors: strict means the very commit
+    the lock names, whatever changed since."""
     root = find(explicit)
     found = identity(root)
+    strict = os.environ.get("MDK_STRICT_PIN") == "1"
+    if strict and found["pin"] == "match" and found["exact"] is False:
+        raise MdkError("E-OS-PIN", "The MUN OS checkout is another revision than the one this devkit was checked against.",
+                       f"Check out {found['pinned_commit'][:12]} ({found['pinned_release']}), or unset MDK_STRICT_PIN: "
+                       "the tools mdk reads are the same there, and without strict mode that is enough.",
+                       f"HEAD is {found['commit']}, the lock names {found['pinned_commit']}")
     if found["pin"] == "differs":
         detail = "\n".join(found["differences"])
-        if os.environ.get("MDK_STRICT_PIN") == "1":
+        if strict:
             raise MdkError("E-OS-PIN", "The MUN OS checkout is not the revision this devkit was checked against.",
                            f"Check out {found['pinned_commit'][:12]} ({found['pinned_release']}), or unset MDK_STRICT_PIN.",
                            detail)

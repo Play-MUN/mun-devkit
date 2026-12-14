@@ -119,8 +119,10 @@ la imagen copiada a su `.local/gamecards/NAME.img`
 ### Otra revisión de MUN OS
 
 `mun-os.lock.json` es la revisión de MUN OS con la que se comprobó este
-devkit, y `mdk` avisa cuando el MUN OS que encuentra es otro (un error con
-`MDK_STRICT_PIN=1`). Para trabajar contra un MUN OS que todavía no se ha
+devkit. `mdk` distingue dos cosas del MUN OS que encuentra: si las
+herramientas que lee de él son las fijadas, y si es exactamente ese commit.
+Otras herramientas son un aviso; las mismas herramientas en otro commit se
+dicen sin aviso. Con `MDK_STRICT_PIN=1` solo pasa ese commit exacto. Para trabajar contra un MUN OS que todavía no se ha
 publicado, registra esa revisión exacta en tu ordenador y pídela por su
 nombre:
 
