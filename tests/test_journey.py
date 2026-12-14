@@ -11,9 +11,11 @@ MUN OS's own tool. What it does not show is the game on a console.
 
 Skipped, with the reason, without the SDK environment or e2fsprogs."""
 
+import errno
 import json
 import os
 import shutil
+import stat
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 import tempfile
@@ -193,6 +195,114 @@ class NewProject(unittest.TestCase):
         self.assertTrue((made / "src" / "main.c").is_file())
         self.assertEqual((place / "notes.txt").read_text(), "mine")
         self.assertEqual(sorted(path.name for path in place.iterdir()), ["notes.txt", "star-well"])
+
+    def facts(self, folder):
+        """What must not change about a folder that was there before: which folder it is, and its permissions."""
+        found = folder.stat()
+        return found.st_ino, stat.S_IMODE(found.st_mode)
+
+    def test_the_folder_a_terminal_stands_in_is_filled_and_stays_the_same_folder(self):
+        # As typed: `mdk new NAME --directory .`, then the same with the folder's whole path.
+        for case, named in (("dot", lambda folder: "."), ("whole-path", str)):
+            with self.subTest(case=case):
+                folder = self.scratch / case / "my game"
+                folder.mkdir(parents=True)
+                folder.chmod(0o750)
+                before = self.facts(folder)
+                done = mdk("new", "orbit-probe", "--directory", named(folder), "--mun-os", str(MUN_OS), cwd=folder)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
+                self.assertEqual(self.facts(folder), before)                      # not removed and made again
+                self.assertEqual(sorted(path.name for path in folder.iterdir()),
+                                 sorted([".gitignore", "README.md", "mun-devkit.lock.json", *new.COPIED]))
+                self.assertIn('name = "orbit-probe"', (folder / "mun-project.toml").read_text(encoding="utf-8"))
+                self.assertIn("next     cd .\n", done.stdout)                     # said from where the terminal still is
+                self.assertEqual(sorted(path.name for path in folder.parent.iterdir()), ["my game"])
+
+    def test_the_staging_folder_is_known_however_the_system_names_it(self):
+        # Later Pythons give the staging folder back as a whole path even when the destination was named `.`.
+        folder = self.scratch / "named-dot"
+        folder.mkdir()
+        make = tempfile.mkdtemp
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(folder)
+        with mock.patch.object(new.tempfile, "mkdtemp", lambda **named: os.path.abspath(make(**named))):
+            self.create(Path("."))
+        self.assertTrue((folder / "mun-project.toml").is_file())
+        self.assertEqual([path.name for path in folder.iterdir() if path.name.startswith(".mdk-new-")], [])
+
+    def test_a_failure_inside_an_existing_folder_leaves_it_empty_and_the_same_command_then_works(self):
+        settings = self.template / "mun-project.toml"
+        good = settings.read_text(encoding="utf-8")
+        settings.write_text(good.replace('id = "mun.hello"', 'id = "mun.renamed"'), encoding="utf-8")
+        folder = self.scratch / "here"
+        folder.mkdir()
+        before = self.facts(folder)
+        with self.assertRaises(MdkError) as failed:
+            self.create(folder)
+        self.assertEqual(failed.exception.code, "E-NEW-TEMPLATE")
+        self.assertEqual((list(folder.iterdir()), self.facts(folder)), ([], before))
+        settings.write_text(good, encoding="utf-8")
+        self.assertTrue((self.create(folder) / "src" / "main.c").is_file())
+        self.assertEqual(self.facts(folder), before)
+
+    def test_a_file_that_appears_while_the_project_is_made_is_kept_and_nothing_of_the_project_stays(self):
+        # Someone else's file arrives in the empty folder after mdk looked and before it puts the project there:
+        # one with a name of its own, and one with a name the project also has.
+        for theirs in ("notes.txt", "Makefile"):
+            with self.subTest(theirs=theirs):
+                folder = self.scratch / f"with-{theirs}"
+                folder.mkdir()
+                fill = new._fill
+
+                def fill_then_arrive(directory, destination, *rest, theirs=theirs, fill=fill):
+                    fill(directory, destination, *rest)
+                    (destination / theirs).write_text("theirs")
+
+                with mock.patch.object(new, "_fill", fill_then_arrive), self.assertRaises(MdkError) as refused:
+                    self.create(folder)
+                self.assertEqual(refused.exception.code, "E-NEW-EXISTS")
+                self.assertEqual([path.name for path in folder.iterdir()], [theirs])
+                self.assertEqual((folder / theirs).read_text(), "theirs")
+
+    def test_a_move_that_fails_half_way_takes_back_only_what_this_attempt_put_there(self):
+        folder = self.scratch / "half"
+        folder.mkdir()
+        rename, count = os.rename, []
+
+        def fails_on_the_third(source, target):
+            count.append(target)
+            if len(count) == 3:
+                (folder / "arrived.txt").write_text("theirs")                    # and a neighbour arrives meanwhile
+                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+            rename(source, target)
+
+        with mock.patch.object(new.os, "rename", fails_on_the_third), self.assertRaises(MdkError) as failed:
+            self.create(folder)
+        self.assertEqual(failed.exception.code, "E-NEW-WRITE")
+        self.assertIn(os.strerror(errno.ENOSPC), failed.exception.message)
+        self.assertTrue(failed.exception.remedy)
+        self.assertEqual([path.name for path in folder.iterdir()], ["arrived.txt"])
+        self.assertTrue((self.create(self.scratch / "half-again") / "Makefile").is_file())  # a control: the same call, unhindered
+
+    def test_a_place_that_cannot_be_written_is_an_error_of_mdk_with_a_remedy(self):
+        # A new destination, and an existing empty folder: the staging folder cannot be made.
+        (self.scratch / "empty-one").mkdir()
+        for folder in (self.scratch / "new-one", self.scratch / "empty-one"):
+            with self.subTest(folder=folder.name):
+                refusal = PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+                with mock.patch.object(new.tempfile, "mkdtemp", side_effect=refusal), self.assertRaises(MdkError) as failed:
+                    self.create(folder)
+                self.assertEqual(failed.exception.code, "E-NEW-WRITE")
+                self.assertTrue(failed.exception.remedy)
+                self.assertEqual(list(folder.iterdir()) if folder.exists() else [], [])
+
+    def test_a_destination_that_is_a_file_is_refused_untouched(self):
+        (self.scratch / "plain").write_text("mine")
+        with self.assertRaises(MdkError) as refused:
+            self.create(self.scratch / "plain")
+        self.assertEqual(refused.exception.code, "E-NEW-EXISTS")
+        self.assertEqual((self.scratch / "plain").read_text(), "mine")
 
     def test_an_empty_folder_is_filled_and_one_with_a_file_is_refused_untouched(self):
         empty = self.scratch / "empty"

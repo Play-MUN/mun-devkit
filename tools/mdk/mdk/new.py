@@ -16,7 +16,7 @@ import shutil
 import subprocess  # nosec B404: asks Git for the devkit's own revision, once
 from pathlib import Path
 import tempfile
-from typing import List, Optional
+from typing import Callable, List, Optional
 
 from . import __version__, osrepo, project
 from .errors import MdkError
@@ -71,22 +71,73 @@ def create(name: str, directory: Path, title: Optional[str], card_id: Optional[s
     if not title.strip() or len(title) > validate.TITLE_MAX_CHARS or '"' in title or "\\" in title or "\n" in title:
         raise MdkError("E-CARD-TITLE", "The title is empty, too long, or has a quote, backslash or line break.")
     destination = Path(directory)
-    if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
-        raise MdkError("E-NEW-EXISTS", f"{destination} already exists and is not empty.", "Name another directory.")
-    # The project is made whole in a folder of its own beside the destination
-    # and only then moved into place: a failure half way leaves nothing behind,
-    # so the same command can simply be given again.
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    directory = Path(tempfile.mkdtemp(prefix=".mdk-new-", dir=str(destination.parent)))
     try:
-        _fill(directory, destination, name, title, card_id, mun_os)
-        if destination.exists():
-            destination.rmdir()                      # empty: checked above, and it is still so or this fails
-        os.rename(directory, destination)
+        return _publish(destination, lambda staged: _fill(staged, destination, name, title, card_id, mun_os))
+    except OSError as exc:
+        raise MdkError("E-NEW-WRITE", f"The project could not be written at {destination}: {exc.strerror or exc}.",
+                       "Check that the folder and the one that holds it can be written to and have room, then give "
+                       "the same command again: nothing of this attempt was left behind.")
+
+
+def _publish(destination: Path, fill: Callable[[Path], None]) -> Path:
+    """Make the project whole in a folder of its own and only then put it at
+    `destination`: a failure half way leaves nothing of this attempt behind,
+    so the same command can simply be given again.
+
+    A destination that does not exist is the staged folder itself, renamed.
+    One that exists (and is empty) is kept as it is, the folder a terminal
+    may be standing in, with its own permissions: the project is staged
+    inside it and its files are moved up, and never over anything that
+    appeared there meanwhile."""
+    if os.path.lexists(destination) and not destination.is_dir():
+        raise MdkError("E-NEW-EXISTS", f"{destination} already exists and is not a folder.", "Name another directory.")
+    if not destination.exists():
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        staged = Path(tempfile.mkdtemp(prefix=".mdk-new-", dir=str(destination.parent)))
+        try:
+            fill(staged)
+            staged.chmod(0o777 & ~_umask())          # a folder as `mkdir` would have made it, not the staging's private one
+            os.rename(staged, destination)
+        except BaseException:
+            shutil.rmtree(staged, ignore_errors=True)
+            raise
+        return destination
+    _require_empty(destination)
+    staged = Path(tempfile.mkdtemp(prefix=".mdk-new-", dir=str(destination)))
+    moved: List[Path] = []
+    try:
+        fill(staged)
+        _require_empty(destination, but=staged)
+        for item in sorted(staged.iterdir()):
+            target = destination / item.name
+            if os.path.lexists(target):              # it appeared since the look above: it is not ours to replace
+                raise MdkError("E-NEW-EXISTS", f"{target} appeared while the project was being made.",
+                               "Nothing of the project was left there. Name another directory, or empty this one.")
+            os.rename(item, target)
+            moved.append(target)
+        staged.rmdir()
     except BaseException:
-        shutil.rmtree(directory, ignore_errors=True)
+        for target in moved:                         # only what this attempt put there
+            if target.is_dir() and not target.is_symlink():
+                shutil.rmtree(target, ignore_errors=True)
+            else:
+                target.unlink()
+        shutil.rmtree(staged, ignore_errors=True)
         raise
     return destination
+
+
+def _require_empty(destination: Path, but: Optional[Path] = None) -> None:
+    # By name: the staging folder may be given back as a whole path where the destination was named as `.`.
+    others = [path.name for path in destination.iterdir() if but is None or path.name != but.name]
+    if others:
+        raise MdkError("E-NEW-EXISTS", f"{destination} already exists and is not empty.", "Name another directory.")
+
+
+def _umask() -> int:
+    current = os.umask(0)
+    os.umask(current)
+    return current
 
 
 def mdk_from(directory: Path) -> str:
@@ -101,7 +152,8 @@ def next_steps(made: Path, here: Path) -> List[str]:
     """What to type after `mdk new`, from `here`: each line works as printed,
     with no mdk on the PATH and whatever the folders are called."""
     mdk = mdk_from(made)
-    return [f"cd {shlex.quote(os.path.relpath(made, here))}",
+    # Both as the system names them: a folder reached through a link is still the one a terminal stands in.
+    return [f"cd {shlex.quote(os.path.relpath(Path(made).resolve(), Path(here).resolve()))}",
             f"{mdk} build",
             f'{mdk} sim --container --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up up save wait quit"',
             f"{mdk} pack"]
