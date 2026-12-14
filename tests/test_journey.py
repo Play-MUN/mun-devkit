@@ -265,25 +265,190 @@ class NewProject(unittest.TestCase):
                 self.assertEqual([path.name for path in folder.iterdir()], [theirs])
                 self.assertEqual((folder / theirs).read_text(), "theirs")
 
-    def test_a_move_that_fails_half_way_takes_back_only_what_this_attempt_put_there(self):
+    def at(self, target, act):
+        """Run `act` once, immediately before the system call that would bring
+        `target` into being, whichever call that is; the call itself then runs
+        as it is (or `act` raises in its place). Gives the list that says
+        whether it happened: a test that injects nothing proves nothing."""
+        fired = []
+
+        def hooked(real, where, creates=lambda args: True):
+            def call(*args, **named):
+                named_path = args[where] if len(args) > where else None
+                if (not fired and isinstance(named_path, (str, os.PathLike)) and creates(args)
+                        and Path(os.path.abspath(named_path)) == target):
+                    fired.append(real.__name__)
+                    act()
+                return real(*args, **named)
+            return call
+
+        ways = [("rename", 1, lambda args: True), ("link", 1, lambda args: True), ("symlink", 1, lambda args: True),
+                ("mkdir", 0, lambda args: True), ("open", 0, lambda args: bool(args[1] & os.O_CREAT))]
+        for name, where, creates in ways:
+            patch = mock.patch.object(os, name, hooked(getattr(os, name), where, creates))
+            patch.start()
+            self.addCleanup(patch.stop)
+        return fired
+
+    def no_room(self):
+        raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+
+    def tree(self, folder):
+        return sorted(str(path.relative_to(folder)) for path in folder.rglob("*") if not path.is_dir())
+
+    def test_a_file_that_arrives_just_before_its_namesake_is_put_there_is_never_replaced(self):
+        # After every look mdk takes, immediately before the project's own Makefile would be put in the folder.
+        folder = self.scratch / "late"
+        folder.mkdir()
+        before = self.facts(folder)
+        fired = self.at(folder / "Makefile", lambda: (folder / "Makefile").write_text("theirs"))
+        with self.assertRaises(MdkError) as refused:
+            self.create(folder)
+        self.assertTrue(fired)
+        self.assertEqual(refused.exception.code, "E-NEW-EXISTS")
+        self.assertEqual((self.tree(folder), (folder / "Makefile").read_text()), (["Makefile"], "theirs"))
+        self.assertEqual(self.facts(folder), before)
+
+    def test_a_neighbour_that_arrives_while_the_project_is_put_there_stays_beside_it(self):
+        folder = self.scratch / "neighbour"
+        folder.mkdir()
+        fired = self.at(folder / "Makefile", lambda: (folder / "notes.txt").write_text("theirs"))
+        self.create(folder)
+        self.assertTrue(fired)
+        self.assertEqual((folder / "notes.txt").read_text(), "theirs")
+        self.assertIn('name = "star-well"', (folder / "mun-project.toml").read_text(encoding="utf-8"))
+
+    def test_a_failure_half_way_takes_back_everything_when_nobody_touched_it(self):
         folder = self.scratch / "half"
         folder.mkdir()
-        rename, count = os.rename, []
-
-        def fails_on_the_third(source, target):
-            count.append(target)
-            if len(count) == 3:
-                (folder / "arrived.txt").write_text("theirs")                    # and a neighbour arrives meanwhile
-                raise OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
-            rename(source, target)
-
-        with mock.patch.object(new.os, "rename", fails_on_the_third), self.assertRaises(MdkError) as failed:
+        before = self.facts(folder)
+        fired = self.at(folder / "tests", self.no_room)
+        with self.assertRaises(MdkError) as failed:
             self.create(folder)
+        self.assertTrue(fired)
         self.assertEqual(failed.exception.code, "E-NEW-WRITE")
         self.assertIn(os.strerror(errno.ENOSPC), failed.exception.message)
-        self.assertTrue(failed.exception.remedy)
-        self.assertEqual([path.name for path in folder.iterdir()], ["arrived.txt"])
-        self.assertTrue((self.create(self.scratch / "half-again") / "Makefile").is_file())  # a control: the same call, unhindered
+        self.assertIn("nothing of this attempt was left behind", failed.exception.remedy)
+        self.assertEqual((list(folder.iterdir()), self.facts(folder)), ([], before))
+        self.assertTrue((self.create(folder) / "Makefile").is_file())            # and the same command then works
+
+    def test_a_failure_half_way_keeps_what_someone_else_wrote_meanwhile(self):
+        """The project's `src` and `Makefile` are already in the folder when a
+        later entry fails. What someone did to them since is theirs."""
+        def a_new_file(folder):
+            (folder / "src" / "studio.txt").write_text("theirs")
+            return "src/studio.txt"
+
+        def an_edit_in_place(folder):
+            (folder / "Makefile").write_text("theirs")
+            return "Makefile"
+
+        def a_saved_replacement(folder):                                         # as an editor saves: beside, then over
+            (folder / "editor-save.tmp").write_text("theirs")
+            os.replace(folder / "editor-save.tmp", folder / "Makefile")
+            return "Makefile"
+
+        def a_neighbour(folder):
+            (folder / "arrived.txt").write_text("theirs")
+            return "arrived.txt"
+
+        for theirs in (a_new_file, an_edit_in_place, a_saved_replacement, a_neighbour):
+            with self.subTest(theirs=theirs.__name__):
+                folder = self.scratch / theirs.__name__
+                folder.mkdir()
+                kept = []
+
+                def interferes(theirs=theirs, folder=folder, kept=kept):
+                    kept.append(theirs(folder))
+                    self.no_room()
+
+                fired = self.at(folder / "tests", interferes)
+                with self.assertRaises(MdkError) as failed:
+                    self.create(folder)
+                self.assertTrue(fired)
+                self.assertEqual(failed.exception.code, "E-NEW-WRITE")
+                self.assertEqual(self.tree(folder), kept)                        # theirs, and nothing of the project
+                self.assertEqual((folder / kept[0]).read_text(), "theirs")
+                if theirs is not a_neighbour:                                    # the folder is not as it was: say so
+                    self.assertIn(kept[0], failed.exception.remedy)
+                    self.assertNotIn("nothing of this attempt was left behind", failed.exception.remedy)
+
+    def test_an_edited_file_that_cannot_go_back_to_its_name_is_kept_where_it_was_examined(self):
+        # A file system without hard links: the edited file cannot be returned without the risk of replacing.
+        folder = self.scratch / "no-links"
+        folder.mkdir()
+
+        def edits_then_fails():
+            (folder / "Makefile").write_text("theirs")
+            self.no_room()
+
+        fired = self.at(folder / "tests", edits_then_fails)
+        refusal = OSError(errno.EPERM, os.strerror(errno.EPERM))
+        with mock.patch.object(new.placing.os, "link", side_effect=refusal), self.assertRaises(MdkError) as failed:
+            self.create(folder)
+        self.assertTrue(fired)
+        left = self.tree(folder)
+        self.assertEqual((len(left), Path(left[0]).name), (1, "Makefile"))
+        self.assertEqual((folder / left[0]).read_text(), "theirs")
+        self.assertIn(left[0], failed.exception.remedy)                          # said where it is now
+
+    def test_a_file_cut_short_while_it_is_written_is_taken_back(self):
+        folder = self.scratch / "cut-short"
+        folder.mkdir()
+        copy, count = shutil.copyfileobj, []
+
+        def stops_at_the_second(source, target, *rest):
+            count.append(target)
+            if len(count) == 2:
+                target.write(source.read(10))
+                target.flush()
+                self.no_room()
+            copy(source, target, *rest)
+
+        with mock.patch.object(new.placing.shutil, "copyfileobj", stops_at_the_second), \
+                self.assertRaises(MdkError) as failed:
+            self.create(folder)
+        self.assertEqual((failed.exception.code, list(folder.iterdir())), ("E-NEW-WRITE", []))
+
+    def test_a_folder_that_appears_where_a_new_project_goes_is_not_replaced(self):
+        # The destination did not exist when mdk looked; someone makes it while the project is being made.
+        fill = new._fill
+        for case, holds in (("empty", None), ("taken", "notes.txt")):
+            with self.subTest(case=case):
+                folder = self.scratch / "appears" / case
+
+                def fill_then_appear(directory, destination, *rest, holds=holds):
+                    fill(directory, destination, *rest)
+                    destination.mkdir()
+                    destination.chmod(0o750)
+                    if holds:
+                        (destination / holds).write_text("theirs")
+
+                with mock.patch.object(new, "_fill", fill_then_appear):
+                    if holds:
+                        with self.assertRaises(MdkError) as refused:
+                            self.create(folder)
+                        self.assertEqual(refused.exception.code, "E-NEW-EXISTS")
+                        self.assertEqual(self.tree(folder), [holds])
+                    else:
+                        self.create(folder)
+                        self.assertTrue((folder / "src" / "main.c").is_file())
+                self.assertEqual(stat.S_IMODE(folder.stat().st_mode), 0o750)     # the folder they made, as they made it
+                self.assertEqual(sorted(path.name for path in folder.parent.iterdir()), ["empty", "taken"][:1 + bool(holds)])
+
+    def test_a_new_project_s_files_are_as_the_sample_s(self):
+        # A control for the way the project is put in place: contents and permissions of every file, both ways in.
+        (self.scratch / "there").mkdir()
+        for folder in (self.scratch / "there", self.scratch / "fresh"):
+            made = self.create(folder)
+            for item in new.COPIED:
+                for source in ([self.template / item] if (self.template / item).is_file()
+                               else [path for path in (self.template / item).rglob("*") if path.is_file()]):
+                    target = made / source.relative_to(self.template)
+                    self.assertEqual(stat.S_IMODE(target.stat().st_mode), stat.S_IMODE(source.stat().st_mode), target)
+                    if source.name not in ("Makefile", "mun-project.toml", "hello.cfg"):
+                        self.assertEqual(target.read_bytes(), source.read_bytes(), target)
+            self.assertEqual([path.name for path in folder.parent.iterdir() if path.name.startswith(".mdk-new-")], [])
 
     def test_a_place_that_cannot_be_written_is_an_error_of_mdk_with_a_remedy(self):
         # A new destination, and an existing empty folder: the staging folder cannot be made.

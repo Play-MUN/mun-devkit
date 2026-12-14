@@ -30,8 +30,8 @@ fails if `mdk` can say a code that is not here.
 | `E-PROFILE` | The runtime profile named is not one `mdk` or this MUN OS knows |
 | `W-PROFILE-BETA` | The profile named is a beta: MUN OS has proposed it and not accepted it. What it promises may change, and no disk can be made for it yet |
 | `E-CARD-ID`, `E-CARD-TITLE`, `E-CARD-VERSION` | The identifier, title or version is not one a console accepts |
-| `E-NEW-NAME`, `E-NEW-EXISTS` | `mdk new`: the name cannot be a project's; or the destination is not a folder, is not empty, or something appeared in it while the project was being made. An existing empty folder is filled and kept as it is; nothing that was already there is ever replaced or removed |
-| `E-NEW-WRITE` | `mdk new`: the project could not be written (no permission, no room, a folder that went away). Nothing of the attempt is left; the same command can be given again |
+| `E-NEW-NAME`, `E-NEW-EXISTS` | `mdk new`: the name cannot be a project's; or the destination is not a folder, is not empty, or something appeared in it while the project was being made. An existing empty folder is filled and kept as it is; nothing that was already there, or that arrives while the project is being made, is ever replaced or removed |
+| `E-NEW-WRITE` | `mdk new`: the project could not be written (no permission, no room, a folder that went away). Nothing of the attempt is left and the same command can be given again, unless someone edited, saved over or added a file there meanwhile: that is kept as it is, and the message names it |
 | `E-NEW-TEMPLATE` | `mdk new`: the sample it copies has changed in a way the tool did not expect. A defect of the devkit: please report it |
 | `E-ARGUMENT` | An option of `mdk sim` has a value it cannot use |
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
