@@ -95,6 +95,25 @@ class SimCard:
         self.insertion = uuid.uuid4().hex[:16]
         self.directory = self.root / "saves" / card_id
 
+    # -- starting from no save --------------------------------------------
+    def set_aside(self, tag: str) -> Optional[Path]:
+        """Leave the card with no save, keeping what it held beside it under
+        a name of this session's; gives that place, or None when the card
+        held nothing. One rename: the card is whole or empty, never half."""
+        aside = self.root.with_name(f"{self.root.name}.before-{tag}")
+        try:
+            os.rename(self.root, aside)
+        except FileNotFoundError:
+            return None
+        return aside
+
+    def put_back(self, aside: Path) -> None:
+        """Undo `set_aside`, for a session that never began: nothing can have
+        saved since, so the card's folder is at most an empty one."""
+        if self.root.exists():
+            self.root.rmdir()
+        os.rename(aside, self.root)
+
     # -- reading ---------------------------------------------------------
     def _read(self, name: str) -> Optional[bytes]:
         path = self.directory / name
@@ -585,8 +604,13 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
 
 
 def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
-             faults: SaveFaults = SaveFaults(), log: Callable[[str], None] = print) -> Dict[str, Any]:
-    """Run one session, draining pending writes before returning the record."""
+             faults: SaveFaults = SaveFaults(), log: Callable[[str], None] = print,
+             fresh: bool = False) -> Dict[str, Any]:
+    """Run one session, draining pending writes before returning the record.
+
+    `fresh` starts it from a card with no save. What the card held is given
+    up only once the game has been started: a session that is refused, or
+    whose game or display server cannot start, leaves the card as it was."""
     profile, stop_when = launch.profile, policy.when
     if stop_when not in STOP_STATES:
         raise MdkError("E-ARGUMENT", f"Unknown state to stop at: {stop_when!r}.",
@@ -596,6 +620,14 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     entry = Path(launch.entry)
     if not entry.is_file():
         raise MdkError("E-ENTRY", f"The entry {entry} does not exist.", "Build the project first (`mdk build`).")
+    if launch.lose_display and session_of["display"] != "wayland":
+        raise MdkError("E-SIM-DISPLAY", f"The profile {profile} has no display server to lose.",
+                       "--lose-display is for a profile whose games draw through one.")
+    if launch.screenshot is not None:
+        if session_of["display"] != "wayland":
+            raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
+                           "--screenshot is for a profile whose games draw through one.")
+        display_server.screenshot_target(Path(launch.screenshot))
     # A short path: a UNIX socket's name is limited to about 100 bytes.
     holder = tempfile.mkdtemp(prefix="mun-", dir=str(launch.root) if launch.root else None)
     session = "s" + uuid.uuid4().hex[:10]
@@ -606,10 +638,13 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     gate = None
     compositor = None
     process = None
+    earlier = None                                  # what the card held, while it can still be given back
     try:
         game = dest / "game"
         shutil.copyfile(entry, game)
         os.chmod(game, 0o500)                       # the console's copy is read-only; here, the user's alone
+        if fresh:
+            earlier = card.set_aside(session)
         record["restore"] = card.restore(work / "save.json")
         facts = {"CARD_ID": card.info["id"], "CONTENT_VERSION": card.info["version"], "SESSION": session,
                  "RUNTIME_PROFILE": profile, "SAVE_FILE": str(work / "save.json"), "SAVE_SOCKET": str(dest / "save.sock")}
@@ -627,14 +662,6 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         environment.update(launch.extra_env or {})
         if launch.libraries:
             environment.update(loaded.environment(dest))
-        if launch.lose_display and session_of["display"] != "wayland":
-            raise MdkError("E-SIM-DISPLAY", f"The profile {profile} has no display server to lose.",
-                           "--lose-display is for a profile whose games draw through one.")
-        if launch.screenshot is not None:
-            if session_of["display"] != "wayland":
-                raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
-                               "--screenshot is for a profile whose games draw through one.")
-            display_server.screenshot_target(Path(launch.screenshot))
         if session_of["display"] == "wayland":
             # The console gives such a game a display server of its own; so does the simulator.
             compositor = display_server.start(dest / "runtime", launch.display or "1920x1080")
@@ -653,6 +680,8 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                                "A MUN game is an AArch64 Linux program; run it in the SDK's environment "
                                "with `mdk sim --container`.", str(exc))
             raise MdkError("E-START", f"The game could not be started: {exc}.")
+        if earlier is not None:                     # the session has begun: the earlier save is given up
+            shutil.rmtree(earlier, ignore_errors=True)
         taken: Dict[str, Any] = {}
         shot: Optional[Callable[[], Any]] = None
         if compositor is not None and launch.screenshot is not None:
@@ -690,6 +719,11 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             compositor.stop()
         if gate is not None:
             gate.close()
+        if earlier is not None and process is None:
+            try:
+                card.put_back(earlier)
+            except OSError as exc:                  # said, and never in the place of what ended the session
+                log(f"session {session}: the save the card held could not be put back ({exc}); it is in {earlier}")
         shutil.rmtree(holder, ignore_errors=True)
     return record
 

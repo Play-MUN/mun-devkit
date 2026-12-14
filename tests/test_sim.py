@@ -6,13 +6,15 @@ docs/saves.md): what a request must be, what each refusal says, what the
 card holds afterwards, and what a session is handed back."""
 
 import json
+import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 import threading
 import unittest
+from pathlib import Path
 
-from support import PATIENCE, SAVES, Scratch, ask, attended, connect, save_line
+from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, attended, connect, save_line
 
-from mdk import sim
+from mdk import new, sim
 
 
 class SessionOptions(Scratch):
@@ -32,6 +34,91 @@ class SessionOptions(Scratch):
             self.assertEqual(result["result"], "exited")
             self.assertFalse(result["stop"]["requested"])
             self.assertEqual(result["saves"], [])
+
+
+class FreshCard(Scratch):
+    """`mdk sim --fresh` on a project whose simulated card holds a save and
+    its previous copy: the save is given up for a session that begins, and
+    for no other reason."""
+
+    GAME = "import os, sys\nsys.exit(0)\n"
+
+    def setUp(self):
+        super().setUp()
+        self.project = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
+        self.entry = self.project / "build" / "star-well"
+        self.entry.parent.mkdir()
+        self.entry.write_text(f"#!{sys.executable}\n{self.GAME}")
+        self.entry.chmod(0o755)
+        self.card_folder = self.project / "build" / "sim-card"
+        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        gate = sim.SaveGate(self.scratch / "save.sock", card, "searlier")
+        for count in (2, 3):
+            self.assertTrue(ask(gate.path, save_line({"count": count}))["ok"])
+        gate.close()
+        self.held = self.holds()
+        self.assertEqual(sorted(Path(name).name for name in self.held), ["save.json", "save.json.prev"])
+
+    def holds(self):
+        return {str(path.relative_to(self.card_folder)): path.read_bytes()
+                for path in self.card_folder.rglob("*") if path.is_file()}
+
+    def sim(self, *options):
+        """`mdk sim --json` with `options`: its status, its record if it gave one, and what it said."""
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--mun-os", str(MUN_OS),
+             "--json", "--timeout", str(PATIENCE), *options], capture_output=True, text=True, timeout=600)
+        return done.returncode, (json.loads(done.stdout) if done.stdout.strip() else None), done.stderr
+
+    def test_a_session_that_is_refused_keeps_the_save(self):
+        # Each of these is refused before any game runs (status 1). The profile of a native project has no
+        # display server, so the two display options cannot be served.
+        refused = {"E-ARGUMENT": [["--env", "MISSING_VALUE"]], "E-FAULT": [["--fail", "not-a-code"]],
+                   "E-SIM-DISPLAY": [["--lose-display"]], "E-SIM-SCREENSHOT": [["--screenshot", "demo.png"]]}
+        for code, cases in refused.items():
+            for options in cases:
+                with self.subTest(options=options):
+                    status, record, errors = self.sim("--fresh", *options)
+                    self.assertEqual((status, record), (1, None))
+                    self.assertIn(code, errors)
+                    self.assertEqual(self.holds(), self.held)
+                    self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()),
+                                     ["sim-card", "star-well"])
+
+    def test_a_project_that_is_not_built_keeps_the_save(self):
+        self.entry.unlink()
+        status, record, errors = self.sim("--fresh")
+        self.assertEqual((status, record), (1, None))
+        self.assertIn("E-ENTRY", errors)
+        self.assertEqual(self.holds(), self.held)
+
+    def test_a_game_that_cannot_be_started_keeps_the_save(self):
+        self.entry.write_bytes(b"\x00not a program this computer runs\n")
+        status, record, errors = self.sim("--fresh")
+        self.assertEqual((status, record), (1, None))
+        self.assertIn("E-HOST-ARCH", errors)
+        self.assertEqual(self.holds(), self.held)
+        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["sim-card", "star-well"])
+
+    def test_a_session_that_begins_starts_from_no_save_and_the_earlier_one_is_gone(self):
+        status, record, _ = self.sim("--fresh")
+        self.assertEqual((status, record["restore"]), (0, {"present": False}))
+        self.assertEqual(self.holds(), {})
+        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["star-well"])
+
+    def test_a_game_that_fails_after_starting_fresh_has_still_started_fresh(self):
+        self.entry.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(7)\n")
+        status, record, _ = self.sim("--fresh")
+        self.assertEqual((status, record["result"], record["restore"]), (3, "failed", {"present": False}))
+        self.assertEqual(self.holds(), {})
+
+    def test_without_fresh_the_save_is_handed_to_the_game_and_stays(self):
+        status, record, _ = self.sim()
+        self.assertEqual((status, record["restore"]["copied"], record["restore"]["recovered"]), (0, True, False))
+        self.assertEqual(self.holds(), self.held)
+        status, _, errors = self.sim("--lose-display")                           # and a refusal changes nothing either
+        self.assertEqual(status, 1)
+        self.assertEqual(self.holds(), self.held)
 
 
 class SaveRequests(Scratch):

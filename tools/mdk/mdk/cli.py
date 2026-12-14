@@ -182,11 +182,8 @@ def cmd_sim(args) -> int:
         done = container.run(["python3", "/opt/mun-devkit/mdk", "sim", "--project", "/work", *_sim_arguments(args)],
                              found.directory, mun_os)
         return done.returncode
-    card_dir = found.output / "sim-card"
-    if args.fresh and card_dir.exists():
-        shutil.rmtree(card_dir)
     saves = osrepo.mun_card(mun_os).saves
-    card = sim.SimCard(card_dir, found.card["id"], found.card["version"], saves)
+    card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], saves)
     extra = {}
     for item in args.env or []:
         name, separator, value = item.partition("=")
@@ -203,7 +200,8 @@ def cmd_sim(args) -> int:
                         lose_display=args.lose_display)
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
-    record = sim.simulate(card, launch, policy, faults, log)
+    # --fresh is the simulator's to carry out, once nothing else can refuse the session.
+    record = sim.simulate(card, launch, policy, faults, log, fresh=args.fresh)
     print(json.dumps(record, indent=2) if args.json else sim.describe(record))
     return sim.status(record)
 
@@ -274,7 +272,7 @@ def parser() -> argparse.ArgumentParser:
                    help="list what the game loads while it runs, and say which of it the profile does not promise")
     p.add_argument("--console-env", action="store_true",
                    help="also set the profile's device hints as a console does (KMS, ALSA)")
-    p.add_argument("--fresh", action="store_true", help="start from a card with no save")
+    p.add_argument("--fresh", action="store_true", help="start from a card with no save; the earlier save is given up once the game has started")
     p.add_argument("--json", action="store_true", help="print the session record as JSON: the one value on standard output")
     return top
 
