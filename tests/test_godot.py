@@ -21,12 +21,13 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from godot3 import fingerprint
 from pictures import pixel, read_png
-from support import ROOT, isolate_git, needs
+from support import MUN_OS, ROOT, isolate_git, needs
 
-from mdk import container
+from mdk import container, new
 from mdk.errors import MdkError
 
 VERSION = "4.7.2-stable"
@@ -140,6 +141,59 @@ class GodotProbe(unittest.TestCase):
         record, _ = self.session("up save wait idle:100000", "--stop-when", "saved")
         self.assertEqual((record["result"], record.get("signal")), ("crashed", "SIGTERM"))
         self.assertFalse(record["stop"]["killed"])
+
+
+@needs(ready())
+class EditorState(unittest.TestCase):
+    """What the pinned editor really leaves when it opens the sample, and
+    where that goes: nowhere. The editor runs in the SDK environment on a
+    copy of the sample; no project of anyone's is opened."""
+
+    def setUp(self):
+        isolate_git(self)
+        self.holder = Path(tempfile.mkdtemp(prefix="godot-editor-", dir=str(ROOT / ".local")))
+        self.addCleanup(shutil.rmtree, self.holder, True)
+
+    def open_with_the_editor(self, project: Path):
+        done = container.run([f"/opt/mun-devkit/.local/godot/{VERSION}/{ENGINE.name}", "--headless", "--path", "/work/game",
+                              "--import"], project, MUN_OS, capture=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def files(self, folder: Path):
+        return {str(path.relative_to(folder)) for path in folder.rglob("*") if path.is_file()}
+
+    def offered(self, folder: Path):
+        for arguments in (["init", "-q"], ["status", "--porcelain", "--untracked-files=all"]):
+            done = subprocess.run(  # nosec B603, B607: git from the PATH, no shell, fixed arguments, in the test's own folder
+                ["git", "-c", "core.excludesFile=", *arguments], cwd=str(folder), capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        return {line[3:].strip('"') for line in done.stdout.splitlines()}
+
+    def test_a_sample_the_editor_has_opened_gives_a_project_with_none_of_its_state(self):
+        sample = self.holder / "hello-mun-godot"
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot", sample, ignore=shutil.ignore_patterns("build"))
+        before = self.files(sample)
+        self.open_with_the_editor(sample)
+        left = self.files(sample) - before
+        local = {name for name in left if name.startswith("game/.godot/")}
+        self.assertTrue(local, "the editor left no state of its own: this test shows nothing")
+        # Besides its own folder the editor writes identifiers beside the scripts: files of the game.
+        self.assertEqual(sorted(name for name in left - local if not name.endswith(".uid")), [])
+        self.assertEqual(sorted(name for name in self.offered(sample) if name.startswith("game/.godot/")), [])
+
+        changed = {**new.ENGINES, "godot4": new.ENGINES["godot4"]._replace(sample=lambda: sample)}
+        with mock.patch.object(new, "ENGINES", changed):
+            made = new.create("clean-room", self.holder / "clean-room", None, None, MUN_OS, "godot4")
+        self.assertEqual(sorted(name for name in self.files(made) if "/.godot/" in name), [])
+        self.assertEqual(sorted(left - local - self.files(made)), [])          # the identifiers came along
+
+        # The developer opens the new game: the editor's state is made again there, and Git is not offered it.
+        self.open_with_the_editor(made)
+        self.assertTrue((made / "game" / ".godot").is_dir())
+        offered = self.offered(made)
+        self.assertEqual(sorted(name for name in offered if name.startswith("game/.godot/")), [])
+        self.assertIn("game/project.godot", offered)
+        self.assertIn("game/export_presets.cfg", offered)
 
 
 MUN_BUILD = ROOT / ".local" / "godot" / VERSION / "mun" / "mun-godot4"

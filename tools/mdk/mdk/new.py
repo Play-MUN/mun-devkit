@@ -10,6 +10,7 @@ The copy is the project's own from then on: nothing links it back to the
 devkit's sample, and a later change to the sample does not reach it. It
 records the devkit revision it was started from (mun-devkit.lock.json)."""
 
+import functools
 import json
 import os
 import re
@@ -58,6 +59,7 @@ class Engine(NamedTuple):
     says: str                               # for the help
     sample: Callable[[], Path]
     copied: Tuple[str, ...]                 # build outputs and the sample's own README stay behind
+    local: Tuple[str, ...]                  # folders the engine's editor keeps on one computer, as paths in the project
     summary: str
     files: str
     options: str                            # what `mdk sim` needs besides the session's steps
@@ -107,14 +109,14 @@ def _godot(sample: str, sample_id: str, sample_title: str, said: str, adapter: s
 ENGINES: Dict[str, Engine] = {
     "c": Engine(
         "a program in C, with SDL and OpenGL ES", lambda: TEMPLATE,
-        ("Makefile", "mun-project.toml", "content", "src", "tests", "tools"),
+        ("Makefile", "mun-project.toml", "content", "src", "tests", "tools"), (),
         "A MUN game, started from the MUN Devkit's native sample.",
         "`mun-project.toml` says what the card will say. `src/game.c` is the game;\n"
         "`src/main.c` holds the session, the save and the loop.",
         "--env MUN_HELLO_HEADLESS=1 ", None, None, _c),
     "godot3": Engine(
         "a Godot 3 project", lambda: osrepo.DEVKIT_ROOT / "samples" / "hello-mun-godot3",
-        ("Makefile", "mun-project.toml", "game"),
+        ("Makefile", "mun-project.toml", "game"), ("game/.import",),
         "A MUN game made with Godot 3, started from the MUN Devkit's sample.",
         "`mun-project.toml` says what the card will say. `game/` is the Godot project:\n"
         "open it with the Godot 3 editor. `game/addons/mun` talks to the console.",
@@ -125,7 +127,7 @@ ENGINES: Dict[str, Engine] = {
     "godot4": Engine(
         "a Godot 4 project (beta: it can be built and simulated, not packed yet)",
         lambda: osrepo.DEVKIT_ROOT / "samples" / "hello-mun-godot",
-        ("Makefile", "mun-project.toml", "game"),
+        ("Makefile", "mun-project.toml", "game"), ("game/.godot",),
         "A MUN game made with Godot 4, started from the MUN Devkit's sample.",
         "`mun-project.toml` says what the card will say. `game/` is the Godot project:\n"
         "open it with the Godot 4 editor. `game/addons/mun` talks to the console.",
@@ -135,6 +137,12 @@ ENGINES: Dict[str, Engine] = {
                "$(MUN_DEVKIT)/engines/godot/addons/mun",
                "sh $(MUN_DEVKIT)/engines/godot/template/export-pack.sh")),
 }
+
+
+def _local_state(kind: Engine, sample: Path, folder: str, names: List[str]) -> List[str]:
+    """Of `names` in `folder` of the sample, the ones that are the editor's local state (shutil.copytree's `ignore`)."""
+    inside = os.path.relpath(folder, sample)
+    return [name for name in names if os.path.normpath(os.path.join(inside, name)) in kind.local]
 
 
 def engine_of(directory: Path) -> str:
@@ -315,7 +323,10 @@ def _fill(directory: Path, destination: Path, card: Tuple[str, str, str], mun_os
         source = kind.sample() / item
         if source.is_dir():
             # Links followed: a sample's adapter is a link into the devkit, a project's is its own copy.
-            shutil.copytree(source, directory / item)
+            # What an editor left in the sample on this computer (its import cache, and with it the
+            # credentials of an export) is not part of the sample: it stays behind, by its exact place.
+            # A resource's own import settings and identifiers (*.import, *.uid) are files of the game.
+            shutil.copytree(source, directory / item, ignore=functools.partial(_local_state, kind, kind.sample()))
         else:
             shutil.copy(source, directory / item)
     relative = os.path.relpath(osrepo.DEVKIT_ROOT, destination.resolve())
@@ -335,7 +346,7 @@ def _fill(directory: Path, destination: Path, card: Tuple[str, str, str], mun_os
         target.write_text(text, encoding="utf-8")
 
     kind.rewrite(rewrite, name, title, card_id, relative)
-    (directory / ".gitignore").write_text("build/\n", encoding="utf-8")
+    (directory / ".gitignore").write_text("".join(f"{path}/\n" for path in ("build", *kind.local)), encoding="utf-8")
     found = project.load(directory, mun_os)
     lock = {"_comment": "The MUN Devkit revision this project was started from or last checked with.",
             "repository": "https://github.com/Play-MUN/mun-devkit", "commit": devkit_revision() or "unknown",

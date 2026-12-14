@@ -348,6 +348,64 @@ class NewEngineProject(unittest.TestCase):
                     there.write_text("built")
                     self.assertTrue(new.next_steps(made, made.parent, MUN_OS)[1].endswith(" build"))
 
+    # What an editor keeps on one computer, and what belongs to the game, as files a test can put there.
+    # Nothing here is a real credential: each file holds its own name.
+    LOCAL = {"godot4": ("game/.godot/export_credentials.cfg", "game/.godot/uid_cache.bin", "game/.godot/imported/icon.ctex"),
+             "godot3": ("game/.import/icon.png-0123.stex", "game/.import/icon.png-0123.md5")}
+    OF_THE_GAME = ("game/icon.png", "game/icon.png.import", "game/main.gd.uid", "game/export_presets.cfg",
+                   "game/art/.hidden.cfg", "game/levels/.godot/kept.txt", "game/levels/.import/kept.txt")
+
+    def offered(self, folder: Path):
+        """The files Git would offer to add in `folder` as a new repository, with nothing ignored but by its own rules."""
+        isolate_git(self)
+        for arguments in (["init", "-q"], ["status", "--porcelain", "--untracked-files=all"]):
+            done = subprocess.run(  # nosec B603, B607: git from the PATH, no shell, fixed arguments, in the test's own folder
+                ["git", "-c", "core.excludesFile=", *arguments], cwd=str(folder), capture_output=True, text=True, timeout=60)
+            self.assertEqual(done.returncode, 0, done.stderr)
+        return {line[3:].strip('"') for line in done.stdout.splitlines()}
+
+    def put(self, folder: Path, names):
+        for name in names:
+            (folder / name).parent.mkdir(parents=True, exist_ok=True)
+            if not (folder / name).exists():
+                (folder / name).write_text(name)
+
+    def test_what_an_editor_left_in_a_sample_stays_out_of_a_new_project_and_out_of_git(self):
+        for engine in ("godot3", "godot4"):
+            with self.subTest(engine=engine):
+                sample = self.with_a_copy_of_the_sample(engine)
+                self.put(sample, self.LOCAL[engine] + self.OF_THE_GAME)
+                made = new.create("star-well", self.scratch / engine / "star-well", None, None, MUN_OS, engine)
+                for name in self.LOCAL[engine]:
+                    self.assertFalse((made / name).exists(), name)
+                self.assertFalse((made / Path(self.LOCAL[engine][0]).parent).exists())       # not even the empty folder
+                for name in self.OF_THE_GAME:                     # as the sample has them, its own preset included
+                    self.assertEqual((made / name).read_bytes(), (sample / name).read_bytes(), name)
+                # Then the editor is opened on the new game, and leaves its own state there.
+                self.put(made, self.LOCAL[engine])
+                (made / "build").mkdir()
+                (made / "build" / "content.pck").write_text("built")
+                offered = self.offered(made)
+                self.assertEqual(sorted(name for name in offered if name in self.LOCAL[engine] or name.startswith("build/")), [])
+                self.assertEqual(sorted(set(self.OF_THE_GAME) - offered), [])
+                self.assertIn("game/addons/mun/mun.gd", offered)
+                # A control: without the project's rules, Git offers every one of those files.
+                (made / ".gitignore").unlink()
+                self.assertEqual(sorted(set(self.LOCAL[engine]) - self.offered(made)), [])
+
+    def test_a_sample_s_own_rules_keep_the_editor_s_state_out_of_git(self):
+        for engine in ("godot3", "godot4"):
+            with self.subTest(engine=engine):
+                source = new.ENGINES[engine].sample()
+                sample = self.scratch / f"as-kept-{engine}"
+                shutil.copytree(source, sample, ignore=shutil.ignore_patterns("build"))    # with its .gitignore
+                self.put(sample, self.LOCAL[engine] + self.OF_THE_GAME)
+                (sample / "build").mkdir()
+                (sample / "build" / "game.pck").write_text("built")
+                offered = self.offered(sample)
+                self.assertEqual(sorted(name for name in offered if name in self.LOCAL[engine] or name.startswith("build/")), [])
+                self.assertEqual(sorted(set(self.OF_THE_GAME) - offered), [])
+
     def test_a_kind_of_project_mdk_does_not_know_is_refused(self):
         with self.assertRaises(MdkError) as refused:
             new.create("star-well", self.scratch / "star-well", None, None, MUN_OS, "unreal")
