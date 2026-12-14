@@ -6,8 +6,11 @@
 # game's pack, game.pck, which that engine starts on a console.
 #
 # This sample's resources are text, so the devkit's small packer writes the
-# pack. A real game exports it with the Godot editor (Export PCK/Zip) and
-# puts the file at $(BUILD)/content/game.pck instead.
+# pack from game/. A game with imported resources (pictures, sounds, fonts)
+# exports its pack with the Godot editor (Project > Export > Export PCK/Zip)
+# to a file outside $(BUILD), and names it here: `make PCK=export/game.pck`,
+# or `run = "make PCK=export/game.pck"` in mun-project.toml. That file is
+# then the card's pack, copied as it is and never written to.
 MUN_DEVKIT ?= ../..
 BUILD      ?= build
 # ENGINE=mun-godot3-debug is the build that reports script errors.
@@ -15,6 +18,7 @@ ENGINE     ?= mun-godot3
 RELEASE    := $(shell sed -n 's/^frt=//p' $(MUN_DEVKIT)/engines/godot3/engine.pin)
 BUILT       = $(MUN_DEVKIT)/.local/godot3/$(RELEASE)/mun/$(ENGINE)
 ADDON       = $(MUN_DEVKIT)/engines/godot3/addons/mun
+PCK        ?=
 
 all: $(BUILD)/mun-godot3 $(BUILD)/content/game.pck licenses
 
@@ -43,12 +47,18 @@ $(BUILT):
 # link leads nowhere there: the project is staged with the adapter itself.
 # In your own game the adapter is a copy, and the folder is packed as it is.
 $(BUILD)/content/game.pck: FORCE
+ifeq ($(strip $(PCK)),)
 	rm -rf $(BUILD)/game
 	mkdir -p $(BUILD)/game $(BUILD)/content
 	cp -R game/. $(BUILD)/game/
 	rm -rf $(BUILD)/game/addons/mun
 	cp -R $(ADDON) $(BUILD)/game/addons/mun
 	python3 $(MUN_DEVKIT)/engines/godot3/template/pack.py $(BUILD)/game $@
+else
+	@test -f "$(PCK)" || { echo "PCK names $(PCK), and there is no such file: export the pack with the Godot editor first" >&2; exit 1; }
+	mkdir -p $(BUILD)/content
+	cmp -s "$(PCK)" $@ || cp "$(PCK)" $@
+endif
 
 clean:
 	rm -rf $(BUILD)

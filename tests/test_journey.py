@@ -242,6 +242,55 @@ class Godot3Journey(EngineJourney, unittest.TestCase):
         self.assertTrue((self.project / "build" / "star-well.img").is_file())
 
 
+    def test_a_pack_exported_outside_the_build_is_the_card_s_pack_and_is_never_written_to(self):
+        # A stand-in for the editor's export: this game with one word of its script changed, packed by the
+        # devkit's packer. No Godot 3 editor runs here; what is shown is the order of the steps and whose file is whose.
+        staged = self.place / "as exported"
+        shutil.copytree(self.project / "game", staged)
+        script = (staged / "main.gd").read_text(encoding="utf-8")
+        self.assertIn('"hello-mun-godot3: restore: "', script)
+        (staged / "main.gd").write_text(script.replace('"hello-mun-godot3: ', '"from-the-editor: '), encoding="utf-8")
+        exported = self.project / "export" / "game.pck"
+        exported.parent.mkdir()
+        packed = subprocess.run(  # nosec B603: this Python and the devkit's own packer, no shell, paths the test made
+            [sys.executable, str(ROOT / "engines" / "godot3" / "template" / "pack.py"), str(staged), str(exported)],
+            capture_output=True, text=True, timeout=120)
+        self.assertEqual(packed.returncode, 0, packed.stdout + packed.stderr)
+        original = exported.read_bytes()
+        tool = self.printed[1].rsplit(" ", 1)[0]
+
+        def step(arguments):
+            done = self.shell(f"{tool} {arguments}", self.project)
+            self.assertEqual(done.returncode, 0, f"{arguments}\n{done.stdout}\n{done.stderr}")
+            return done.stdout + done.stderr
+
+        # A control: built as it was made, the card's pack is this project's own folder.
+        step("build")
+        built = self.project / "build" / "content" / "game.pck"
+        self.assertNotEqual(built.read_bytes(), original)
+        self.assertIn("hello-mun-godot3: restore:", step('sim --container --fresh --env "MUN_HELLO_SCRIPT=up quit"'))
+
+        settings = self.project / "mun-project.toml"
+        text = settings.read_text(encoding="utf-8")
+        self.assertIn('run = "make"', text)
+        settings.write_text(text.replace('run = "make"', 'run = "make PCK=export/game.pck"'), encoding="utf-8")
+        for _ in range(2):                                    # a second build changes nothing either
+            step("build")
+            self.assertEqual(built.read_bytes(), original)
+        self.assertIn("check: passed", step("check"))
+        self.assertIn("from-the-editor: restore:", step('sim --container --fresh --env "MUN_HELLO_SCRIPT=up quit"'))
+        step("pack")
+        self.assertTrue((self.project / "build" / "star-well.img").is_file())
+        self.assertEqual(exported.read_bytes(), original)     # the studio's file, as it was left
+
+        # A pack that was never exported (a name that never existed: the environment's view of a file just
+        # removed on this computer can be a moment late).
+        settings.write_text(text.replace('run = "make"', 'run = "make PCK=export/not-yet.pck"'), encoding="utf-8")
+        refused = self.shell(f"{tool} build", self.project)
+        self.assertNotEqual(refused.returncode, 0)
+        self.assertIn("export the pack with the Godot editor first", refused.stdout + refused.stderr)
+
+
 @needs(engine_built("godot4"))
 class Godot4Journey(EngineJourney, unittest.TestCase):
     ENGINE, PREFIX = "godot4", "hello-mun-godot"

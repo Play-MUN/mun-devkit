@@ -107,10 +107,28 @@ cd samples/hello-mun-godot3
     --env "MUN_HELLO_SCRIPT=up up save wait quit"
 ```
 
-For your own game, export the pack with the Godot editor (Project > Export
-> Export PCK/Zip) and put it at `build/content/game.pck`; this was not
-tried here with a real game. The sample's resources are text, so it uses
-`template/pack.py`, which packs a folder as it is and imports nothing.
+The sample's resources are text, so its pack is written by
+`template/pack.py`, which packs `game/` as it is and imports nothing. A
+game with imported resources (pictures, sounds, fonts) needs the pack the
+Godot editor exports. `build/` is output: every build writes
+`build/content/game.pck` again, so a pack put there by hand is replaced by
+the next build. The order is:
+
+1. Export the pack with the editor (Project > Export > Export PCK/Zip) to a
+   file outside `build/`, for example `export/game.pck`.
+2. Name it in `mun-project.toml`: `run = "make PCK=export/game.pck"`.
+3. `mdk build` copies it to `build/content/game.pck`; `mdk check`, `mdk sim`
+   and `mdk pack` then use that copy. The exported file is read, never
+   written.
+4. After a change to the game, export again and build again.
+
+This order is tested with a pack made by the devkit's packer standing in
+for the editor's; an export of imported resources by a real Godot 3 editor
+was not tried here.
+
+The editor keeps its own state in `game/.import/`. It belongs to one
+computer: the sample and a project made by `mdk new` leave it out of Git,
+and `mdk new` does not copy it.
 
 The engine is others' work under their own licences. The sample puts their
 texts on the card, in `content/licenses/`; a game that ships the engine
