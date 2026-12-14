@@ -11,10 +11,12 @@ records the devkit revision it was started from (mun-devkit.lock.json)."""
 import json
 import os
 import re
+import shlex
 import shutil
 import subprocess  # nosec B404: asks Git for the devkit's own revision, once
 from pathlib import Path
-from typing import Optional
+import tempfile
+from typing import List, Optional
 
 from . import __version__, osrepo, project
 from .errors import MdkError
@@ -27,11 +29,14 @@ README = """# {title}
 
 A MUN game, started from the MUN Devkit's native sample.
 
+Run these from this folder. `{mdk}` is the devkit's tool, where it is from
+here; with the devkit's folder on your `PATH`, write `mdk` instead.
+
 ```sh
-mdk build      # compile for a console, inside the SDK environment
-mdk check      # the build against its runtime profile
-mdk pack       # build/{name}.img
-mdk sim --container --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up up save wait quit"
+{mdk} build      # compile for a console, inside the SDK environment
+{mdk} check      # the build against its runtime profile
+{mdk} sim --container --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up up save wait quit"
+{mdk} pack       # build/{name}.img
 make test      # the game's own logic, on this computer
 ```
 
@@ -65,21 +70,60 @@ def create(name: str, directory: Path, title: Optional[str], card_id: Optional[s
                        "on every disk: choose it once (for example org.example.star-well).")
     if not title.strip() or len(title) > validate.TITLE_MAX_CHARS or '"' in title or "\\" in title or "\n" in title:
         raise MdkError("E-CARD-TITLE", "The title is empty, too long, or has a quote, backslash or line break.")
-    directory = Path(directory)
-    if directory.exists() and (not directory.is_dir() or any(directory.iterdir())):
-        raise MdkError("E-NEW-EXISTS", f"{directory} already exists and is not empty.", "Name another directory.")
-    directory.mkdir(parents=True, exist_ok=True)
+    destination = Path(directory)
+    if destination.exists() and (not destination.is_dir() or any(destination.iterdir())):
+        raise MdkError("E-NEW-EXISTS", f"{destination} already exists and is not empty.", "Name another directory.")
+    # The project is made whole in a folder of its own beside the destination
+    # and only then moved into place: a failure half way leaves nothing behind,
+    # so the same command can simply be given again.
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    directory = Path(tempfile.mkdtemp(prefix=".mdk-new-", dir=str(destination.parent)))
+    try:
+        _fill(directory, destination, name, title, card_id, mun_os)
+        if destination.exists():
+            destination.rmdir()                      # empty: checked above, and it is still so or this fails
+        os.rename(directory, destination)
+    except BaseException:
+        shutil.rmtree(directory, ignore_errors=True)
+        raise
+    return destination
+
+
+def mdk_from(directory: Path) -> str:
+    """The devkit's tool as a command typed in `directory`, quoted for a shell."""
+    relative = os.path.relpath(osrepo.DEVKIT_ROOT, Path(directory).resolve())
+    # Beside or near the devkit, the short way there; from far away, the whole path reads better.
+    near = relative.split(os.sep).count("..") <= 2
+    return shlex.quote(os.path.join(relative if near else str(osrepo.DEVKIT_ROOT), "mdk"))
+
+
+def next_steps(made: Path, here: Path) -> List[str]:
+    """What to type after `mdk new`, from `here`: each line works as printed,
+    with no mdk on the PATH and whatever the folders are called."""
+    mdk = mdk_from(made)
+    return [f"cd {shlex.quote(os.path.relpath(made, here))}",
+            f"{mdk} build",
+            f'{mdk} sim --container --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up up save wait quit"',
+            f"{mdk} pack"]
+
+
+def _fill(directory: Path, destination: Path, name: str, title: str, card_id: str, mun_os: Path) -> None:
+    """Write the project into `directory`, as it will stand at `destination`."""
     for item in COPIED:
         source = TEMPLATE / item
         if source.is_dir():
             shutil.copytree(source, directory / item)
         else:
             shutil.copy(source, directory / item)
-    relative = os.path.relpath(osrepo.DEVKIT_ROOT, directory.resolve())
+    relative = os.path.relpath(osrepo.DEVKIT_ROOT, destination.resolve())
 
-    def rewrite(path: str, replacements) -> None:
+    def rewrite(path: str, replacements, wording=()) -> None:
+        """`replacements` are settings the project cannot start without;
+        `wording` is prose of the sample's, replaced where it still reads so."""
         target = directory / path
         text = target.read_text(encoding="utf-8")
+        for old, new in wording:
+            text = text.replace(old, new)
         for old, new in replacements:
             if old not in text:
                 raise MdkError("E-NEW-TEMPLATE", f"The sample's {path} no longer has {old!r}.",
@@ -88,17 +132,17 @@ def create(name: str, directory: Path, title: Optional[str], card_id: Optional[s
         target.write_text(text, encoding="utf-8")
 
     rewrite("mun-project.toml", [
-        ("# MUN Hello: the devkit's native sample. `mdk build`, `mdk check`, `mdk pack`\n"
-         "# and `mdk sim` read this file.", "# `mdk build`, `mdk check`, `mdk pack` and `mdk sim` read this file."),
         ('name = "hello-mun"', f'name = "{name}"'), ('id = "mun.hello"', f'id = "{card_id}"'),
         ('title = "MUN Hello"', f'title = "{title}"'), ('entry = "build/hello-mun"', f'entry = "build/{name}"'),
-        ('run = "make"', f'run = "make NAME={name}"')])
+        ('run = "make"', f'run = "make NAME={name}"')],
+        wording=[("# MUN Hello: the devkit's native sample. `mdk build`, `mdk check`, `mdk pack`\n"
+                  "# and `mdk sim` read this file.", "# `mdk build`, `mdk check`, `mdk pack` and `mdk sim` read this file.")])
     rewrite("Makefile", [("MUN_DEVKIT ?= ../..", f"MUN_DEVKIT ?= {relative}"), ("NAME       ?= hello-mun", f"NAME       ?= {name}")])
     rewrite("content/hello.cfg", [("title = MUN HELLO", f"title = {title.upper()}")])
-    (directory / "README.md").write_text(README.format(title=title, name=name, devkit=relative), encoding="utf-8")
+    (directory / "README.md").write_text(
+        README.format(title=title, name=name, devkit=relative, mdk=mdk_from(destination)), encoding="utf-8")
     (directory / ".gitignore").write_text("build/\n", encoding="utf-8")
     lock = {"_comment": "The MUN Devkit revision this project was started from or last checked with.",
             "repository": "https://github.com/Play-MUN/mun-devkit", "commit": devkit_revision() or "unknown",
             "mdk": __version__, "profile": project.load(directory, mun_os).card["profile"]}
     (directory / "mun-devkit.lock.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
-    return directory

@@ -100,7 +100,8 @@ def cmd_new(args) -> int:
     mun_os = osrepo.require(args.mun_os)
     made = new.create(args.name, Path(args.directory or args.name), args.title, args.card_id, mun_os)
     print(f"created  {made}")
-    print("next     cd there, then: mdk build && mdk pack && mdk sim --container")
+    for count, line in enumerate(new.next_steps(made, Path.cwd())):
+        print(("next     " if count == 0 else "         ") + line)
     return 0
 
 
