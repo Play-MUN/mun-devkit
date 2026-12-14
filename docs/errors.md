@@ -70,6 +70,20 @@ fails if `mdk` can say a code that is not here.
 | Code | When |
 | --- | --- |
 | `E-SIM-DISPLAY` | The game's profile gives it a display server, and the simulator could not start its own: there is none on this computer (use `--container`), or it did not come up |
+| `E-SIM-DISPLAY-LOST` | The session's display server was lost while the game ran. The session is ended, and `mdk sim` ends with status 4 even if the game then exits with 0 |
 | `E-START` | The game could not be started |
 | `W-LIB-UNPLACED` | With `mdk sim --libraries`: the game loaded a library that no package of the SDK environment owns (one of the game's own, or one from a path of its own). `mdk` cannot say whether a console has it |
 | `W-LIB-LOADED` | With `mdk sim --libraries`: while it ran, the game loaded a library the profile does not promise. It was found only because the SDK environment has more in it than a console |
+
+## How `mdk sim` ends
+
+| Status | Meaning |
+| --- | --- |
+| 0 | The game exited with 0, by itself or when it was stopped, and the simulator's own parts held |
+| 3 | The game failed, crashed, or had to be killed after the grace period |
+| 4 | The game's own result is good and the session is still not one to trust: its display server was lost |
+| 1 | The session could not be run: one of the errors above |
+
+`mdk sim --json` gives each of these apart: `result` and `exit_code` or
+`signal` are the game's; `stop` says whether and why it was stopped;
+`display` says whether the display server was lost.

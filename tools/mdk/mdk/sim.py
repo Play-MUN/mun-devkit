@@ -544,6 +544,7 @@ class Launch:
     libraries: bool = False        # ask the loader what the game loads (loaded.py)
     game_output: Optional[Any] = None   # where the game's standard output goes; None: this process's own
     screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
+    lose_display: bool = False          # stop the display server once the game says it is ready: what does the game do?
 
 
 @dataclass(frozen=True)
@@ -604,6 +605,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     record: Dict[str, Any] = {"session": session, "profile": profile, "card": card.info["id"]}
     gate = None
     compositor = None
+    process = None
     try:
         game = dest / "game"
         shutil.copyfile(entry, game)
@@ -647,7 +649,9 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         shot: Optional[Callable[[], Any]] = None
         if compositor is not None and launch.screenshot is not None:
             shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), taken)
-        stop = _wait_for_exit(process, started, policy, gate, ready, shot)
+        if compositor is not None and launch.lose_display:
+            shot = functools.partial(_then, shot, compositor.stop)
+        stop = _wait_for_exit(process, started, policy, gate, ready, shot, compositor)
         gate.end_session()
         record.update(_result_of(process.returncode))
         record["seconds"] = round(time.monotonic() - started, 3)
@@ -657,12 +661,16 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         if launch.libraries:
             record["libraries"] = loaded.judge(loaded.read(dest), record_of)
         if compositor is not None:
-            # A display server that is gone before it was stopped was lost under the game.
+            # Lost: gone while the game ran (the session was then ended), or found gone at its end.
             record["display"] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
-                                 "lost": not compositor.alive()}
+                                 "lost": stop.get("reason") == "display_lost" or not compositor.alive()}
             if launch.screenshot is not None:
                 record["display"]["screenshot"] = str(launch.screenshot) if shot and taken.get("ok") else None
     finally:
+        # Whatever ended this function (an error, an interruption), no game is
+        # left running, no display server, no socket and no folder.
+        if process is not None and process.poll() is None:
+            _end(process)
         if compositor is not None:
             compositor.stop()
         if gate is not None:
@@ -671,15 +679,53 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     return record
 
 
+def status(record: Dict[str, Any]) -> int:
+    """The exit status of `mdk sim` for a session's record: 0 when the game
+    exited with 0 by itself or on a stop, and the simulator's own parts held;
+    3 when the game failed, crashed or had to be killed; 4 when the game's
+    own result is good and the session is still not one to trust: its display
+    server was lost under it. The record has each of these apart."""
+    if record["result"] != "exited" or record["stop"].get("killed"):
+        return 3
+    if record.get("display", {}).get("lost"):
+        return 4
+    return 0
+
+
+def _end(process) -> bool:
+    """End a game as a console does: SIGTERM, then SIGKILL after the grace
+    period. Returns whether it had to be killed. The process is waited for."""
+    process.send_signal(signal.SIGTERM)
+    try:
+        process.wait(timeout=STOP_GRACE)
+        return False
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        return True
+
+
+def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None:
+    if first is not None:
+        first()
+    second()
+
+
 def _take_picture(server: "display_server.Compositor", target: Path, taken: Dict[str, Any]) -> None:
     taken["ok"] = server.screenshot(target)
 
 
 def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, ready: Path,
-                   when_ready: Optional[Callable[[], Any]] = None) -> Dict[str, Any]:
+                   when_ready: Optional[Callable[[], Any]] = None,
+                   compositor: Optional["display_server.Compositor"] = None) -> Dict[str, Any]:
     """Wait for the game to end, stopping it as `policy` says. `when_ready`
     is called once, when the game has said it is ready and before any stop:
-    the moment a picture of its screen means something."""
+    the moment a picture of its screen means something.
+
+    A session's display server is watched while the game runs. If it is
+    lost, the session is over whatever the game goes on doing: the game is
+    ended as on any stop, with the reason "display_lost", and never waited
+    for longer than the grace period."""
     reached = STOP_STATES[policy.when]
     stop: Dict[str, Any] = {"requested": False}
     deadline = None if policy.after is None else started + policy.after
@@ -689,22 +735,17 @@ def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, 
         if when_ready is not None and STOP_STATES["ready"](gate, ready):
             when_ready()
             when_ready = None
-        reason = "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
+        reason = "display_lost" if compositor is not None and not compositor.alive() else \
+                 "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
                  "timeout" if limit is not None and now >= limit else None
         if reason is None:
             time.sleep(0.02)
             continue
         stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
         asked = time.monotonic()
-        process.send_signal(signal.SIGTERM)
-        try:
-            process.wait(timeout=STOP_GRACE)
+        stop["killed"] = _end(process)
+        if not stop["killed"]:
             stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
-            stop["killed"] = False
-        except subprocess.TimeoutExpired:
-            process.kill()
-            process.wait()
-            stop["killed"] = True
     return stop
 
 
@@ -747,6 +788,10 @@ def describe(record: Dict[str, Any]) -> str:
     lines = [f"session {record['session']}: {restored}",
              f"  game {ending} after {record['seconds']} s",
              f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")]
+    shown = record.get("display")
+    if shown and shown["lost"]:
+        lines.append("  E-SIM-DISPLAY-LOST the session's display server was lost while the game ran, and the session "
+                     "was ended: this run says nothing good about the game, whatever its own exit")
     if "libraries" in record:
         lines += loaded.describe(record["libraries"], record["profile"])
     return "\n".join(lines)

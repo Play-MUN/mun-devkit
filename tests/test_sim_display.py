@@ -1,0 +1,152 @@
+# Copyright 2026 Iván Moreno Mendoza
+# SPDX-License-Identifier: Apache-2.0
+
+"""A session's display server watched while the game runs (mdk/sim.py).
+
+Real processes throughout: the simulator's own code starts, watches and
+ends them. The display server is a stand-in, a small program that makes
+the socket and leaves when the game tells it to, so that the moment it is
+lost is the game's to choose and not a matter of timing. The games are
+stand-ins too: one that honours a stop, one that ignores it, one that has
+saved. The real compositor and the real samples are in test_vulkan.py and
+test_godot.py."""
+
+import json
+import os
+import sys
+import threading
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from support import PATIENCE, Scratch, save_line
+
+from mdk import display, sim
+
+PROFILE = "linux-arm64-wayland-v0"
+SERVER = """#!{python}
+import os, signal, socket, sys
+run = os.environ["XDG_RUNTIME_DIR"]
+os.mkfifo(os.path.join(run, "leave"))
+listening = socket.socket(socket.AF_UNIX)
+listening.bind(os.path.join(run, "{socket}"))
+listening.listen(1)
+signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
+open(os.path.join(run, "leave")).read()        # until the game writes there
+sys.exit(7)
+"""
+GAME = """#!{python}
+import os, signal, socket, sys
+open(os.environ["PID_FILE"], "w").write(str(os.getpid()))
+def lose_the_display():
+    open(os.path.join(os.environ["XDG_RUNTIME_DIR"], "leave"), "w").close()
+def say_ready():
+    open(os.environ["MUN_SIM_READY_FILE"], "w").close()
+def wait_for_ever():
+    while True:
+        signal.pause()
+{body}
+"""
+HONOURS = "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+IGNORES = "signal.signal(signal.SIGTERM, signal.SIG_IGN)\n"
+SAVES = ("link = socket.socket(socket.AF_UNIX)\nlink.connect(os.environ['MUN_SAVE_SOCKET'])\n"
+         "link.sendall({line!r})\nanswer = link.recv(4096)\n")
+
+
+class DisplayLost(Scratch):
+    def setUp(self):
+        super().setUp()
+        server = self.scratch / "weston"
+        server.write_text(SERVER.format(python=sys.executable, socket=display.SOCKET))
+        server.chmod(0o755)
+        patch = mock.patch.object(display.shutil, "which", lambda name: str(server) if name == "weston" else None)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.pid_file = self.scratch / "pid"
+
+    def run_game(self, body: str, policy=sim.StopPolicy(), **launch):
+        """One session with no time limit of the simulator's own: it must end
+        by what the simulator does. The wait here bounds a failure only."""
+        entry = self.scratch / "entry"
+        entry.write_text(GAME.format(python=sys.executable, body=body))
+        entry.chmod(0o755)
+        card = self.card()
+        outcome = {}
+
+        def session():
+            try:
+                outcome["record"] = sim.simulate(
+                    card, sim.Launch(entry, PROFILE, root=self.scratch, extra_env={"PID_FILE": str(self.pid_file)}, **launch),
+                    policy, log=lambda line: None)
+            except BaseException as exc:                  # a test looks at what ended the session
+                outcome["raised"] = exc
+
+        worker = threading.Thread(target=session)
+        worker.start()
+        worker.join(PATIENCE)
+        self.assertFalse(worker.is_alive(), "the session did not end")
+        return card, outcome
+
+    def assert_nothing_is_left(self):
+        pid = int(self.pid_file.read_text())
+        with self.assertRaises(ProcessLookupError):       # ended and waited for: not even a zombie of ours
+            os.kill(pid, 0)
+        self.assertEqual([path.name for path in self.scratch.iterdir() if path.name.startswith("mun-")], [])
+
+    def test_a_game_that_goes_on_without_its_display_is_ended_and_the_loss_is_the_session_s_result(self):
+        _, outcome = self.run_game(HONOURS + "lose_the_display()\nwait_for_ever()\n")
+        record = outcome["record"]
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "display_lost", False))
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))       # the game's own result, kept
+        self.assertTrue(record["display"]["lost"])
+        self.assertEqual(sim.status(record), 4)                                        # and not a success
+        self.assertIn("E-SIM-DISPLAY-LOST", sim.describe(record))
+        self.assert_nothing_is_left()
+
+    def test_a_game_that_ignores_the_stop_is_killed_after_the_grace_period(self):
+        _, outcome = self.run_game(IGNORES + "lose_the_display()\nwait_for_ever()\n")
+        record = outcome["record"]
+        self.assertEqual((record["stop"]["reason"], record["stop"]["killed"]), ("display_lost", True))
+        self.assertEqual((record["result"], record["signal"]), ("crashed", "SIGKILL"))
+        self.assertEqual(sim.status(record), 3)
+        self.assert_nothing_is_left()
+
+    def test_a_save_the_console_had_accepted_is_on_the_card_all_the_same(self):
+        line = save_line({"level": 3})
+        card, outcome = self.run_game(HONOURS + SAVES.format(line=line) + "lose_the_display()\nwait_for_ever()\n")
+        record = outcome["record"]
+        self.assertEqual(record["stop"]["reason"], "display_lost")
+        self.assertEqual(record["saves"], [{"ok": True, "bytes": (card.directory / "save.json").stat().st_size}])
+        self.assertEqual(json.loads((card.directory / "save.json").read_bytes())["payload"], {"level": 3})
+        self.assert_nothing_is_left()
+
+    def test_a_stop_asked_for_with_the_display_in_place_is_a_success(self):
+        _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", sim.StopPolicy(when="ready"))
+        record = outcome["record"]
+        self.assertEqual((record["stop"]["reason"], record["display"]["lost"]), ("stop", False))
+        self.assertEqual(sim.status(record), 0)
+        self.assert_nothing_is_left()
+
+    def test_the_option_that_loses_the_display_on_purpose(self):
+        _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", lose_display=True)
+        record = outcome["record"]
+        self.assertEqual((record["stop"]["reason"], record["display"]["lost"]), ("display_lost", True))
+        self.assertEqual(sim.status(record), 4)
+        self.assert_nothing_is_left()
+
+    def test_an_interruption_while_the_game_runs_leaves_no_game_and_no_session(self):
+        # As Ctrl-C at the moment the game says it is ready.
+        with mock.patch.object(sim, "_then", side_effect=KeyboardInterrupt):
+            _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", lose_display=True)
+        self.assertIsInstance(outcome.get("raised"), KeyboardInterrupt)
+        self.assert_nothing_is_left()
+
+    def test_a_game_that_ends_by_itself_with_its_display_in_place(self):
+        _, outcome = self.run_game("sys.exit(0)\n")
+        record = outcome["record"]
+        self.assertEqual((record["stop"]["requested"], record["display"]["lost"], sim.status(record)), (False, False, 0))
+
+
+if __name__ == "__main__":
+    unittest.main()

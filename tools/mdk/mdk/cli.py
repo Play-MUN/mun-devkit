@@ -170,7 +170,7 @@ def _sim_arguments(args) -> List[str]:
         passed += ["--fail", value]
     for value in args.env or []:
         passed += ["--env", value]
-    for flag in ("console_env", "json", "fresh", "hold_saves", "libraries"):
+    for flag in ("console_env", "json", "fresh", "hold_saves", "libraries", "lose_display"):
         if getattr(args, flag):
             passed.append("--" + flag.replace("_", "-"))
     return passed
@@ -199,12 +199,13 @@ def cmd_sim(args) -> int:
                         # With --json, standard output is the record and nothing else: what the game
                         # prints goes with the rest of what is said to a person, on standard error.
                         game_output=sys.stderr if args.json else None,
-                        screenshot=(found.directory / args.screenshot) if args.screenshot else None)
+                        screenshot=(found.directory / args.screenshot) if args.screenshot else None,
+                        lose_display=args.lose_display)
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     record = sim.simulate(card, launch, policy, faults, log)
     print(json.dumps(record, indent=2) if args.json else sim.describe(record))
-    return 0 if record["result"] == "exited" and not record["stop"].get("killed") else 3
+    return sim.status(record)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -258,6 +259,9 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--screenshot", metavar="FILE",
                    help="for a profile with a display server: write the server's own picture of the screen to FILE "
                         "(a PNG, in the project's folder) once the game says it is ready")
+    p.add_argument("--lose-display", action="store_true",
+                   help="for a profile with a display server: stop the server once the game says it is ready, to see "
+                        "what the game does; the session then ends with status 4")
     p.add_argument("--libraries", action="store_true",
                    help="list what the game loads while it runs, and say which of it the profile does not promise")
     p.add_argument("--console-env", action="store_true",
