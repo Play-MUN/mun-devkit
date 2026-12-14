@@ -644,7 +644,12 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         shutil.copyfile(entry, game)
         os.chmod(game, 0o500)                       # the console's copy is read-only; here, the user's alone
         if fresh:
-            earlier = card.set_aside(session)
+            try:
+                earlier = card.set_aside(session)
+            except OSError as exc:
+                raise MdkError("E-SIM-FRESH", f"The save in {card.root} could not be set aside to start from none: "
+                               f"{exc.strerror or exc}.", "It was left as it was. Check that the folder that holds "
+                               "it can be written to, or run without --fresh to go on from that save.")
         record["restore"] = card.restore(work / "save.json")
         facts = {"CARD_ID": card.info["id"], "CONTENT_VERSION": card.info["version"], "SESSION": session,
                  "RUNTIME_PROFILE": profile, "SAVE_FILE": str(work / "save.json"), "SAVE_SOCKET": str(dest / "save.sock")}

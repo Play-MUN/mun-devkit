@@ -5,16 +5,20 @@
 docs/saves.md): what a request must be, what each refusal says, what the
 card holds afterwards, and what a session is handed back."""
 
+import errno
 import json
+import os
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 import threading
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, attended, connect, save_line
 
 from mdk import new, sim
+from mdk.errors import MdkError
 
 
 class SessionOptions(Scratch):
@@ -99,6 +103,26 @@ class FreshCard(Scratch):
         self.assertIn("E-HOST-ARCH", errors)
         self.assertEqual(self.holds(), self.held)
         self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["sim-card", "star-well"])
+
+    def test_a_save_that_cannot_be_set_aside_is_an_error_of_mdk_and_stays(self):
+        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        rename = os.rename
+
+        def refuses_the_card(source, target, *rest, **named):
+            if Path(source) == self.card_folder:
+                raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+            return rename(source, target, *rest, **named)
+
+        launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch)
+        with mock.patch.object(os, "rename", refuses_the_card), self.assertRaises(MdkError) as failed:
+            sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
+        self.assertEqual(failed.exception.code, "E-SIM-FRESH")
+        self.assertIn(os.strerror(errno.EACCES), failed.exception.message)
+        self.assertTrue(failed.exception.remedy)
+        self.assertEqual(self.holds(), self.held)
+        # A control: the same call, unhindered, starts from no save.
+        record = sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
+        self.assertEqual((record["result"], record["restore"]), ("exited", {"present": False}))
 
     def test_a_session_that_begins_starts_from_no_save_and_the_earlier_one_is_gone(self):
         status, record, _ = self.sim("--fresh")

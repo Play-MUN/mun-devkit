@@ -35,6 +35,7 @@ fails if `mdk` can say a code that is not here.
 | `E-NEW-TEMPLATE` | `mdk new`: the sample it copies has changed in a way the tool did not expect. A defect of the devkit: please report it |
 | `E-ARGUMENT` | An option of `mdk sim` has a value it cannot use |
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
+| `E-SIM-FRESH` | `mdk sim --fresh`: the simulated save could not be set aside (its folder cannot be written to). No session was run and the save is as it was |
 
 ## The build
 
