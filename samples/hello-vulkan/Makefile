@@ -11,7 +11,7 @@ SDL_CFLAGS ?= $(shell sdl2-config --cflags)
 SDL_LIBS   ?= $(shell sdl2-config --libs)
 include $(MUN_DEVKIT)/mk/hardening.mk
 
-$(BUILD)/hello-vulkan: main.c Makefile $(MUN_DEVKIT)/mk/hardening.mk
+$(BUILD)/hello-vulkan: main.c choice.h Makefile $(MUN_DEVKIT)/mk/hardening.mk
 	mkdir -p $(BUILD)
 	$(CC) $(WARNINGS) $(CFLAGS) $(MUN_HARDEN_CFLAGS) $(SDL_CFLAGS) -o $@ main.c $(MUN_HARDEN_LDFLAGS) $(SDL_LIBS) -lvulkan
 

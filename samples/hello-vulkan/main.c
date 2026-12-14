@@ -4,7 +4,9 @@
  * MUN Hello (Vulkan): the smallest program that draws with Vulkan 1.3 in a
  * MUN session with a display server. No engine: SDL 2 for the window, and
  * Vulkan itself. It says which device it was given, fills the screen with
- * one colour, and leaves when it is asked to.
+ * one colour, and leaves when it is asked to. It clears an image and shows
+ * it: no shader, no geometry. It tries the device, the surface and the
+ * showing of an image, and is not a model of how an engine draws.
  *
  * It asks for Vulkan 1.3 and uses one thing 1.3 made part of the core:
  * drawing straight into an image (dynamic rendering). A device that offers
@@ -12,9 +14,12 @@
  *
  * For automated checks, a variable a console never sets:
  *   MUN_HELLO_FRAMES=N   leave by itself after N images.
- * Once its first image is shown it creates the file named in
- * MUN_SIM_READY_FILE, if the simulator set it: `mdk sim --stop-when ready`
- * and `--screenshot` act at that moment.
+ * After it has asked for its third image to be shown it creates the file
+ * named in MUN_SIM_READY_FILE, if the simulator set it: `mdk sim --stop-when
+ * ready` and `--screenshot` act at that moment. Asking for an image to be
+ * shown is not the image being on the screen: the display server shows it
+ * when it will. By the third request, in the order this program waits, the
+ * first is there; what is on the screen is for the display server to say.
  *
  * Exit codes: 0 after leaving as asked; 2 no window or no Vulkan at all;
  * 3 no device that offers Vulkan 1.3 and can present; 4 a Vulkan call failed.
@@ -28,6 +33,14 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <vulkan/vulkan.h>
+
+#include "choice.h"
+
+_Static_assert(HELLO_ALPHA_OPAQUE == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR &&
+                   HELLO_ALPHA_PRE_MULTIPLIED == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR &&
+                   HELLO_ALPHA_POST_MULTIPLIED == VK_COMPOSITE_ALPHA_POST_MULTIPLIED_BIT_KHR &&
+                   HELLO_ALPHA_INHERIT == VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR,
+               "choice.h names Vulkan's bits by their values");
 
 #define MOST 16 /* extensions, devices, queue families, images: more than any of them has here */
 
@@ -205,9 +218,12 @@ int main(void)
     uint32_t wanted = can.minImageCount + 1;
     if (can.maxImageCount > 0 && wanted > can.maxImageCount)
         wanted = can.maxImageCount;
-    VkCompositeAlphaFlagBitsKHR alpha = (can.supportedCompositeAlpha & VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR)
-                                            ? VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR
-                                            : VK_COMPOSITE_ALPHA_INHERIT_BIT_KHR;
+    VkCompositeAlphaFlagBitsKHR alpha = (VkCompositeAlphaFlagBitsKHR)hello_composite_alpha(can.supportedCompositeAlpha);
+    if (alpha == 0) {
+        fprintf(stderr, "hello-vulkan: the surface offers no way to lay an image over it that this program knows (0x%x)\n",
+                (unsigned)can.supportedCompositeAlpha);
+        return 3;
+    }
     VkSwapchainCreateInfoKHR swapchain_info = {.sType = VK_STRUCTURE_TYPE_SWAPCHAIN_CREATE_INFO_KHR,
                                                .surface = surface,
                                                .minImageCount = wanted,
@@ -306,9 +322,11 @@ int main(void)
         TRY(vkQueuePresentKHR(queue, &present));
         TRY(vkQueueWaitIdle(queue));
         if (++frames == 1) {
-            const char *ready = getenv("MUN_SIM_READY_FILE");
-            printf("hello-vulkan: first image shown\n");
+            printf("hello-vulkan: first present requested\n");
             fflush(stdout);
+        }
+        if (frames == 3) {
+            const char *ready = getenv("MUN_SIM_READY_FILE");
             if (ready != NULL && ready[0] != '\0') {
                 FILE *mark = fopen(ready, "w");
                 if (mark != NULL)

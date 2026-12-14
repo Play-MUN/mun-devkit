@@ -72,7 +72,7 @@ class VulkanSample(unittest.TestCase):
         said = re.search(r"hello-vulkan: device (.+), (.+), Vulkan (\d+)\.(\d+)\.\d+", log)
         self.assertIsNotNone(said, log)
         self.assertGreaterEqual((int(said.group(3)), int(said.group(4))), (1, 3))
-        self.assertIn("hello-vulkan: first image shown", log)
+        self.assertIn("hello-vulkan: first present requested", log)
         self.assertEqual(
             record["display"],
             {
