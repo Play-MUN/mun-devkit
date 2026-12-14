@@ -20,6 +20,12 @@ subset MUN OS reads a card's manifest with.
     content = "build/content"      # optional: the data the game reads, mounted read-only
     hardening = "required"         # optional: "required" makes a missing hardening property
                                    # an error; "report" (the default) only says so
+
+    [saves]                        # optional: only for a game that writes its own save files
+    directory = ".mygame/save"     # (MUN OS's docs/saves.md, "Directory saves"). The four keys
+    units = ["*.sav"]              # are the card manifest's own, with its meanings, and go
+    checks = ["zlib"]              # together; MUN OS validates them. A game that saves through
+    max_bytes = 1048576            # the session (the client library) declares none of this.
 """
 
 import json
@@ -31,7 +37,8 @@ from .errors import MdkError
 
 FILE_NAME = "mun-project.toml"
 TABLES = {"project": {"name"}, "card": {"id", "title", "version", "profile", "size_mib", "cover", "accent", "background"},
-          "build": {"run", "entry", "content", "hardening"}}
+          "build": {"run", "entry", "content", "hardening"},
+          "saves": {"directory", "units", "checks", "max_bytes"}}
 REQUIRED = {"project": ("name",), "card": ("id", "title", "version", "profile"), "build": ("run", "entry")}
 
 
@@ -50,6 +57,8 @@ class Project:
         self.name: str = data["project"]["name"]
         self.card: Dict[str, Any] = data["card"]
         self.build: Dict[str, Any] = data["build"]
+        # A declaration of directory saves as written, or None; what it must be is MUN OS's to say (checks.py).
+        self.saves: Optional[Dict[str, Any]] = data.get("saves") or None
         self.profile = profile_record(self.card["profile"])
 
     def path(self, relative: str) -> Path:

@@ -38,6 +38,9 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
         command += ["--content", str(project.content)]
     if isinstance(card.get("size_mib"), int):
         command += ["--size", str(card["size_mib"])]
+    if project.saves is not None:                 # checked above, by MUN OS's own rule
+        command += [f"--saves-directory={project.saves['directory']}", f"--saves-max-bytes={project.saves['max_bytes']}"]
+        command += [f"--saves-unit={unit}:{check}" for unit, check in zip(project.saves["units"], project.saves["checks"])]
     for option in ("cover", "accent", "background"):
         if card.get(option):
             value = str(project.path(card[option])) if option == "cover" else card[option]
@@ -76,6 +79,8 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
         "content": report["content"],
         "tools": {"mdk": __version__, "mun_os": osrepo.identity(mun_os), "mke2fs": tool_line.replace("mke2fs: ", "")},
     }
+    if seen["card"].get("saves_directory"):       # directory saves, as a console reads them from the card
+        record["saves"] = {key: seen["card"].get("saves_" + key) for key in ("directory", "units", "checks", "max_bytes")}
     # The content's own name, the same wherever the game is kept (MUN OS's docs/library.md). A MUN OS that
     # does not tell editions yet says nothing of it, and neither does the record.
     if isinstance(seen.get("edition"), str):

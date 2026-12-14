@@ -236,6 +236,26 @@ def check_content(directory: Path, entry_name: str) -> Tuple[List[MdkError], Lis
     return errors, warnings, {"files": files, "bytes": total}
 
 
+def check_saves(project: Project, mun_os: Path) -> List[MdkError]:
+    """A declaration of directory saves, judged by the rule MUN OS reads a
+    card's manifest with: the same function, so the two cannot disagree."""
+    if project.saves is None:
+        return []
+    mun_card = osrepo.mun_card(mun_os)
+    try:
+        mun_card.validate._directory_saves(dict(project.saves), "game")
+    except mun_card.errors.CardError as refused:
+        said = refused.to_dict()
+        return [MdkError("E-SAVES", f"[saves] is not a declaration of directory saves a console accepts: "
+                         f"[{said.get('code')}] {said.get('message')}.",
+                         "directory, units, checks and max_bytes go together: a folder under the game's home, up to "
+                         f"{mun_card.validate.MAX_SAVE_UNITS} file name patterns, one check for each ("
+                         f"{', '.join(mun_card.validate.SAVE_CHECKS)}) and a bound from 1024 to "
+                         f"{mun_card.validate.DIRECTORY_SAVES_MAX_BYTES} bytes. See MUN OS's docs/saves.md.",
+                         str(said.get("detail") or ""))]
+    return []
+
+
 def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
     """Everything mdk checks for a project. Returns a report:
     {"ok", "errors", "warnings", "entry", "content", "card"}."""
@@ -262,6 +282,7 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
             "W-PROFILE-BETA", f"The profile {project.profile['profile']} is a beta: {project.profile['status']}.",
             "Use it to try a build early. What it promises may change, and a disk for it cannot be made "
             "until a released MUN OS accepts it."))
+    errors += check_saves(project, mun_os)
     try:
         of_engine = new.ENGINES[new.engine_of(project.directory)].data
     except MdkError as unknown:          # which kind of project this is cannot be told: nothing passes on a guess

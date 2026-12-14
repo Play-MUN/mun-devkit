@@ -220,6 +220,25 @@ cuando el MUN OS en uso la indica (las versiones hasta v0.1.0-dev.5 no lo
 hacen). Las mismas entradas y el
 mismo e2fsprogs dan la misma imagen, byte a byte.
 
+Un juego que escribe sus propios archivos de guardado, y no guarda a través
+de la sesión, dice cuáles son en `mun-project.toml`, con las cuatro claves
+del manifiesto de la tarjeta y su mismo significado (`docs/saves.md` de
+MUN OS, «Directory saves»):
+
+```toml
+[saves]
+directory = ".mygame/save"     # under the game's home
+units = ["*.sav"]              # which files there are saves
+checks = ["zlib"]              # how the console knows each is whole
+max_bytes = 1048576
+```
+
+`mdk check` juzga la declaración con la regla del propio MUN OS
+(`E-SAVES`), `mdk pack` la pone en la tarjeta y el registro repite lo que
+una consola lee en ella. `mdk sim` todavía no ejecuta ese tipo de sesión y
+lo dice (`E-SIM-SAVES`). Un juego hecho con la biblioteca cliente o con el
+adaptador de un motor no declara nada de esto.
+
 ### El simulador
 
 `mdk sim` ejecuta el juego como una sesión: una copia del ejecutable

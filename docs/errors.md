@@ -37,6 +37,7 @@ fails if `mdk` can say a code that is not here.
 | `E-ARGUMENT` | An option of `mdk sim` has a value it cannot use |
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
 | `E-SIM-FRESH` | `mdk sim --fresh`: the simulated save could not be set aside (its folder cannot be written to). No session was run and the save is as it was |
+| `E-SIM-SAVES` | `mdk sim` on a project that declares directory saves (`[saves]`): the simulator does not run that kind of session yet. No session was run |
 
 ## The build
 
@@ -62,6 +63,7 @@ fails if `mdk` can say a code that is not here.
 | `E-CONTENT-LINK` | The content holds a symbolic link; a disk holds files and folders only |
 | `E-CONTENT-ENTRY` | The content already has a file with the entry's name |
 | `E-DEVKIT-LOCK` | The project's `mun-devkit.lock.json` is there and cannot be read (a link whose target is missing is one such), is not the JSON object `mdk new` writes, or names an engine `mdk` does not know. That file says which kind of project this is, and so what is checked of its data; `mdk check` and `mdk pack` do not guess. A project with no such file, or with no `engine` in it, is taken for a program in C, as before engines were recorded |
+| `E-SAVES` | `[saves]` in `mun-project.toml` is not a declaration of directory saves a console accepts. The four keys go together and are judged by the rule MUN OS reads a card's manifest with; the message carries its code |
 | `E-GODOT-PACK` | A Godot 3 project's `game.pck`, as it stands in the content, is not a pack the engine would start a game from: missing, empty, another kind of file, cut short, exported by a newer Godot or by Godot 4, or without the project's settings. Looked at by `mdk check` and so by `mdk pack`, also when the file changed after the build, for a project whose `mun-devkit.lock.json` says `"engine": "godot3"` (as `mdk new --engine godot3` writes it); never because of a file's name. It reads no resource: a pack that passes can still lack what the game loads |
 | `W-CODE` | The content holds program code; a console never runs or loads anything from there |
 | `W-CARD-SIZE` | The entry and content nearly fill the disk's size |

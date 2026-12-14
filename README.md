@@ -204,6 +204,25 @@ card's edition, MUN OS's name for the game's content wherever it is kept,
 when the MUN OS in use tells it (the releases up to v0.1.0-dev.5 do not). The same
 inputs and the same e2fsprogs give the same image, byte for byte.
 
+A game that writes its own save files, and does not save through the
+session, says which files they are in `mun-project.toml`, with the four
+keys of the card's manifest and their meanings (MUN OS's `docs/saves.md`,
+"Directory saves"):
+
+```toml
+[saves]
+directory = ".mygame/save"     # under the game's home
+units = ["*.sav"]              # which files there are saves
+checks = ["zlib"]              # how the console knows each is whole
+max_bytes = 1048576
+```
+
+`mdk check` judges the declaration by MUN OS's own rule (`E-SAVES`),
+`mdk pack` puts it on the card and the record repeats what a console reads
+there. `mdk sim` does not run that kind of session yet and says so
+(`E-SIM-SAVES`). A game made with the client library or an engine's
+adapter declares none of this.
+
 ### The simulator
 
 `mdk sim` runs the game as a session: a copy of the entry started with no

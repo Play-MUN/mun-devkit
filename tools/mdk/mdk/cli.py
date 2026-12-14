@@ -184,6 +184,13 @@ def cmd_sim(args) -> int:
         done = container.run(["python3", "/opt/mun-devkit/mdk", "sim", "--project", "/work", *_sim_arguments(args)],
                              found.directory, mun_os)
         return done.returncode
+    if found.saves is not None:
+        # Such a game is given no save file and no save service: the console copies its own files at the
+        # moments it can show to be save points. Running it as a game that saves through the session would
+        # show something no console does.
+        raise MdkError("E-SIM-SAVES", "This project declares directory saves ([saves]), and the simulator does not "
+                       "run that kind of session yet.", "`mdk check` and `mdk pack` take the declaration; how the "
+                       "console copies and restores such saves is MUN OS's docs/saves.md.")
     saves = osrepo.mun_card(mun_os).saves
     card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], saves)
     extra = {}
