@@ -63,12 +63,12 @@ typedef enum mun_status {
     MUN_OK = 0,
     MUN_UNAVAILABLE = 1, /* not in a MUN session, or this card has no such feature */
     MUN_NO_SAVE = 2,     /* the card holds no save for this game: a new game */
-    MUN_DAMAGED = 3,     /* a save file exists and is not a save this client can read */
+    MUN_DAMAGED = 3,     /* a save file exists and is not a save this client can read: not JSON, or its strings not UTF-8 text */
     MUN_REFUSED = 4,     /* the console answered with an error; see mun_save_result.code */
     MUN_TIMEOUT = 5,     /* no answer in time; the save may or may not be on the card */
     MUN_IO = 6,          /* a file or socket error, or the console closed without answering */
     MUN_PROTOCOL = 7,    /* an answer this client cannot read */
-    MUN_ARGUMENT = 8,    /* a NULL or malformed argument, or a payload that is not one JSON object */
+    MUN_ARGUMENT = 8,    /* a NULL or malformed argument, or a payload that is not one JSON object of UTF-8 text */
     MUN_TOO_LARGE = 9,   /* the payload exceeds MUN_SAVE_MAX_BYTES, or the caller's buffer is too small */
     MUN_NO_MEMORY = 10,
     MUN_ABSENT = 11      /* mun_json_int(): the object has no member of that name */
