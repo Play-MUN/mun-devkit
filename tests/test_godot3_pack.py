@@ -159,6 +159,18 @@ class Checked(unittest.TestCase):
         lock.mkdir()                                                       # there, and not a file that can be read
         self.assertIn("E-DEVKIT-LOCK", self.codes(made)[0])
 
+    def test_a_linked_lock_must_be_readable(self):
+        made, lock = self.godot3_with_an_empty_pack()
+        saved = lock.rename(made / "metadata.json")
+        lock.symlink_to(saved.name)
+        self.assertIn("E-GODOT-PACK", self.codes(made)[0])
+        saved.unlink()
+        self.assertIn("E-DEVKIT-LOCK", self.codes(made)[0])
+        lock.unlink()
+        codes, _ = self.codes(made)
+        self.assertNotIn("E-DEVKIT-LOCK", codes)
+        self.assertNotIn("E-GODOT-PACK", codes)
+
     def test_a_project_from_before_engines_were_recorded_is_a_program_in_c_as_it_was(self):
         # No lock, or a lock with no engine in it: nothing is asked of its data, and nothing is said of its lock.
         made, lock = self.godot3_with_an_empty_pack()

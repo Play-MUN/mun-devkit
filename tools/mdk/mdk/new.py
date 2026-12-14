@@ -188,10 +188,15 @@ def engine_of(directory: Path) -> str:
                         f'It says which kind of project this is: `"engine"` is one of {kinds}. Put the file back as '
                         "`mdk new` wrote it (Git has it), or take the line from a new project of the same kind.")
 
+    # Only a missing directory entry implies a legacy project. A dangling link is still a lock.
     try:
-        text = lock.read_text(encoding="utf-8")
+        lock.lstat()
     except FileNotFoundError:
         return "c"
+    except OSError as exc:
+        raise refuse(f"cannot be inspected ({exc.strerror or exc})")
+    try:
+        text = lock.read_text(encoding="utf-8")
     except (OSError, ValueError) as exc:
         raise refuse(f"cannot be read ({getattr(exc, 'strerror', None) or exc})")
     try:
