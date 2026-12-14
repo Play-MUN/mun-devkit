@@ -143,6 +143,43 @@ class FreshCard(Scratch):
         status, _, errors = self.sim("--lose-display")                           # and a refusal changes nothing either
         self.assertEqual(status, 1)
         self.assertEqual(self.holds(), self.held)
+class Sound(Scratch):
+    """A computer with no sound card gives the session a silent device; one with a card is left alone."""
+
+    SAYS = '#!/bin/sh\nprintf "%s" "${ALSA_CONFIG_PATH:-unset}" > "$TOLD"\n[ -z "$ALSA_CONFIG_PATH" ] || cat "$ALSA_CONFIG_PATH" >> "$TOLD"\n'
+
+    def session(self, cards, **environment):
+        probe = self.scratch / "probe"
+        probe.write_text(self.SAYS)
+        told = self.scratch / "told"
+        with mock.patch.object(sim, "SOUND_CARDS", cards):
+            record = sim.simulate(
+                self.card(),
+                sim.Launch(probe, "linux-arm64-gl-v0", extra_env={"TOLD": str(told), **environment}, root=self.scratch),
+                sim.StopPolicy(timeout=PATIENCE),
+            )
+        self.assertEqual(record["result"], "exited")
+        return record, told.read_text()
+
+    def test_with_no_sound_card_the_default_device_is_a_silent_one_and_the_record_says_so(self):
+        for case, cards in (("no such file", self.scratch / "none"), ("an empty list", self.scratch / "cards")):
+            with self.subTest(case=case):
+                (self.scratch / "cards").write_text("--- no soundcards ---\n")
+                record, told = self.session(cards)
+                self.assertIn("pcm.!default { type null }", told)
+                self.assertEqual(record["sound"]["device"], "silent")
+                self.assertIn("silent device", sim.describe(record))
+
+    def test_with_a_sound_card_nothing_is_changed(self):
+        (self.scratch / "cards").write_text(" 0 [PCH            ]: HDA-Intel - HDA Intel PCH\n")
+        record, told = self.session(self.scratch / "cards")
+        self.assertEqual(told, "unset")
+        self.assertNotIn("sound", record)
+        self.assertNotIn("sound", sim.describe(record))
+
+    def test_what_the_run_asks_for_wins(self):
+        _, told = self.session(self.scratch / "none", ALSA_CONFIG_PATH="/dev/null")
+        self.assertEqual(told, "/dev/null")
 
 
 class SaveRequests(Scratch):

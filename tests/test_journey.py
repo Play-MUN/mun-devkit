@@ -200,6 +200,10 @@ class EngineJourney:
     def test_the_printed_commands_build_check_save_and_restore(self):
         said = self.walk()
         self.assertIn("check: passed", said)
+        # The SDK environment has no sound card: the session says so once, and the engine has no device to complain of.
+        self.assertIn("the session had a silent device", said)
+        self.assertNotIn("ALSA lib", said)
+        self.assertNotIn("audio drivers failed", said)
         # The first session starts with no save, counts to two and saves; the next restores it and saves three.
         self.assertIn(f"{self.PREFIX}: restore: no_save (count 0, saves 0)", said)
         self.assertIn(f"{self.PREFIX}: restore: ok (count 2, saves 1)", said)
