@@ -14,10 +14,13 @@ from support import ROOT, isolate_git, needs, unavailable
 from mdk import osrepo
 
 COMPILED_IN = {"client/c/mun.c", "client/c/mun.h"}
-COMPILED_IN_UNDER = ("engines/godot3/template/modules/",)      # an engine module: inside the engine a game ships
+# Engine modules: inside the engine a game ships.
+COMPILED_IN_UNDER = ("engines/godot3/template/modules/", "engines/godot/template/modules/")
 # Files that cannot carry a comment, or are the terms themselves: they follow
 # the table in docs/licensing.md by where they are.
-WITHOUT_HEADER = (".md", ".json", ".tscn", ".txt")
+# A patch to an engine is the engine's own code, changed: it is under the
+# engine's licence and says where it comes from in its first lines.
+WITHOUT_HEADER = (".md", ".json", ".tscn", ".txt", ".patch")
 WITHOUT_HEADER_NAMES = {".gitignore", "LICENSE", "NOTICE"}
 
 
@@ -64,7 +67,7 @@ class Licensing(unittest.TestCase):
 
     def test_the_parts_are_the_ones_the_page_names(self):
         page = (ROOT / "docs" / "licensing.md").read_text(encoding="utf-8")
-        for words in ("`client/c/mun.h` and `client/c/mun.c`", "`engines/godot3/template/modules/`", "`samples/`",
+        for words in ("`client/c/mun.h` and `client/c/mun.c`", "`engines/godot3/template/modules/`", "`engines/godot/template/modules/`", "`samples/`",
                       "`addons/`", "`mdk new`",
                       "`Apache-2.0`", "`Apache-2.0 WITH LLVM-exception`", "`MIT-0`"):
             self.assertIn(words, page)

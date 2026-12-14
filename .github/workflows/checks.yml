@@ -57,7 +57,7 @@ jobs:
         run: make analyse
       - name: ShellCheck
         if: runner.os == 'Linux'
-        run: shellcheck engines/godot/fetch.sh engines/godot3/fetch.sh engines/godot3/template/build.sh
+        run: shellcheck engines/godot/fetch.sh engines/godot/template/build.sh engines/godot/template/export-pack.sh engines/godot3/fetch.sh engines/godot3/template/build.sh
 
   check-full:
     name: make check-full (ubuntu-24.04-arm)
@@ -90,6 +90,8 @@ jobs:
       # runs is what this revision builds, never a file kept from before.
       - name: The MUN build of the Godot 3 engine
         run: engines/godot3/template/build.sh
+      - name: The MUN build of the Godot 4 engine
+        run: engines/godot/template/build.sh
       - name: The analysers, pinned by hash
         run: make dev-tools
       - name: make check-full

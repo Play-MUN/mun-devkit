@@ -99,6 +99,7 @@ make sample                 # the native sample, built and packed
 engines/godot/fetch.sh      # the pinned engine, for the adapter's tests
 engines/godot3/fetch.sh     # the same for the Godot 3 adapter
 engines/godot3/template/build.sh   # the MUN build of the Godot 3 engine (a few minutes)
+engines/godot/template/build.sh    # the MUN build of the Godot 4 engine (a few minutes)
 make dev-tools              # the pinned analysers, into .local/venv
 make check-full             # every test; one that cannot run fails
 make analyse                # pyflakes and bandit

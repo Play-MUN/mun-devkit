@@ -103,6 +103,7 @@ make sample                 # el ejemplo nativo, compilado y empaquetado
 engines/godot/fetch.sh      # el motor fijado, para las pruebas del adaptador
 engines/godot3/fetch.sh     # lo mismo para el adaptador de Godot 3
 engines/godot3/template/build.sh   # la compilación del motor Godot 3 para MUN (unos minutos)
+engines/godot/template/build.sh    # la compilación del motor Godot 4 para MUN (unos minutos)
 make dev-tools              # los analizadores fijados, en .local/venv
 make check-full             # todas las pruebas; la que no puede ejecutarse falla
 make analyse                # pyflakes y bandit

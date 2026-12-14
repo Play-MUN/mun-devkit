@@ -40,7 +40,7 @@ run = "true"
 entry = "run.sh"
 """
 RUN = f"""#!/bin/sh
-cp -rL /opt/mun-devkit/samples/hello-mun-godot "$HOME/project"
+cp -rL /opt/mun-devkit/samples/hello-mun-godot/game "$HOME/project"
 exec /opt/mun-devkit/.local/godot/{VERSION}/{ENGINE.name} --headless --path "$HOME/project"
 """
 
@@ -138,6 +138,113 @@ class GodotProbe(unittest.TestCase):
         record, _ = self.session("up save wait idle:100000", "--stop-when", "saved")
         self.assertEqual((record["result"], record.get("signal")), ("crashed", "SIGTERM"))
         self.assertFalse(record["stop"]["killed"])
+
+
+MUN_BUILD = ROOT / ".local" / "godot" / VERSION / "mun" / "mun-godot4"
+CARD_PROJECT = """[project]
+name = "hello-mun-godot"
+[card]
+id = "mun.hellogodot"
+title = "MUN Hello (Godot)"
+version = "0.1.0"
+profile = "linux-arm64-wayland-v0"
+[build]
+run = "sh /opt/mun-devkit/engines/godot/template/export-pack.sh game build/content/game.pck"
+entry = "build/mun-godot4"
+content = "build/content"
+hardening = "required"
+"""
+
+
+def built() -> str:
+    if not MUN_BUILD.is_file():
+        return "the MUN build of Godot 4 is not there (run engines/godot/template/build.sh)"
+    return ready()
+
+
+@needs(built())
+class GodotCard(unittest.TestCase):
+    """The MUN build of the engine (engines/godot/template) as a game's
+    entry: no arguments, the game's pack in the card's content. The session
+    simulator has no display server, so the sample is exported here with the
+    engine's headless display and no sound device; what is under test is the
+    start from the content, saving, and the console's stop."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.project = Path(tempfile.mkdtemp(prefix="godot-card-", dir=str(ROOT / ".local")))
+        cls.addClassCleanup(shutil.rmtree, cls.project, True)
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", cls.project / "game", symlinks=False)
+        settings = cls.project / "game" / "project.godot"
+        text = settings.read_text(encoding="utf-8")
+        assert 'driver.linuxbsd="wayland"' in text, "the sample's display setting moved"   # nosec B101: a test's own guard
+        settings.write_text(text.replace('driver.linuxbsd="wayland"', 'driver.linuxbsd="headless"')
+                            + '\n[audio]\n\ndriver/driver="Dummy"\n', encoding="utf-8")
+        (cls.project / "mun-project.toml").write_text(CARD_PROJECT)
+        (cls.project / "build").mkdir()
+        shutil.copyfile(MUN_BUILD, cls.project / "build" / "mun-godot4")
+        (cls.project / "build" / "mun-godot4").chmod(0o755)
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
+            [sys.executable, str(ROOT / "mdk"), "build", "--project", str(cls.project)],
+            capture_output=True, text=True, timeout=900)
+        cls.built = done.stdout + done.stderr
+        if done.returncode != 0:
+            raise AssertionError(cls.built)
+
+    def setUp(self):
+        isolate_git(self)
+        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+        shutil.rmtree(self.save, True)
+
+    def session(self, script, *options):
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--timeout", "240", "--env", f"MUN_HELLO_SCRIPT={script}", *options]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        start = done.stdout.rfind("\n{\n")
+        try:
+            return json.loads(done.stdout[start:]), done.stdout[:start] + "\n" + done.stderr
+        except ValueError:
+            self.fail(f"no session record:\n{done.stdout}\n{done.stderr}")
+
+    def test_the_engine_is_hardened_and_the_beta_profile_is_said_once(self):
+        self.assertIn("branch protection: yes", self.built)
+        self.assertIn("W-PROFILE-BETA", self.built)
+        self.assertNotRegex(self.built, r"(?m)^E-[A-Z]")            # no error line
+        self.assertIn("check: passed", self.built)
+
+    def test_it_starts_the_pack_in_the_content_and_saves_and_restores(self):
+        record, log = self.session("up up up save wait quit", "--fresh")
+        self.assertIn("in a MUN session; card mun.hellogodot", log)
+        self.assertEqual(record["result"], "exited")
+        self.assertEqual(record["saves"], [{"ok": True, "bytes": (self.save / "save.json").stat().st_size}])
+        self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 3, "saves": 1})
+        record, log = self.session("up save wait quit")
+        self.assertIn("restore: ok (count 3, saves 1)", log)
+        self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 4, "saves": 2})
+
+    def test_a_console_s_stop_is_the_engine_s_own_quit(self):
+        # The stock engine dies by the signal (GodotProbe above). With the
+        # module the tree is asked to quit and the process exits by itself.
+        record, _ = self.session("up save wait idle:100000", "--fresh", "--stop-when", "saved")
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
+        self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 1, "saves": 1})
+
+    def test_a_stop_during_a_save_still_ends_in_time(self):
+        record, _ = self.session("up up save idle:100000", "--fresh", "--hold-saves", "--stop-when", "saving")
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
+
+    def test_no_disk_is_made_for_a_beta_profile(self):
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
+            [sys.executable, str(ROOT / "mdk"), "pack", "--project", str(self.project)],
+            capture_output=True, text=True, timeout=300)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("E-PROFILE-BETA", done.stdout + done.stderr)
+        self.assertEqual(list((self.project / "build").glob("*.img")), [])
 
 
 if __name__ == "__main__":
