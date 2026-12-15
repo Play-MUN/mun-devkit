@@ -218,14 +218,16 @@ class SimCard:
             # would not be given back is not put in the place of one that would.
             return {"ok": False, "error": {"code": "save_failed", "message": "El lanzador no pudo atender el guardado",
                                            "detail": "the save would not be restored by MUN OS's own rule"}}
-        self.directory.mkdir(parents=True, exist_ok=True)
+        published = False
         temporary = self.directory / "save.json.tmp"
         current = self.directory / "save.json"
-        unfinished = [temporary]                    # names of this write's own, removed if it fails
+        unfinished = []
         try:
+            self.directory.mkdir(parents=True, exist_ok=True)
             if temporary.exists() or temporary.is_symlink():
                 temporary.unlink()
             fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
+            unfinished.append(temporary)
             try:
                 written = 0
                 while written < len(data):
@@ -247,6 +249,8 @@ class SimCard:
                 else:
                     os.replace(current, keep)
             os.replace(temporary, current)
+            published = True
+            unfinished.clear()
             directory_fd = os.open(self.directory, os.O_RDONLY)
             try:
                 os.fsync(directory_fd)
@@ -259,7 +263,12 @@ class SimCard:
                 except OSError:
                     pass
             code = {errno.ENOSPC: "no_space", errno.EIO: "sync_failed"}.get(exc.errno, "write_failed")
-            return {"ok": False, "error": {"code": code, "message": CARD_FAULTS[code], "detail": str(exc)}}
+            if published and kind == "files":
+                code = "save_unconfirmed"
+                message = "No se pudo confirmar el guardado"
+            else:
+                message = CARD_FAULTS[code]
+            return {"ok": False, "error": {"code": code, "message": message, "detail": str(exc)}}
         return {"ok": True, "bytes": len(data)}
 
 

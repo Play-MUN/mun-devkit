@@ -301,8 +301,13 @@ una consola da a un juego así, sin tener que pedir nada más:
 
 El resultado del juego es suyo y el estado lo dice como para cualquier
 juego; lo que fue de sus archivos se dice aparte. Una captura que no pudo
-hacerse o escribirse (`E-SIM-NOT-SAVED`) deja la tarjeta como estaba y da
-el estado 4 cuando el propio juego terminó bien.
+hacerse o escribirse (`E-SIM-NOT-SAVED`) deja la tarjeta como estaba. Una
+partida que llegó a ponerse en su sitio en la tarjeta y después no pudo
+confirmarse (su carpeta no pudo sincronizarse, o no se pudo leer de vuelta)
+se da en cambio por dudosa: el registro lleva `capture.state`
+`unconfirmed` y la nota `save_unconfirmed`, la tarjeta puede tenerla, y la
+siguiente sesión muestra cuál tiene. En ambos casos el estado es 4 cuando
+el propio juego terminó bien, y 3 cuando no.
 
 ```sh
 mdk sim --container                      # jugar; los archivos se devuelven la próxima vez

@@ -278,8 +278,12 @@ a console gives such a game, with nothing more to ask for:
 
 The game's result is its own and the status says it as for any game; what
 became of its files is said apart. A capture that could not be taken or
-written (`E-SIM-NOT-SAVED`) leaves the card as it was and makes the status
-4 when the game itself ended well.
+written (`E-SIM-NOT-SAVED`) leaves the card as it was. A save that was put
+in place on the card and then could not be confirmed (its folder could not
+be synced, or it did not read back) is said to be in doubt instead: the
+record has `capture.state` `unconfirmed` and the note `save_unconfirmed`,
+the card may hold it, and the next session shows which. Either way the
+status is 4 when the game itself ended well, and 3 when it did not.
 
 ```sh
 mdk sim --container                      # play; the files are given back next time

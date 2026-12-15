@@ -10,10 +10,12 @@ is one a console restores is asked of MUN OS's own rule (SAVES), which shares
 no code with the simulator's capture."""
 
 import base64
+import contextlib
 import errno
 import json
 import os
 import shutil
+import stat
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 import unittest
@@ -55,8 +57,9 @@ class Card(Scratch):
     def new_card(self):
         return sim.SimCard(self.scratch / "card", "game.moon", "0.1.0", SAVES, declared=self.declared)
 
-    def session(self, play=lambda directory: None):
-        """One session: (what the game found, the restore record, the capture record)."""
+    def session(self, play=lambda directory: None, capturing=contextlib.nullcontext):
+        """One session: (what the game found, the restore record, the capture record). The capture is
+        taken inside `capturing()`, for a fault that belongs to it alone."""
         self.count += 1
         kept = dirsaves.DirectorySaves(self.new_card(), self.said.append)
         self.addCleanup(kept.close)
@@ -66,7 +69,8 @@ class Card(Scratch):
         directory = home / ".moon" / "save"
         found = {path.name: path.read_bytes() for path in directory.iterdir()}
         play(directory)
-        capture = kept.capture(f"s{self.count}")
+        with capturing():
+            capture = kept.capture(f"s{self.count}")
         kept.close()
         return found, restore, capture
 
@@ -239,6 +243,59 @@ class Card(Scratch):
         _, _, capture = self.session(lambda directory: (directory / "a.sav").write_bytes(unit("A2")))
         self.assertEqual(capture["state"], "saved")
         self.third({"a.sav": unit("A2"), "b.sav": unit("B1")})
+
+    @staticmethod
+    def failing_sync(of_a_directory):
+        """os.fsync, failing for a directory (after the new save is in place) or for a file (before)."""
+        real = os.fsync
+
+        def sync(fd):
+            if stat.S_ISDIR(os.fstat(fd).st_mode) == of_a_directory:
+                raise OSError(errno.EIO, "injected")
+            return real(fd)
+        return mock.patch.object(sim.os, "fsync", sync)
+
+    def test_a_save_in_place_that_could_not_be_confirmed_is_said_to_be_unconfirmed(self):
+        # The new save is in the card's folder when the folder cannot be synced, or when it cannot be read
+        # back: the card may hold it. The run is not called saved, and does not say the card kept its save.
+        def unreadable(card):
+            raise OSError(errno.EIO, "injected")
+        for case, capturing in (("folder not synced", lambda: self.failing_sync(True)),
+                                ("not read back", lambda: mock.patch.object(sim.SimCard, "offered", unreadable))):
+            with self.subTest(case=case):
+                shutil.rmtree(self.scratch / "card", ignore_errors=True)
+                self.first()
+                _, restore, capture = self.session(lambda directory: (directory / "a.sav").write_bytes(unit("A2")),
+                                                   capturing)
+                self.assertEqual((capture["state"], capture["error"]["code"]), ("unconfirmed", "save_unconfirmed"))
+                self.assertFalse(dirsaves.trusted({"capture": capture}))
+                part = {"directory": ".moon/save", "restore": restore, "capture": capture}
+                self.assertEqual(dirsaves.notes(part), ["save_unconfirmed"])
+                said = "\n".join(dirsaves.describe(part))
+                self.assertIn("could not be confirmed", said)
+                self.assertNotIn("keeps what it had", said)
+                # Here the write did reach the folder, and the next session is given it.
+                self.third({"a.sav": unit("A2"), "b.sav": unit("B1")})
+
+    def test_a_save_that_failed_before_it_was_in_place_leaves_the_card_as_it_was(self):
+        # The control: the new save's own file cannot be synced, so it never replaces the save on the card.
+        self.first()
+        held = (self.folder / "save.json").read_bytes()
+        _, _, capture = self.session(lambda directory: (directory / "a.sav").write_bytes(unit("A2")),
+                                     lambda: self.failing_sync(False))
+        self.assertEqual((capture["state"], capture["error"]["code"]), ("not_saved", "sync_failed"))
+        self.assertIn("keeps what it had", "\n".join(dirsaves.describe({"directory": ".moon/save",
+                                                                        "restore": {"state": "restored"},
+                                                                        "capture": capture})))
+        self.assertEqual((self.folder / "save.json").read_bytes(), held)
+        self.third({"a.sav": unit("A1"), "b.sav": unit("B1")})
+
+    def test_the_games_own_failure_comes_before_a_save_in_doubt(self):
+        record = {"result": "exited", "exit_code": 0, "stop": {"requested": False},
+                  "directory_saves": {"capture": {"state": "unconfirmed"}}}
+        self.assertEqual(sim.status(record), 4)
+        self.assertEqual(sim.status({**record, "result": "failed", "exit_code": 2}), 3)
+        self.assertEqual(sim.status({**record, "directory_saves": {"capture": {"state": "saved"}}}), 0)
 
     def test_a_card_that_cannot_be_written_keeps_the_last_save(self):
         self.first()

@@ -171,13 +171,23 @@ class DirectorySaves:
         written = self.card.write(session, self.rules.DIRECTORY_SAVE_SCHEMA, payload, kind="files")
         if not written["ok"]:
             error = written["error"]
-            return self._not_saved(error["code"], error.get("detail") or error["message"], **said)
+            detail = error.get("detail") or error["message"]
+            if error["code"] == "save_unconfirmed":
+                return self._unconfirmed(detail, **said)
+            return self._not_saved(error["code"], detail, **said)
         # Read back as the next session will be given it: said saved only when that is these bytes.
-        _, back = self.card.offered()
-        if back is None or self._units_of(back) != snapshot:
-            return self._not_saved("save_unverified", "the save was written and does not read back as written", **said)
+        try:
+            outcome, back = self.card.offered()
+            if back is None or outcome.get("recovered") or self._units_of(back) != snapshot:
+                return self._unconfirmed("the save does not read back as written", **said)
+        except (OSError, ValueError, RecursionError) as exc:
+            return self._unconfirmed(f"the save could not be read back: {exc}", **said)
         self.held = snapshot
         return {"state": "saved", "units": sorted(snapshot), "bytes": written["bytes"], **said}
+
+    @staticmethod
+    def _unconfirmed(detail: str, **said) -> Dict[str, Any]:
+        return {"state": "unconfirmed", "error": {"code": "save_unconfirmed", "detail": detail}, **said}
 
     def _not_saved(self, code: str, detail: str, **said) -> Dict[str, Any]:
         return {"state": "not_saved", "error": {"code": code, "detail": detail}, "units": sorted(self.held),
@@ -269,7 +279,8 @@ def notes(part: Dict[str, Any]) -> List[str]:
     """The console's notes for what happened (docs/saves.md), by their codes."""
     restore, capture = part.get("restore", {}), part.get("capture", {})
     codes = {"recovered": ["restored_previous"], "damaged": ["restore_damaged"]}.get(restore.get("state"), [])
-    codes += {"saved": ["saved"], "not_saved": ["not_saved"], "unverified": ["save_unverified"]}.get(
+    codes += {"saved": ["saved"], "not_saved": ["not_saved"], "unverified": ["save_unverified"],
+              "unconfirmed": ["save_unconfirmed"]}.get(
         capture.get("state"), [])
     if any(item["reason"] != "absent from the directory" for item in capture.get("carried", [])):
         codes.append("slot_kept_previous")
@@ -306,6 +317,9 @@ def describe(part: Dict[str, Any]) -> List[str]:
     elif state == "not_saved":
         lines.append(f"  E-SIM-NOT-SAVED the directory was not saved ({capture['error']['code']}: "
                      f"{capture['error']['detail']}); the card keeps what it had")
+    elif state == "unconfirmed":
+        lines.append(f"  E-SIM-NOT-SAVED the write could not be confirmed ({capture['error']['detail']}). "
+                     "The next session may see the new save.")
     elif state == "unverified":
         lines.append("  E-SIM-NOT-SAVED the session was not seen to end "
                      f"({capture['error']['detail']}), so no capture was taken; the card keeps what it had")
