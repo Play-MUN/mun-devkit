@@ -313,6 +313,9 @@ class Screenshot(Standing):
         self.assertEqual(
             sorted(path.name for path in self.scratch.glob("screen.png*")), ["screen.png", "screen.png.part"]
         )
+        # The picture was taken when the game said it was ready: neither is a first picture on a screen.
+        self.assertIsNotNone(record["ready"])
+        self.assertFalse(record["first_image"]["seen"])
 
     def test_each_way_a_picture_is_not_taken_is_said_fails_the_run_and_keeps_the_earlier_file(self):
         cases = (

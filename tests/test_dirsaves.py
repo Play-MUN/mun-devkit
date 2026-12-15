@@ -544,6 +544,8 @@ class Sessions(Project):
         part = record["directory_saves"]
         self.assertEqual((part["mode"], part["limits"]), ("final-capture", dirsaves.LIMITS))
         self.assertEqual((part["restore"], part["capture"]["state"], part["notes"]), ({"state": "none"}, "saved", ["saved"]))
+        self.assertEqual(record["notes"], part["notes"])     # where a session's notes are, whatever its saves
+        self.assertEqual(list(record["stages"]), ["staged", "running", "result"])
         self.assertEqual(record["ended"], {"verified": True, "left_running": 0, "killed": False})
         self.assertNotIn("saves", record)
         self.assertEqual(self.on_card(), {"a.sav": unit("A1"), "b.sav": unit("B1")})

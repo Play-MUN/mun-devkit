@@ -369,7 +369,10 @@ class SaveGate:
         self.hold = hold
         self.running = True                 # the session's state, as the launcher sees it
         self.saving = False
-        self.saves: List[Dict[str, Any]] = []
+        self.saves: List[Dict[str, Any]] = []       # in the order the answers came
+        # The same, in the order the game asked: an answer belongs to its request (asked()). A request
+        # still unanswered is an empty entry here, and none in `saves`.
+        self._requests: List[Dict[str, Any]] = []
         self._lock = threading.Lock()
         self._state = threading.Condition(self._lock)      # told when `saving` or `saves` change
         self._release = threading.Event()
@@ -393,21 +396,33 @@ class SaveGate:
                     return code
         return None
 
-    def _record(self, save: Dict[str, Any], saving: Optional[bool] = None) -> None:
+    def _record(self, save: Dict[str, Any], saving: Optional[bool] = None,
+                asked: Optional[Dict[str, Any]] = None) -> None:
+        """Note the answer to a request: to `asked`, its entry among the
+        requests, or to a new one for a request refused as it was read."""
         with self._state:
+            if asked is None:
+                self._requests.append(save)
+            else:
+                asked.update(save)
+                save = asked
             self.saves.append(save)
             if saving is not None:
                 self.saving = saving
             self._state.notify_all()
 
     def request(self, message: dict, reply: Callable[[dict], None]) -> None:
+        asked: Dict[str, Any] = {}
+        with self._state:
+            self._requests.append(asked)
+
         def refuse(code: str, text: str) -> None:
-            self._record({"ok": False, "code": code})
+            self._record({"ok": False, "code": code}, asked=asked)
             reply({"type": "saved", "ok": False, "error": {"code": code, "message": text}})
         if not self.running:
             return refuse("no_session", "No hay una sesión de juego en curso")
         if self._take_fault((CLOSED,)):
-            self._record({"ok": False, "code": CLOSED})
+            self._record({"ok": False, "code": CLOSED}, asked=asked)
             return reply(None)
         # `save_failed` is the launcher's own: it could not attend the save, or
         # (MUN OS after v0.1.0-dev.5) could not hand it to the card service.
@@ -454,7 +469,8 @@ class SaveGate:
             else:
                 outcome = self.card.write(self.session, schema, message["data"])
             self._record({"ok": bool(outcome.get("ok")), **({"bytes": outcome["bytes"]} if outcome.get("ok")
-                                                             else {"code": outcome["error"]["code"]})}, saving=False)
+                                                             else {"code": outcome["error"]["code"]})},
+                         saving=False, asked=asked)
             if not self.running:
                 self.log("save answered after the session ended; not delivered")
                 return
@@ -466,7 +482,7 @@ class SaveGate:
             # The save was taken and no writer exists to give the slot back: it is given back here, once, as
             # the launcher's own failure (nothing was written), so the session can end and the next save be
             # attended. A writer that did start is left to finish, as always.
-            self._record({"ok": False, "code": "save_failed"}, saving=False)
+            self._record({"ok": False, "code": "save_failed"}, saving=False, asked=asked)
             if self.running:
                 reply({"type": "saved", "ok": False,
                        "error": {"code": "save_failed", "message": LAUNCHER_FAULTS["save_failed"]}})
@@ -492,6 +508,12 @@ class SaveGate:
         end the session, first. False if `timeout` passed first."""
         with self._state:
             return self._state.wait_for(lambda: not self.saving, timeout)
+
+    def asked(self) -> List[Dict[str, Any]]:
+        """Every request, in the order the game asked, each with its answer
+        as in `saves`, or empty while it has none."""
+        with self._state:
+            return [dict(request) for request in self._requests]
 
     @property
     def confirmed(self) -> int:
@@ -619,6 +641,45 @@ STOP_STATES: Dict[Optional[str], Callable[[SaveGate, Path], bool]] = {
     "saved": lambda gate, ready: gate.confirmed > 0,
     "ready": lambda gate, ready: ready.is_file() and not ready.is_symlink(),
 }
+# A game's first picture, which MUN OS's launcher notes where it can tell it (`first_image`,
+# docs/runtime.md), is never noted by the simulator: what it sees is the game's own word that it is
+# ready and, when asked, a picture of a display server's output, and neither is a picture on a screen.
+# Why, by how the profile's games draw:
+FIRST_IMAGE_UNSEEN = {
+    "kms": "MUN OS tells it from the buffer the display card shows, and the simulator has no display card",
+    "framebuffer": "nothing tells it for this profile, on a console either",
+    "wayland": "the session's display server is not watched for it, and MUN OS has no rule for this profile; "
+               "a --screenshot is what that server held when the game said it was ready",
+}
+
+
+# What became of the save the card offered, among a console's notes.
+RESTORE_NOTES = {"save_damaged": "restore_damaged", "save_other_generation": "save_other_generation"}
+
+
+def saving_notes(restore: Dict[str, Any], requests: List[Dict[str, Any]]) -> List[str]:
+    """The notes a console's result carries for a game that saves through
+    the session (MUN OS's docs/saves.md, "What the player is told"), from
+    what this session's card was asked and answered (SaveGate.asked()):
+    what was restored, then the last save the game asked for, in the order
+    it asked. A request answered save_busy is not counted. The last one
+    confirmed is `saved`; refused, `not_saved`; never answered,
+    `save_unconfirmed`; beside either of those two, an earlier confirmed
+    save is `saved_earlier`. What the simulator does not do (take a card
+    out, lose a reader, restart a launcher) has no note here."""
+    notes = ["restored_previous"] if restore.get("recovered") else []
+    refused = restore.get("error", {}).get("code")
+    if refused in RESTORE_NOTES:
+        notes.append(RESTORE_NOTES[refused])
+    counted = [request for request in requests if request.get("code") != "save_busy"]
+    if not counted:
+        return notes + ["no_save_asked"]
+    if counted[-1].get("ok"):
+        return notes + ["saved"]
+    notes.append("not_saved" if "ok" in counted[-1] else "save_unconfirmed")
+    if any(request.get("ok") for request in counted[:-1]):
+        notes.append("saved_earlier")
+    return notes
 
 
 def _result_of(returncode: int) -> Dict[str, Any]:
@@ -724,6 +785,16 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     work = dest / "work"
     work.mkdir(parents=True)
     record: Dict[str, Any] = {"session": session, "profile": profile, "card": card.info["id"]}
+    # The steps the simulator takes, in seconds from here, named as the console's launch record names
+    # the same steps (docs/runtime.md). The game's word that it is ready is kept apart, and no first
+    # picture is ever noted (FIRST_IMAGE_UNSEEN).
+    begun = time.monotonic()
+    stages: Dict[str, float] = {}
+    record.update(stages=stages, ready=None,
+                  first_image={"seen": False, "why": FIRST_IMAGE_UNSEEN[session_of["display"]]})
+
+    def reached(stage: str) -> None:
+        stages[stage] = round(time.monotonic() - begun, 3)
     gate = None
     compositor = None
     process = None
@@ -737,6 +808,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         game = dest / "game"
         shutil.copyfile(entry, game)
         os.chmod(game, 0o500)                       # the console's copy is read-only; here, the user's alone
+        reached("staged")
         if fresh:
             try:
                 earlier = card.set_aside(session)
@@ -798,6 +870,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                                "A MUN game is an AArch64 Linux program; run it in the SDK's environment "
                                "with `mdk sim --container`.", str(exc))
             raise MdkError("E-START", f"The game could not be started: {exc}.")
+        reached("running")
         if earlier is not None:                     # the session has begun: the earlier save is given up
             shutil.rmtree(earlier, ignore_errors=True)
         taken: Dict[str, Any] = {}
@@ -806,12 +879,18 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), taken)
         if compositor is not None and launch.lose_display:
             shot = functools.partial(_then, shot, functools.partial(_lose, compositor, taken))
-        stop = _wait_for_exit(process, started, policy, gate, ready, shot, compositor)
+
+        def when_ready() -> None:
+            record["ready"] = round(time.monotonic() - begun, 3)
+            if shot is not None:
+                shot()
+        stop = _wait_for_exit(process, started, policy, gate, ready, when_ready, compositor)
         if gate is not None:
             # The session is over: a save asked for from now on is refused, and one the card has already
             # taken goes on, as on a console.
             gate.end_session()
         record.update(_result_of(process.returncode))
+        reached("result")
         record["seconds"] = round(time.monotonic() - started, 3)
         record["stop"] = stop
         if processes is not None:
@@ -827,7 +906,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             part = record["directory_saves"]
             over = record["ended"]
             part["capture"] = kept.capture(session) if over["verified"] else dirsaves.unverified(over)
-            part["notes"] = dirsaves.notes(part)
+            record["notes"] = part["notes"] = dirsaves.notes(part)
         if launch.libraries:
             record["libraries"] = loaded.judge(loaded.read(dest), record_of)
         if compositor is not None:
@@ -856,6 +935,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             gate.close()
             record["save_service"] = {"stopped": gate.stopped}
             record["saves"] = list(gate.saves)
+            record["notes"] = saving_notes(record["restore"], gate.asked())
         if processes is not None and process is not None:
             processes.end()                         # nothing of the game outlives an interrupted session either
         if kept is not None:
@@ -984,8 +1064,8 @@ def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, 
                    when_ready: Optional[Callable[[], Any]] = None,
                    compositor: Optional["display_server.Compositor"] = None) -> Dict[str, Any]:
     """Wait for the game to end, stopping it as `policy` says. `when_ready`
-    is called once, when the game has said it is ready and before any stop:
-    the moment a picture of its screen means something.
+    is called once, when the game has said it is ready (the file is looked
+    for every 20 ms while the game runs) and before any stop.
 
     A session's display server is watched while the game runs. If it is
     lost, the session is over whatever the game goes on doing: the game is
@@ -1055,10 +1135,15 @@ def describe(record: Dict[str, Any]) -> str:
     refused = [save["code"] for save in saves if not save["ok"]]
     lines = [f"session {record['session']}: {restored}",
              f"  game {ending} after {record['seconds']} s"]
+    if record.get("ready") is not None:
+        lines.append(f"  said it was ready at {record['ready']} s: the game's own word, not a sign that a picture "
+                     "was on screen")
     if by_directory:
         lines += dirsaves.describe(by_directory)
     else:
         lines.append(f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else ""))
+    if record.get("notes"):
+        lines.append("  notes: " + ", ".join(record["notes"]))
     if not record.get("save_service", {"stopped": True})["stopped"]:
         lines.append(f"  E-SIM-SAVE-SERVICE the save service did not stop within {SAVE_SERVICE_BOUND:g} s of the "
                      "session's end: a request it was refusing may be missing above, and this run is not one to trust")

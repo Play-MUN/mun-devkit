@@ -309,6 +309,33 @@ quedarse con lo que el juego deja en marcha), la sesión se rechaza antes de
 tocar nada, y la partida se conserva incluso con `--fresh`
 (`E-SIM-PROCESSES`).
 
+El registro separa lo que vio el simulador de lo que dijo el juego.
+`stages` son los pasos que da el propio simulador, en segundos desde el
+inicio de la sesión, con los nombres que da a esos mismos pasos el
+registro de lanzamientos de una consola (`docs/runtime.md` de MUN OS):
+`staged` (el ejecutable copiado), `running` (el juego arrancado) y `result`
+(terminó). `ready` es cuándo vio el simulador la palabra del propio juego,
+el archivo que nombra `MUN_SIM_READY_FILE` (lo busca cada 20 ms mientras el
+juego se ejecuta), o `null`: lo que dice el juego, no una señal de que
+hubiera algo en pantalla. Nunca se anota una primera imagen:
+`first_image.seen` es falso, y `first_image.why` dice por qué para el
+perfil. Después de v0.1.0-dev.5, el lanzador de MUN OS distingue la
+primera imagen de un juego donde puede, por el búfer que muestra la tarjeta
+gráfica, y termina un juego que no muestra ninguna (`no_image`); el
+simulador no tiene de dónde distinguirla, y una `--screenshot` es lo que
+tenía el servidor de pantalla cuando el juego dijo que estaba listo.
+`notes` son los códigos con que la consola diría qué fue de los guardados
+(`docs/saves.md` de MUN OS, "What the player is told"), decididos por el
+último guardado que pidió el juego, en el orden en que lo pidió: `saved`,
+`not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,
+`restored_previous` y `save_other_generation`, y para los guardados por
+directorio los de su captura. Lo que el simulador no hace no tiene etapa
+ni nota: las comprobaciones del lanzador antes de que se detenga el panel
+(`no_display`, `too_hot`), el shell detenido y restaurado, una tarjeta
+retirada o un lector perdido (`lost_after`, `not_delivered`), un lanzador
+reiniciado (`not_watched`, `unchecked`, `not_finished`) y el botón del
+sistema.
+
 No reproduce el sandbox (usuario, dispositivos, sistema de solo lectura,
 contenido no ejecutable, límites de memoria y de tareas), la pantalla, el
 sonido o los dispositivos de entrada, ni una tarjeta real. Un juego que

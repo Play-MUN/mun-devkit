@@ -285,6 +285,30 @@ session follows the game's own process only. A Linux that does not allow it
 the game leaves running) has the session refused before anything is
 touched, the save kept even with `--fresh` (`E-SIM-PROCESSES`).
 
+The record keeps apart what the simulator saw and what the game said.
+`stages` are the steps the simulator itself takes, in seconds from the
+session's start, named as a console's launch record names the same steps
+(MUN OS's `docs/runtime.md`): `staged` (the entry copied), `running` (the
+game started) and `result` (it ended). `ready` is when the simulator saw
+the game's own word, the file named in `MUN_SIM_READY_FILE` (it looks every
+20 ms while the game runs), or `null`: what the game says, not a sign that
+anything was on screen. No first picture is ever noted: `first_image.seen`
+is false, and `first_image.why` says why for the profile. After
+v0.1.0-dev.5, MUN OS's launcher tells a game's first picture where it can,
+from the buffer the display card shows, and ends a game that shows none
+(`no_image`); the simulator has nothing to tell it from, and a
+`--screenshot` is what the display server held when the game said it was
+ready. `notes` are the console's codes for what it would tell of the
+saves (MUN OS's `docs/saves.md`, "What the player is told"), decided by
+the last save the game asked for, in the order it asked: `saved`,
+`not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,
+`restored_previous` and `save_other_generation`, and for directory saves
+those of their capture. What the simulator does not do has no stage and no
+note: the launcher's checks before the dashboard stops (`no_display`,
+`too_hot`), the shell stopped and restored, a card taken out or a reader
+lost (`lost_after`, `not_delivered`), a launcher restarted (`not_watched`,
+`unchecked`, `not_finished`) and the system button.
+
 It does not reproduce the sandbox (user, devices, read-only system,
 non-executable content, memory and task limits), the display, sound or
 input devices, or a real card. A game that passes in it follows the
