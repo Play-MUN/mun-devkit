@@ -280,8 +280,12 @@ def check_shape(project: Project, mun_os: Path, snapshot: Optional[Path] = None
                                "card.shape."))
     try:
         found = os.lstat(folder)
-    except FileNotFoundError:
+    except (FileNotFoundError, NotADirectoryError):     # nothing there, or a file on the way to it
         found = None
+    except OSError as exc:
+        errors.append(MdkError("E-SHAPE", f"The folder card.shape names, {named}, cannot be read.",
+                               "Check that the folder and the ones above it can be read.", str(exc)))
+        return errors, warnings, None
     if found is None or not stat.S_ISDIR(found.st_mode):
         errors.append(MdkError("E-SHAPE", f"card.shape names {named}, which is not a folder.",
                                "Name the folder that holds shape.json; MUN OS's `mun-card shape init <folder>` "

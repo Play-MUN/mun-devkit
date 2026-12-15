@@ -91,6 +91,39 @@ class Check(Scratch):
         self.assertEqual((codes(errors), used["state"]), (["E-SHAPE"], "unused"))
         self.assertIn("[shape_unreadable]", errors[0].message)
 
+    def test_a_path_through_a_file_is_not_a_folder_and_says_so_in_check_and_pack(self):
+        (self.scratch / "plain").write_text("a file, not a folder\n")
+        found = self.project('shape = "plain/package"\n')
+        errors, _, used = checks.check_shape(found, MUN_OS)
+        self.assertEqual((codes(errors), used), (["E-SHAPE"], None))
+        self.assertIn("plain/package", errors[0].message)
+        # Through the command line as a developer meets it: a finding, never a traceback. `mdk check`
+        # exits 2 when it finds an error, and any other command 1 (cli.py; the README's commands).
+        for command, status in (("check", 2), ("pack", 1)):
+            with self.subTest(command=command):
+                done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, on a project the test wrote
+                    [sys.executable, str(ROOT / "mdk"), command, "--project", str(self.scratch)],
+                    capture_output=True, text=True, env={**os.environ, "MUN_OS_DIR": str(MUN_OS)})
+                said = done.stdout + done.stderr
+                self.assertEqual((done.returncode, "Traceback" in said), (status, False), said)
+                self.assertIn("E-SHAPE", said)
+
+    def test_a_folder_that_cannot_be_read_is_reported_with_its_path(self):
+        found = self.project()
+        folder = found.shape
+        examine = os.lstat
+
+        def refused(path, *args, **kwargs):
+            if Path(path) == folder:
+                raise PermissionError(13, "Permission denied", str(path))
+            return examine(path, *args, **kwargs)
+
+        with mock.patch.object(checks.os, "lstat", refused):
+            errors, _, used = checks.check_shape(found, MUN_OS)
+        self.assertEqual((codes(errors), used), (["E-SHAPE"], None))
+        self.assertIn(found.card["shape"], errors[0].message)
+        self.assertIn("Permission denied", errors[0].detail or "")
+
     def test_a_package_inside_the_content_is_refused(self):
         # The name is MUN's, for the package the card tool puts there: with card.shape or without it.
         self.sea(f"build/content/{TOOLS.shape.PACKAGE_DIR}")
