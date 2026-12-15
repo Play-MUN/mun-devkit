@@ -186,6 +186,7 @@ class SimCard:
         self.directory.mkdir(parents=True, exist_ok=True)
         temporary = self.directory / "save.json.tmp"
         current = self.directory / "save.json"
+        unfinished = [temporary]                    # names of this write's own, removed if it fails
         try:
             if temporary.exists() or temporary.is_symlink():
                 temporary.unlink()
@@ -205,6 +206,7 @@ class SimCard:
                     link = Path(str(keep) + ".tmp")
                     if link.exists() or link.is_symlink():
                         link.unlink()
+                    unfinished.append(link)
                     os.link(current, link)
                     os.replace(link, keep)
                 else:
@@ -216,10 +218,11 @@ class SimCard:
             finally:
                 os.close(directory_fd)
         except OSError as exc:
-            try:
-                temporary.unlink()
-            except OSError:
-                pass
+            for name in unfinished:
+                try:
+                    name.unlink()
+                except OSError:
+                    pass
             code = {errno.ENOSPC: "no_space", errno.EIO: "sync_failed"}.get(exc.errno, "write_failed")
             return {"ok": False, "error": {"code": code, "message": CARD_FAULTS[code], "detail": str(exc)}}
         return {"ok": True, "bytes": len(data)}

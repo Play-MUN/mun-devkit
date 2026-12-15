@@ -456,6 +456,19 @@ class Faults(Scratch):
         self.assertEqual((card.directory / "save.json").read_bytes(), before)
         self.assertTrue(ask(gate.path, save_line({"n": 3}))["ok"])          # ":1" failed one save only
 
+    def test_a_write_the_card_fails_leaves_the_card_as_it_was(self):
+        # The card fails at the rename that would keep the current save as the previous copy: the
+        # temporary link made for that rename is this write's own, and goes with it.
+        card = self.card()
+        self.assertTrue(card.write("s1", 1, {"n": 1})["ok"])
+        self.assertTrue(card.write("s2", 1, {"n": 2})["ok"])
+        held = {path.name: path.read_bytes() for path in card.directory.iterdir()}
+        self.assertEqual(sorted(held), ["save.json", "save.json.prev"])
+        with mock.patch.object(sim.os, "replace", side_effect=OSError(errno.EIO, "injected")):
+            written = card.write("s3", 1, {"n": 3})
+        self.assertEqual((written["ok"], written["error"]["code"]), (False, "sync_failed"))
+        self.assertEqual({path.name: path.read_bytes() for path in card.directory.iterdir()}, held)
+
     def test_a_save_the_console_could_not_attend_leaves_the_next_one_free(self):
         card = self.card()
         gate = self.gate(card, fail={"save_failed": 1})
