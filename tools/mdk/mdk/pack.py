@@ -13,13 +13,15 @@ goes (`build/.mdk-pack-*`, on the same file system), and put there, with its
 record, only once it is the card that was checked: a pack that is refused or
 fails leaves the last disk and its record as they were."""
 
+import hashlib
 import json
 import os
 import shutil
+import stat
 import subprocess  # nosec B404: runs MUN OS's card tool from the pinned checkout
 import tempfile
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 from . import __version__, checks, osrepo
 from .errors import MdkError
@@ -27,7 +29,15 @@ from .project import Project
 
 
 def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
-    report = checks.check_project(project, mun_os)
+    if project.shape is None:
+        return _pack(project, mun_os, None)
+    # The Shape package is judged and packed from one private copy (checks.check_shape), gone with the pack.
+    with tempfile.TemporaryDirectory(prefix="mdk-shape-") as private:
+        return _pack(project, mun_os, Path(private) / "shape")
+
+
+def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str, Any]:
+    report = checks.check_project(project, mun_os, snapshot)
     print(checks.render(report))
     if not report["ok"]:
         raise MdkError("E-CHECK", "The card was not made: the build does not pass mdk's checks.",
@@ -42,7 +52,7 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
     aside = work / "earlier"
     try:
         made = work / project.image.name
-        record = _create(project, mun_os, report, made)
+        record = _create(project, mun_os, report, made, snapshot)
         written = work / record_path.name
         written.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         _put_in_place(made, written, project.image, record_path, aside)
@@ -94,9 +104,11 @@ def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: P
         aside.unlink()
 
 
-def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path) -> Dict[str, Any]:
+def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
+            snapshot: Optional[Path]) -> Dict[str, Any]:
     """Make the disk at `image` with MUN OS's card tool, read it back with
-    its inspection, and give the record of what a console reads there."""
+    its inspection, and give the record of what a console reads there.
+    `snapshot`: the checked copy of the Shape package, or None."""
     tool = osrepo.card_tool(mun_os)
     card = project.card
     command = tool + ["create", str(image), "--variant", project.profile["card_variant"],
@@ -113,8 +125,8 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path)
         if card.get(option):
             value = str(project.path(card[option])) if option == "cover" else card[option]
             command.append(f"--{option}={value}")
-    if project.shape is not None:                 # checked above, by MUN OS's own rule
-        command.append(f"--shape={project.shape}")
+    if snapshot is not None:                      # the copy checked above, by MUN OS's own rule
+        command.append(f"--shape={snapshot}")
         if card.get("shape_partial"):
             command.append("--shape-partial")
     created = subprocess.run(  # nosec B603: this Python and the pinned card tool, no shell; values go as --name=VALUE or absolute paths
@@ -161,12 +173,48 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path)
     # does not tell editions yet says nothing of it, and neither does the record.
     if isinstance(seen.get("edition"), str):
         record["edition"] = seen["edition"]
-    if project.shape is not None:
-        # The package as a console reads it from the card itself, which must be what was checked.
+    if snapshot is not None:
+        # The package as a console reads it from the card itself, which must be what was checked: in
+        # what a console would use of it, and file by file.
         on_card = seen.get("shape") or {"state": "none"}
         if on_card["state"] != report["shape"]["state"]:
             raise MdkError("E-SHAPE", f"The Shape package reads from the card as {on_card['state']}, and its folder "
                            f"was checked as {report['shape']['state']}: the card does not carry what was checked.",
                            "Run `mdk pack` again; MUN OS's `mun-card shape check` on the image says what it finds.")
+        _holds_as_checked(osrepo.mun_card(mun_os), image, seen["card"]["root"], snapshot)
         record["shape"] = on_card
     return record
+
+
+def _holds_as_checked(tools, image: Path, root: str, snapshot: Path) -> None:
+    """The card's package, against the copy that was checked and handed to
+    the card tool: the same files and folders, each file the same bytes. The
+    package is read off the card in one pass, with the debugfs MUN OS's tools
+    use (`rdump`), rather than a reader started for every file."""
+    package = tools.shape.PACKAGE_DIR
+    with tempfile.TemporaryDirectory(prefix="mdk-readback-") as held:
+        subprocess.run(  # nosec B603: the debugfs MUN OS's tools use, no shell, reading the image just made
+            [tools.image.find_tool("debugfs"), "-R", f'rdump "/{root.strip("/")}/{package}" "{held}"', str(image)],
+            capture_output=True, check=False)
+        on_card = _inventory(Path(held) / package)
+    checked = _inventory(snapshot)
+    differ = sorted(name for name in set(on_card) | set(checked) if on_card.get(name) != checked.get(name))
+    if differ:
+        raise MdkError("E-SHAPE", "The Shape package on the card is not the copy that was checked: "
+                       + ", ".join(differ[:8]) + (f" and {len(differ) - 8} more" if len(differ) > 8 else "") + ".",
+                       "Nothing was put in place. Run `mdk pack` again; if it says so again, please report it.")
+
+
+def _inventory(folder: Path) -> Dict[str, str]:
+    """Every entry under `folder` by its path inside it: a file by its
+    SHA-256, a folder as such, anything else (a link) as neither. Links are
+    never followed. Nothing at all when there is no folder."""
+    found: Dict[str, str] = {}
+    for top, folders, files in os.walk(folder):
+        for name in folders + files:
+            path = Path(top) / name
+            kind = os.lstat(path).st_mode
+            found[path.relative_to(folder).as_posix()] = (
+                "folder" if stat.S_ISDIR(kind) else
+                hashlib.sha256(path.read_bytes()).hexdigest() if stat.S_ISREG(kind) else "not a file")
+    return found

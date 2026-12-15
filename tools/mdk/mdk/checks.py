@@ -250,12 +250,18 @@ def check_saves(project: Project, mun_os: Path) -> List[MdkError]:
     return []
 
 
-def check_shape(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[MdkError], Optional[Dict[str, Any]]]:
+def check_shape(project: Project, mun_os: Path, snapshot: Optional[Path] = None
+                ) -> Tuple[List[MdkError], List[MdkError], Optional[Dict[str, Any]]]:
     """The MUN Shape package the card will carry (MUN OS's docs/shape.md),
     judged by the checker a console reads it with: the same function, so the
     two cannot disagree. A package reaches the card only as card.shape names
     it: the card tool copies it to the content's mun-shape/, a name MUN keeps
-    for it. Gives (errors, warnings, what a console would use)."""
+    for it. Gives (errors, warnings, what a console would use).
+
+    With `snapshot` (a path that does not exist yet), the package is first
+    copied there by MUN OS's own staging, the files a card would take and no
+    others, and that copy is what is judged: `mdk pack` then makes the card
+    from it, so an edit to the folder meanwhile cannot reach the card."""
     errors: List[MdkError] = []
     warnings: List[MdkError] = []
     tools = osrepo.mun_card(mun_os)
@@ -281,6 +287,14 @@ def check_shape(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[Md
                                "Name the folder that holds shape.json; MUN OS's `mun-card shape init <folder>` "
                                "writes a template."))
         return errors, warnings, None
+    if snapshot is not None:
+        try:
+            tools.shapetools.stage_package(folder, snapshot)
+        except (OSError, tools.errors.CardError) as exc:
+            errors.append(MdkError("E-SHAPE", f"The Shape package in {named} could not be copied to be packed: "
+                                   f"{getattr(exc, 'message', None) or exc}.", "Check that its files can be read."))
+            return errors, warnings, None
+        folder = snapshot
     # Measured with the card's version, as the console's card service writes the package out.
     result = tools.shape.check_package(tools.source.DirectorySource(folder), version=project.card["version"])
     used = {"folder": named, "state": result.state,
@@ -304,9 +318,10 @@ def check_shape(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[Md
     return errors, warnings, used
 
 
-def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
+def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path] = None) -> Dict[str, Any]:
     """Everything mdk checks for a project. Returns a report:
-    {"ok", "errors", "warnings", "entry", "content", "card"}."""
+    {"ok", "errors", "warnings", "entry", "content", "card", "shape"}.
+    `shape_snapshot`: where to copy the Shape package to judge it (check_shape)."""
     validate = osrepo.mun_card(mun_os).validate
     errors: List[MdkError] = []
     warnings: List[MdkError] = []
@@ -339,7 +354,7 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
             "Use it to try a build early. What it promises may change, and a disk for it cannot be made "
             "until a released MUN OS accepts it."))
     errors += check_saves(project, mun_os)
-    shape_errors, shape_warnings, shape = check_shape(project, mun_os)
+    shape_errors, shape_warnings, shape = check_shape(project, mun_os, shape_snapshot)
     errors += shape_errors
     warnings += shape_warnings
     try:

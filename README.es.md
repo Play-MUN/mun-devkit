@@ -265,10 +265,14 @@ con el comprobador con que lo lee una consola, y dice si una consola usaría
 todo, parte o nada de él; solo un paquete usado entero va a la tarjeta
 (`E-SHAPE`). Con `shape_partial = true` la tarjeta se hace con lo que se
 usa, y la comprobación enumera lo que se descarta (`W-SHAPE-PARTIAL`).
-`mdk pack` entrega la carpeta a la herramienta de tarjetas de MUN OS, que
-la pone en el contenido como `mun-shape/`, un nombre que el propio
-contenido no puede tener, y el registro repite lo que una consola lee de la
-imagen (`shape`).
+`mdk pack` juzga y empaqueta una copia del paquete, hecha con la
+preparación del propio MUN OS (los archivos que toma una tarjeta y ninguno
+más), así que una edición de la carpeta mientras se ejecuta llega al
+siguiente empaquetado y no a este. La herramienta de tarjetas de MUN OS
+pone esa copia en el contenido como `mun-shape/`, un nombre que el propio
+contenido no puede tener; después el paquete de la tarjeta se compara con
+la copia, archivo por archivo y byte a byte (`E-SHAPE`), y el registro
+repite lo que una consola lee de la imagen (`shape`).
 
 ### El simulador
 

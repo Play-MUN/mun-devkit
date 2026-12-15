@@ -246,9 +246,13 @@ checker a console reads it with, and says whether a console would use all
 of it, part of it or none of it; only a package used whole goes on the card
 (`E-SHAPE`). With `shape_partial = true` the card is made with what is
 used, and the check lists what is dropped (`W-SHAPE-PARTIAL`). `mdk pack`
-hands the folder to MUN OS's card tool, which puts it in the content as
-`mun-shape/`, a name the content itself cannot hold, and the record repeats
-what a console reads from the image (`shape`).
+judges and packs one copy of the package, made by MUN OS's own staging
+(the files a card takes and no others), so an edit to the folder while it
+runs reaches the next pack and not this one. MUN OS's card tool puts that
+copy in the content as `mun-shape/`, a name the content itself cannot hold;
+the package on the card is then compared with the copy, file by file and
+byte by byte (`E-SHAPE`), and the record repeats what a console reads from
+the image (`shape`).
 
 ### The simulator
 

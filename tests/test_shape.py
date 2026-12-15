@@ -18,7 +18,7 @@ import shutil
 import subprocess  # nosec B404: runs mdk and MUN OS's card tool
 import sys
 import unittest
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from unittest import mock
 
 from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
@@ -212,6 +212,75 @@ class Pack(Scratch):
             pack.pack(project.load(target, MUN_OS), MUN_OS)
         self.assertEqual(refused.exception.code, "E-SHAPE")
         self.assertEqual(self.outputs(target), {})              # no disk, no record, nothing it was made in
+
+    def on_card(self, image, name):
+        """A file of the card's package, read with MUN OS's own reader, apart from mdk."""
+        source = TOOLS.source.DebugfsSource(image, TOOLS.image.find_tool("debugfs"))
+        return source.read(f"content/{TOOLS.shape.PACKAGE_DIR}/{name}", TOOLS.shape.PACKAGE_MAX_BYTES)
+
+    def test_an_edit_after_the_check_does_not_reach_the_card_and_the_next_pack_takes_it(self):
+        target = self.project_copy('shape = "shape"\n')
+        SHAPETOOLS.init_package(target / "shape", example=SEA)
+        manifest = target / "shape" / "shape.json"
+        checked = manifest.read_bytes()
+        edited = json.loads(checked)
+        edited["palette"]["accent"] = "#AACC66" if edited["palette"].get("accent") != "#AACC66" else "#66AACC"
+        check = checks.check_project
+
+        def then_edited(*args, **options):
+            report = check(*args, **options)
+            manifest.write_text(json.dumps(edited))          # a valid package still, as the check would say
+            return report
+
+        with mock.patch.object(checks, "check_project", side_effect=then_edited):
+            pack.pack(project.load(target, MUN_OS), MUN_OS)
+        image = target / "build" / "hello-mun.img"
+        self.assertEqual(self.on_card(image, "shape.json"), checked)
+        self.assertEqual(self.mdk_pack(target).returncode, 0)
+        self.assertEqual(json.loads(self.on_card(image, "shape.json")), edited)
+
+    def refused_when_changed(self, target, commands: str, said: str):
+        """Pack `target` with its card changed by debugfs `commands` once the card tool has made it, and
+        see it refused for `said`, with nothing left behind."""
+        script = self.scratch / "commands"
+        script.write_text(commands)
+        debugfs = TOOLS.image.find_tool("debugfs")
+        run = subprocess.run
+
+        def changed_after(command, **options):
+            done = run(command, **options)
+            if "create" in command and done.returncode == 0:
+                image = Path(command[command.index("create") + 1])
+                run([debugfs, "-w", "-f", str(script), str(image)], capture_output=True, check=True)
+            return done
+
+        with mock.patch.object(pack.subprocess, "run", side_effect=changed_after), \
+                self.assertRaises(MdkError) as refused:
+            pack.pack(project.load(target, MUN_OS), MUN_OS)
+        self.assertEqual(refused.exception.code, "E-SHAPE")
+        self.assertIn(said, refused.exception.message)
+        self.assertEqual(self.outputs(target), {})
+
+    def test_a_card_whose_package_is_not_the_checked_one_byte_for_byte_is_refused(self):
+        # The card is changed after the card tool made it, in ways that keep the package ready: one byte of
+        # a sound's samples, or a file no manifest names. Only a comparison of what the card holds tells.
+        package = f"/content/{TOOLS.shape.PACKAGE_DIR}"
+        for case in ("a changed sound", "a file more"):
+            with self.subTest(case=case):
+                target = self.project_copy('shape = "shape"\n')
+                SHAPETOOLS.init_package(target / "shape", example=SEA)
+                local = self.scratch / "local"
+                if case == "a changed sound":
+                    sound = sorted((target / "shape").rglob("*.wav"))[0]
+                    name = PurePosixPath(sound.relative_to(target / "shape").as_posix())
+                    data = bytearray(sound.read_bytes())
+                    data[len(data) // 2] ^= 1                    # within the samples: still a sound
+                    local.write_bytes(bytes(data))
+                    self.refused_when_changed(target, f'cd "{package}/{name.parent}"\nrm "{name.name}"\n'
+                                                      f'write "{local}" "{name.name}"\n', str(name))
+                else:
+                    local.write_bytes(b"not named by the manifest\n")
+                    self.refused_when_changed(target, f'cd "{package}"\nwrite "{local}" "extra.txt"\n', "extra.txt")
 
     def test_a_refused_card_leaves_the_last_disk_and_its_record_as_they_were(self):
         target = self.project_copy('shape = "shape"\n')
