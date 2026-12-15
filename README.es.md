@@ -43,20 +43,29 @@ qué revisión se comprobó (`mun-os.lock.json`).
 
 ## Estado
 
-Temprano. Lo que existe es lo que se enumera aquí, y nada de ello se ha
-ejecutado en el hardware de una consola.
+Temprano. Todo lo que se enumera aquí se ha visto en ordenadores (las
+comprobaciones, el entorno de compilación, el simulador de sesión) y nada
+en el hardware de una consola: la última columna dice para qué necesita
+todavía cada parte una consola. **Disponible** sigue los contratos de un
+MUN OS publicado y forma parte de las comprobaciones de cada pull request.
+**Beta** sigue un perfil que MUN OS ha propuesto y no ha aceptado: puede
+cambiar, y no se hace disco para él.
 
-| Parte | Estado |
-| --- | --- |
-| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | Funcionan en macOS (Apple Silicon) y en Linux ARM64 con un motor de contenedores: cada pull request ejecuta allí el recorrido completo (Ubuntu 24.04). En Linux x86-64 se ejecutan las comprobaciones de ordenador; compilar para una consola necesita allí emulación y no se ha probado |
-| MUN OS seguido | v0.1.0-dev.5 (`mun-os.lock.json`); las comprobaciones pasan también con las herramientas de v0.1.0-dev.4 |
-| Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | Probado contra el simulador y contra partidas guardadas tal como las escribe una consola |
-| Simulador de sesión | Reproduce la disposición de la sesión, el servicio de guardado y cómo termina una sesión; no el sandbox ni ningún dispositivo |
-| Ejemplo `samples/hello-mun` (SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | Compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa |
-| Godot 4 (`engines/godot`): un adaptador en GDScript y una compilación del motor para MUN | Para Godot 4.7, con una sola versión exacta: 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Todavía sin disco: un juego de Godot 4 necesita un servidor de pantalla, y el perfil que lo da es una beta que MUN OS no ha aceptado ([más](engines/godot/README.md)) |
-| Godot 3 (`engines/godot3`): un adaptador en GDScript y una compilación del motor para MUN | Experimental. Una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador; nada se ha probado en una consola ([más](engines/godot3/README.md)) |
-| Servidor de pantalla y Vulkan 1.3 (**beta**, desactivado salvo que un proyecto lo pida) | MUN OS ha propuesto, y no ha aceptado, un perfil en el que un juego dibuja a través de un servidor de pantalla y puede usar Vulkan 1.3. Un proyecto que nombra `linux-arm64-wayland-v0` puede compilarse y comprobarse contra la lectura que el devkit hace de él, y `mdk sim --container` da a su sesión un servidor de pantalla propio (Weston, sin pantalla detrás) y un dispositivo Vulkan por software: `samples/hello-vulkan` y el ejemplo de Godot 4 dibujan ahí, y la captura del propio servidor lo muestra. No se hace disco para él, y de esto no se sabe nada de la GPU de una consola. OpenGL y los perfiles que tiene un MUN OS publicado no cambian |
-| Otros motores | Nada todavía |
+| Parte | Estado | Aún sin ver en una consola |
+| --- | --- | --- |
+| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Disponible** en macOS (Apple Silicon) y en Linux ARM64 con un motor de contenedores: cada pull request ejecuta allí el recorrido completo (Ubuntu 24.04). En Linux x86-64 se ejecutan las comprobaciones de ordenador; compilar para una consola necesita allí emulación y no se ha probado | Un disco hecho con `mdk pack`, arrancado desde el lector de una consola |
+| MUN OS seguido | **Disponible**: v0.1.0-dev.5 (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
+| Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | **Disponible**: probado contra el simulador y contra partidas guardadas tal como las escribe una consola | Guardados escritos en una tarjeta real |
+| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS después de v0.1.0-dev.5 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, una tarjeta real, la primera imagen en pantalla |
+| Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se ponen en la tarjeta y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o una tarjeta retirada |
+| Un paquete MUN Shape (`card.shape`) | **Disponible**: lo juzga el comprobador con el que lo lee una consola; la copia que se comprobó es la que va en la tarjeta ([más](#la-tarjeta)) | Cómo lo dibuja una consola |
+| Ejemplo `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | **Disponible**: compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa | Una pantalla, el sonido, un mando |
+| Godot 3.6.3 (`engines/godot3`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Disponible**, con una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT 3.6.3, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, se empaqueta, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador ([más](engines/godot3/README.md)) | Una pantalla, el sonido, un mando, una tarjeta real |
+| Godot 4.7.2 (`engines/godot`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Beta**: una sola versión exacta, 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Un juego de Godot 4 necesita un servidor de pantalla, que solo da el perfil beta de abajo: no se hace disco para él ([más](engines/godot/README.md)) | Todo: todavía sin disco |
+| Servidor de pantalla y Vulkan 1.3 (perfil `linux-arm64-wayland-v0`, desactivado salvo que un proyecto lo nombre) | **Beta**: MUN OS ha propuesto, y no ha aceptado, un perfil en el que un juego dibuja a través de un servidor de pantalla y puede usar Vulkan 1.3. Un proyecto que lo nombra puede compilarse y comprobarse contra la lectura que el devkit hace de él, y `mdk sim --container` da a su sesión un servidor de pantalla propio (Weston, sin pantalla detrás) y un dispositivo Vulkan por software: `samples/hello-vulkan` y el ejemplo de Godot 4 dibujan ahí, y la captura del propio servidor lo muestra. `mdk pack` lo rechaza (`E-PROFILE-BETA`). OpenGL y los perfiles que tiene un MUN OS publicado no cambian | La GPU de una consola, su controlador y su velocidad: de esto no se sabe nada de ellos |
+| Otros motores | Nada todavía | |
+
+Qué cambió, y cuándo, está en el [registro de cambios](CHANGELOG.md).
 
 Los perfiles de ejecución son de MUN OS y allí son provisionales: sus
 documentos dicen que solo se han medido en máquinas virtuales.
@@ -107,9 +116,9 @@ empaqueta el propio ejemplo; `make check` ejecuta las pruebas que este
 ordenador puede ejecutar y nombra las que omitió, y `make check-full` falla
 con cualquiera que no pueda ejecutar.
 
-`make dev-tools` instala los dos analizadores de Python con versiones y
-hashes fijados (`tools/dev-requirements.txt`) en `.local/venv`, y
-`make analyse` los ejecuta. Un aviso se corrige o, cuando no es un defecto,
+`make dev-tools` instala los tres analizadores de Python (bandit, pyflakes
+y ruff) con versiones y hashes fijados (`tools/dev-requirements.txt`) en
+`.local/venv`, y `make analyse` los ejecuta. Un aviso se corrige o, cuando no es un defecto,
 se marca en su propia línea con la regla y el motivo
 (`# nosec B603: ...`); nunca para un fichero o una regla enteros. El código
 C se compila con el analizador del compilador en el entorno de compilación
@@ -164,14 +173,10 @@ E-LIB     game needs libcurl.so.4, which the profile linux-arm64-gl-v0 does not 
           read-only data: a library placed there cannot be loaded.
 ```
 
-Cada hallazgo tiene un código estable, qué está mal y qué hacer. Los
-códigos: `E-ENTRY`, `E-NOT-ELF`, `E-ARCH`, `E-NOT-PROGRAM`, `E-SIZE`,
-`E-INTERP`, `E-LIB`, `E-GLIBC`, `E-CONTENT`, `E-CONTENT-LINK`,
-`E-CONTENT-ENTRY`, `E-CARD-ID`, `E-CARD-VERSION`, `E-CARD-TITLE`,
-`E-PROFILE`, `E-HARDEN`, `E-HARDEN-BUILD`, y los avisos `W-RUNPATH`,
-`W-CODE`, `W-CARD-SIZE`, `W-HARDEN`, `W-HARDEN-BUILD`. La tarjeta en sí la
-valida la herramienta de MUN OS, cuyos códigos están en
-`docs/game-cards.md` de MUN OS.
+Cada hallazgo tiene un código estable, qué está mal y qué hacer. Todos los
+códigos que puede decir `mdk`, en cada una de sus órdenes, están en
+[docs/errors.md](docs/errors.md). La tarjeta en sí la valida la herramienta
+de MUN OS, cuyos códigos están en `docs/game-cards.md` de MUN OS.
 
 ### Endurecimiento
 
