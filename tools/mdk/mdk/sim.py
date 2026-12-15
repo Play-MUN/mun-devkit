@@ -460,7 +460,16 @@ class SaveGate:
                 return
             reply({"type": "saved", "ok": bool(outcome.get("ok")),
                    **({"bytes": outcome.get("bytes")} if outcome.get("ok") else {"error": outcome.get("error")})})
-        threading.Thread(target=work, name="save", daemon=True).start()
+        try:
+            threading.Thread(target=work, name="save", daemon=True).start()
+        except (RuntimeError, OSError):
+            # The save was taken and no writer exists to give the slot back: it is given back here, once, as
+            # the launcher's own failure (nothing was written), so the session can end and the next save be
+            # attended. A writer that did start is left to finish, as always.
+            self._record({"ok": False, "code": "save_failed"}, saving=False)
+            if self.running:
+                reply({"type": "saved", "ok": False,
+                       "error": {"code": "save_failed", "message": LAUNCHER_FAULTS["save_failed"]}})
 
     # -- what the session can be asked about, and told ---------------------
     def release(self) -> None:

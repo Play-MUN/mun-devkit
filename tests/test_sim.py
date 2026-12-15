@@ -542,6 +542,21 @@ class Faults(Scratch):
                                   for path in card.directory.iterdir()},
                                  {"save.json": 4, "save.json.prev": previous})
 
+    def test_a_writer_that_cannot_start_releases_the_slot_and_preserves_the_card(self):
+        card = self.card()
+        self.assertTrue(card.write("prior", 1, {"n": 1})["ok"])
+        gate = self.gate(card)
+        replies = []
+        with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("cannot start writer")):
+            gate.request({"type": "save", "schema": 1, "data": {"n": 2}}, replies.append)
+        self.assertTrue(gate.wait_idle(0))
+        self.assertEqual([reply["error"]["code"] for reply in replies], ["save_failed"])
+        self.assertEqual(gate.saves, [{"ok": False, "code": "save_failed"}])
+        self.assertEqual(json.loads(card.offered()[1])["payload"], {"n": 1})
+        self.assertTrue(ask(gate.path, save_line({"n": 3}))["ok"])
+        self.assertEqual(json.loads(card.offered()[1])["payload"], {"n": 3})
+        self.assertEqual(len(gate.saves), 2)
+
     def test_a_save_the_console_could_not_attend_leaves_the_next_one_free(self):
         card = self.card()
         gate = self.gate(card, fail={"save_failed": 1})
