@@ -248,9 +248,13 @@ class SimCard:
                     link = Path(str(keep) + ".tmp")
                     if link.exists() or link.is_symlink():
                         link.unlink()
-                    unfinished.append(link)
-                    os.link(current, link)
-                    os.replace(link, keep)
+                    # A failed final rename can leave current and previous pointing at the same file.
+                    # Renaming another link to that file over previous would leave the link in place.
+                    if not (keep.is_file() and not keep.is_symlink() and keep.samefile(current)):
+                        os.link(current, link)
+                        unfinished.append(link)
+                        os.replace(link, keep)
+                        unfinished.remove(link)
                 else:
                     os.replace(current, keep)
             os.replace(temporary, current)

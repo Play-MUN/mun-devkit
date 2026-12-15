@@ -469,6 +469,27 @@ class Faults(Scratch):
         self.assertEqual((written["ok"], written["error"]["code"]), (False, "sync_failed"))
         self.assertEqual({path.name: path.read_bytes() for path in card.directory.iterdir()}, held)
 
+    def test_a_write_after_one_the_card_failed_holds_the_new_save_and_the_one_before(self):
+        # Saves 1 and 2 are on the card; write 3 fails at one rename; write 4 succeeds. Afterwards the
+        # card holds save 4 and, as its previous copy, the save that was current when 4 was written:
+        # 3 when nothing failed, otherwise 2 (3 never replaced it). Nothing else is left in the folder.
+        for fault, previous in ((None, 3), ("save.json.prev", 2), ("save.json", 2)):
+            with self.subTest(failed=fault):
+                card = sim.SimCard(self.scratch / f"card-{fault}", "mun.test", "1.0.0", SAVES)
+                for n in (1, 2):
+                    self.assertTrue(card.write(f"s{n}", 1, {"n": n})["ok"])
+
+                def replace(source, target, fault=fault, real=os.replace):
+                    if Path(target).name == fault:
+                        raise OSError(errno.EIO, "injected")
+                    return real(source, target)
+                with mock.patch.object(sim.os, "replace", replace):
+                    self.assertEqual(card.write("s3", 1, {"n": 3})["ok"], fault is None)
+                self.assertTrue(card.write("s4", 1, {"n": 4})["ok"])
+                self.assertEqual({path.name: json.loads(path.read_bytes())["payload"]["n"]
+                                  for path in card.directory.iterdir()},
+                                 {"save.json": 4, "save.json.prev": previous})
+
     def test_a_save_the_console_could_not_attend_leaves_the_next_one_free(self):
         card = self.card()
         gate = self.gate(card, fail={"save_failed": 1})
