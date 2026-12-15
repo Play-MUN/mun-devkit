@@ -294,7 +294,10 @@ una consola da a un juego así, sin tener que pedir nada más:
   una nueva que está incompleta se deja fuera, los archivos que no
   coinciden con ningún patrón, los enlaces y los archivos con un segundo
   nombre no se guardan, no se escribe nada cuando nada ha cambiado y nunca
-  se hace una partida vacía. Cada una de estas cosas se dice.
+  se hace una partida vacía. Cada una de estas cosas se dice. Un directorio
+  que el juego apartó o sustituyó, él mismo o a través de una carpeta que
+  lo contiene, no es el que la sesión vigilaba: no se copia nada de él, y
+  la tarjeta conserva lo que tenía.
 
 El resultado del juego es suyo y el estado lo dice como para cualquier
 juego; lo que fue de sus archivos se dice aparte. Una captura que no pudo

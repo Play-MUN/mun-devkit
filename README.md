@@ -271,7 +271,10 @@ a console gives such a game, with nothing more to ask for:
   missing or incomplete keeps its last saved version, a new one that is
   incomplete is left out, files that match no pattern, links and files
   with a second name are not saved, nothing is written when nothing
-  changed, and an empty save is never made. Each of these is said.
+  changed, and an empty save is never made. Each of these is said. A
+  directory the game moved aside or replaced, itself or through a folder
+  that holds it, is not the one the session watched: nothing is copied
+  from it, and the card keeps what it had.
 
 The game's result is its own and the status says it as for any game; what
 became of its files is said apart. A capture that could not be taken or

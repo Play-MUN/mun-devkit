@@ -13,6 +13,7 @@ import base64
 import errno
 import json
 import os
+import shutil
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 import unittest
@@ -208,6 +209,37 @@ class Card(Scratch):
         _, _, capture = self.session(lambda directory: (directory / "fits.bin").write_bytes(b"\x01" * 1024))   # a control
         self.assertEqual(capture["state"], "saved")
 
+    def test_a_save_directory_replaced_by_the_game_is_not_saved_and_the_card_keeps_its_save(self):
+        # The game writes into its save directory, moves it (or the folder that holds it) aside and makes a
+        # new one under the declared name. What is in the declared directory at the end is not what the
+        # session watched: nothing of either is saved, and the next session gets the save before.
+        for moved in ("the directory", "its parent"):
+            with self.subTest(moved=moved):
+                shutil.rmtree(self.scratch / "card", ignore_errors=True)       # each case from a new card
+                self.first()
+                held = (self.folder / "save.json").read_bytes()
+
+                def play(directory, moved=moved):
+                    (directory / "a.sav").write_bytes(unit("A-stale"))
+                    aside = directory if moved == "the directory" else directory.parent
+                    aside.rename(aside.with_name(aside.name + "-aside"))
+                    directory.mkdir(parents=True)
+                    (directory / "a.sav").write_bytes(unit("A2"))
+                _, _, capture = self.session(play)
+                self.assertEqual(capture["state"], "not_saved")
+                self.assertEqual(capture["error"]["code"], "save_failed")
+                self.assertIn("replaced", capture["error"]["detail"])
+                self.assertFalse(dirsaves.trusted({"capture": capture}))
+                self.assertEqual((self.folder / "save.json").read_bytes(), held)
+                self.third({"a.sav": unit("A1"), "b.sav": unit("B1")})
+
+    def test_a_save_directory_written_in_place_is_saved(self):
+        # The control: the same writes with the directory where it was.
+        self.first()
+        _, _, capture = self.session(lambda directory: (directory / "a.sav").write_bytes(unit("A2")))
+        self.assertEqual(capture["state"], "saved")
+        self.third({"a.sav": unit("A2"), "b.sav": unit("B1")})
+
     def test_a_card_that_cannot_be_written_keeps_the_last_save(self):
         self.first()
         held = {path.name: path.read_bytes() for path in self.folder.iterdir()}
@@ -230,6 +262,12 @@ print("FOUND " + json.dumps({"units": {path.name: path.read_bytes().hex() for pa
       flush=True)
 for name, content in play.get("write", {}).items():
     (home / name).write_bytes(bytes.fromhex(content))
+if play.get("swap"):
+    # Written in place, then the directory is moved aside and a new one made under its name.
+    home.rename(home.with_name("aside"))
+    home.mkdir()
+    for name, content in play["swap"].items():
+        (home / name).write_bytes(bytes.fromhex(content))
 HELPER = """
 import os, signal, sys, time
 if sys.argv[2] == "stubborn":
@@ -435,6 +473,21 @@ class Sessions(Project):
         self.assertEqual(status, 0, said)
         self.assertEqual(found["units"], {"a.sav": unit("A1").hex(), "b.sav": unit("B2").hex()})
         self.assertEqual(record["directory_saves"]["capture"]["state"], "unchanged")
+
+    def test_a_save_directory_the_game_replaced_is_not_saved_and_the_next_session_gets_the_save_before(self):
+        status, _, _, said = self.play("--fresh", write={"a.sav": unit("A1").hex()})
+        self.assertEqual(status, 0, said)
+        status, record, found, said = self.play(write={"a.sav": unit("A-stale").hex()},
+                                                swap={"a.sav": unit("A2").hex()})
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0), said)
+        self.assertEqual(record["directory_saves"]["capture"]["state"], "not_saved")
+        self.assertEqual(status, 4)
+        self.assertIn("E-SIM-NOT-SAVED", sim.describe(record))
+        status, record, found, said = self.play()
+        self.assertEqual((status, found["units"]), (0, {"a.sav": unit("A1").hex()}), said)
+        # The control: the same game writing in place.
+        self.assertEqual(self.play(write={"a.sav": unit("A2").hex()})[0], 0)
+        self.assertEqual(self.play()[2]["units"], {"a.sav": unit("A2").hex()})
 
     def test_a_session_with_a_display_server_keeps_it_while_the_games_processes_are_ended(self):
         # The display server runs before the game and is not the game's: the session's end leaves it

@@ -86,6 +86,7 @@ class DirectorySaves:
         self.max_bytes = int(card.info["saves_max_bytes"])
         self.held: Dict[str, bytes] = {}        # what the card holds, unit by unit: restored, or written last
         self.dir_fd: Optional[int] = None
+        self.home: Optional[Path] = None
 
     def check_of(self, name: str) -> Optional[str]:
         """The check of a file name that is a unit, or None."""
@@ -96,6 +97,7 @@ class DirectorySaves:
         """Make the directory in the session's home and write into it the
         units of the save the card offers. Anything wrong with that save
         refuses the whole of it: the game then starts with an empty directory."""
+        self.home = home
         directory = home / self.card.info["saves_directory"]
         directory.mkdir(parents=True, mode=0o700)
         self.dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
@@ -181,12 +183,29 @@ class DirectorySaves:
         return {"state": "not_saved", "error": {"code": code, "detail": detail}, "units": sorted(self.held),
                 "carried": [], "left_out": [], "outside": [], **said}
 
+    def _verify_directory(self) -> None:
+        """Reject files from a directory the game renamed or replaced, including through a parent."""
+        if self.home is None or self.dir_fd is None:
+            raise OSError("the session had no save directory")
+        flags = os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW
+        current = os.open(self.home, flags)
+        try:
+            for part in self.card.info["saves_directory"].split("/"):
+                child = os.open(part, flags, dir_fd=current)
+                os.close(current)
+                current = child
+            if not os.path.samestat(os.fstat(current), os.fstat(self.dir_fd)):
+                raise OSError("the save directory was replaced")
+        finally:
+            os.close(current)
+
     def _read_units(self) -> Tuple[Dict[str, Optional[bytes]], List[str], bool]:
         """Every unit's bytes (None for one that is not a regular file with
         one link, or cannot be opened), the other names in the directory, and
         whether the units are more or larger than a save may be."""
         if self.dir_fd is None:
             raise OSError("the session had no save directory")
+        self._verify_directory()
         # Listed through a descriptor opened for this listing, of the directory made at the start: the
         # game may have put a link or another folder under that name since, and neither is read.
         listing = os.open(".", os.O_RDONLY | os.O_DIRECTORY, dir_fd=self.dir_fd)
