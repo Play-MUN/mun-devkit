@@ -9,11 +9,12 @@ the README's [status](README.md#status).
 
 ### Engines
 
-- **Godot 3.6.3** (`engines/godot3`): a GDScript adapter that gives a game
+- **Godot 3** (`engines/godot3`): a GDScript adapter that gives a game
   the session's facts, the save the console restored and acknowledged
-  saves, and the MUN build of the engine: FRT 3.6.3, built from its pinned
-  sources (`engine.pin`) with a stream for UNIX sockets, the game's pack
-  taken from the card's content and the devkit's hardening.
+  saves, and the MUN build of the engine: the FRT release that
+  `engine.pin` names, built from its pinned sources with a stream for UNIX
+  sockets, the game's pack taken from the card's content and the devkit's
+  hardening.
   `samples/hello-mun-godot3` builds, passes the checks, packs into a card,
   and saves and restores in the simulator.
 - **Godot 4.7.2, beta** (`engines/godot`): the MUN build of the engine,
