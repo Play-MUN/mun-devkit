@@ -204,6 +204,15 @@ card's edition, MUN OS's name for the game's content wherever it is kept,
 when the MUN OS in use tells it (the releases up to v0.1.0-dev.5 do not). The same
 inputs and the same e2fsprogs give the same image, byte for byte.
 
+Both are made in a folder of the pack's own in `build/` and put in place
+only once the card reads back as it was checked: a pack that is refused or
+fails leaves the last disk and its record as they were. The disk goes
+first and its record after it; if the record cannot follow, the earlier
+disk is brought back (`E-CARD-WRITE`). Two moves are not one: a computer
+that stops between them can leave the new disk beside the earlier record,
+which names another `image_sha256`, and two packs of the same project at
+once are not provided for.
+
 A game that writes its own save files, and does not save through the
 session, says which files they are in `mun-project.toml`, with the four
 keys of the card's manifest and their meanings (MUN OS's `docs/saves.md`,

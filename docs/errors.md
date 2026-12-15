@@ -72,7 +72,8 @@ fails if `mdk` can say a code that is not here.
 | `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no released MUN OS can read a disk made for it |
 | `E-CHECK` | `mdk pack` did not make the disk because the checks do not pass |
 | `E-CARD-TOOL` | MUN OS's own tool refused to make the disk; its reason is printed |
-| `E-CARD-INVALID` | The disk was made and a console would refuse it. A defect of the devkit: please report it |
+| `E-CARD-INVALID` | The disk was made and a console would refuse it, or it changed while MUN OS's card tool was reading it back. The first is a defect of the devkit: please report it. The last disk and its record are left as they were |
+| `E-CARD-WRITE` | The disk was made and checked, and it or its record could not be put in place in `build/`. The earlier disk is brought back; if even that fails, the message says where the earlier disk, or the new one, is |
 
 ## A session in the simulator
 

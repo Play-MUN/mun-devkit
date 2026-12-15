@@ -6,10 +6,18 @@ what went into it.
 
 mdk does not write a manifest or build a file system: `mun-card create` does,
 with the validator the console runs, and `mun-card inspect` reads the result
-back the way a console would. mdk adds the checks before, and a record after."""
+back the way a console would. mdk adds the checks before, and a record after.
+
+The disk is made and read back in a folder of its own beside the place it
+goes (`build/.mdk-pack-*`, on the same file system), and put there, with its
+record, only once it is the card that was checked: a pack that is refused or
+fails leaves the last disk and its record as they were."""
 
 import json
+import os
+import shutil
 import subprocess  # nosec B404: runs MUN OS's card tool from the pinned checkout
+import tempfile
 from pathlib import Path
 from typing import Any, Dict
 
@@ -29,9 +37,69 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
                        f"{project.profile['status']}.",
                        "Build, check and simulate against it meanwhile; the disk comes when a released MUN OS has it.")
     project.output.mkdir(parents=True, exist_ok=True)
+    record_path = project.output / f"{project.name}.card.json"
+    work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output)))
+    aside = work / "earlier"
+    try:
+        made = work / project.image.name
+        record = _create(project, mun_os, report, made)
+        written = work / record_path.name
+        written.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        _put_in_place(made, written, project.image, record_path, aside)
+    finally:
+        # Gone with the pack, unless it holds the earlier disk that could not be put back (the error says so).
+        if not os.path.lexists(aside):
+            shutil.rmtree(work, ignore_errors=True)
+    print(f"card     {project.image}")
+    print(f"         sha256 {record['image_sha256']}")
+    print(f"         a console reads it as: {record['card']['title']} ({record['card']['id']}) "
+          f"v{record['card']['version']}, {record['card']['profile']}, entry {record['card']['entry']}")
+    if "edition" in record:
+        print(f"         edition {record['edition']}")
+    if "shape" in record:
+        print(f"         Shape {record['shape'].get('format')}, {record['shape']['state']}")
+    print(f"record   {record_path}")
+    return record
+
+
+def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: Path) -> None:
+    """Put a checked disk, then its record, where the last ones are. The
+    earlier disk is moved aside first and brought back if the record cannot
+    follow. Two moves are not one: a computer that stops between them leaves
+    the new disk beside the earlier record, which names another image_sha256;
+    and two packs of one project at once are not provided for."""
+    earlier = os.path.lexists(image)
+    placed = False
+    try:
+        if earlier:
+            image.replace(aside)
+        made.replace(image)
+        placed = True
+        written.replace(record)
+    except OSError as exc:
+        try:
+            if earlier:
+                aside.replace(image)
+            elif placed:
+                image.unlink()
+        except OSError as again:
+            where = f"the earlier disk is in {aside}" if earlier else f"the new disk is at {image} with no record"
+            raise MdkError("E-CARD-WRITE", f"The disk was made and checked, and could not be put in place with its "
+                           f"record ({exc.strerror or exc}); undoing that failed too ({again.strerror or again}): "
+                           f"{where}.", "Put it back by hand, or remove it, then run `mdk pack` again.") from exc
+        raise MdkError("E-CARD-WRITE", f"The disk was made and checked, and could not be put in place with its "
+                       f"record ({exc.strerror or exc}). The last disk and its record are as they were.",
+                       f"Check that {image.parent} can be written to, then run `mdk pack` again.") from exc
+    if earlier:
+        aside.unlink()
+
+
+def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path) -> Dict[str, Any]:
+    """Make the disk at `image` with MUN OS's card tool, read it back with
+    its inspection, and give the record of what a console reads there."""
     tool = osrepo.card_tool(mun_os)
     card = project.card
-    command = tool + ["create", str(project.image), "--variant", project.profile["card_variant"],
+    command = tool + ["create", str(image), "--variant", project.profile["card_variant"],
                       "--game", str(project.entry), f"--title={card['title']}", f"--id={card['id']}",
                       f"--version={card['version']}", "--force"]       # =VALUE: a title may start with '-'
     if project.content is not None:
@@ -57,7 +125,7 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
                        "Its message is above; the codes are listed in MUN OS's docs/game-cards.md.",
                        (created.stderr or created.stdout).strip())
     inspected = subprocess.run(  # nosec B603: this Python and the pinned checkout's card tool, no shell, on the image just made
-        tool + ["inspect", str(project.image), "--json"], capture_output=True, text=True,
+        tool + ["inspect", str(image), "--json"], capture_output=True, text=True,
         check=False)
     try:
         seen = json.loads(inspected.stdout)
@@ -69,12 +137,16 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
         raise MdkError("E-CARD-INVALID", f"The card was made, and a console would refuse it: [{error.get('code')}] "
                        f"{error.get('message')}.", "See MUN OS's docs/game-cards.md for that code.",
                        str(error.get("detail") or ""))
+    if seen.get("unchanged") is not True:
+        raise MdkError("E-CARD-INVALID", "The card changed while MUN OS's card tool was reading it back, so what it "
+                       "read is not known to be what the card holds.", "Run `mdk pack` again, with nothing else "
+                       "writing in the build folder.")
     tool_line = next((line.strip() for line in created.stdout.splitlines() if line.strip().startswith("mke2fs:")), "")
     record = {
         "format": "mdk-card-record/1",
         "image": project.image.name,
         "image_sha256": seen["sha256"],
-        "image_bytes": project.image.stat().st_size,
+        "image_bytes": image.stat().st_size,
         "card": {key: seen["card"].get(key) for key in ("id", "title", "version", "kind", "arch", "profile", "entry",
                                                          "access", "naming")},
         "entry_sha256": report["entry"]["sha256"],
@@ -97,15 +169,4 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
                            f"was checked as {report['shape']['state']}: the card does not carry what was checked.",
                            "Run `mdk pack` again; MUN OS's `mun-card shape check` on the image says what it finds.")
         record["shape"] = on_card
-    record_path = project.output / f"{project.name}.card.json"
-    record_path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-    print(f"card     {project.image}")
-    print(f"         sha256 {record['image_sha256']}")
-    print(f"         a console reads it as: {record['card']['title']} ({record['card']['id']}) "
-          f"v{record['card']['version']}, {record['card']['profile']}, entry {record['card']['entry']}")
-    if "edition" in record:
-        print(f"         edition {record['edition']}")
-    if "shape" in record:
-        print(f"         Shape {record['shape'].get('format')}, {record['shape']['state']}")
-    print(f"record   {record_path}")
     return record

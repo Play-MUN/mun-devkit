@@ -10,12 +10,15 @@ each listed there with the block a console drops for it (none listed: the
 package is not used at all). What a console would use of a card is asked of
 MUN OS's tool on the image, apart from mdk."""
 
+import hashlib
 import importlib
 import json
+import os
 import shutil
 import subprocess  # nosec B404: runs mdk and MUN OS's card tool
 import sys
 import unittest
+from pathlib import Path
 from unittest import mock
 
 from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
@@ -172,24 +175,104 @@ class Pack(Scratch):
         self.assertEqual((record["shape"], record["shape"]["state"]), (seen["shape"], "partial"))
         self.assertEqual(self.card_tool("shape", "check", str(image)).returncode, 2)     # a part dropped
 
-    def test_a_card_that_does_not_read_back_as_checked_is_refused(self):
-        target = self.project_copy('shape = "shape"\n')
-        SHAPETOOLS.init_package(target / "shape", example=SEA)
+    def read_back_otherwise(self):
+        """The card tool's inspection, with the package read as a card that lost it would read."""
         run = subprocess.run
 
         def inspected_otherwise(command, **options):
             done = run(command, **options)
             if "inspect" in command:
                 seen = json.loads(done.stdout)
-                seen["shape"]["state"] = "unused"            # what a card that lost its package would read as
+                seen["shape"]["state"] = "unused"
                 done = subprocess.CompletedProcess(done.args, done.returncode, json.dumps(seen), done.stderr)
             return done
+        return mock.patch.object(pack.subprocess, "run", side_effect=inspected_otherwise)
 
-        with mock.patch.object(pack.subprocess, "run", side_effect=inspected_otherwise), \
-                self.assertRaises(MdkError) as refused:
+    def packed(self, target):
+        """A first disk and its record, made as always, and what they hold. The project then names another
+        version, so that a disk made after it is not the same, byte for byte."""
+        done = self.mdk_pack(target)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        earlier = self.outputs(target)
+        settings = target / "mun-project.toml"
+        settings.write_text(settings.read_text().replace('version = "0.1.0"', 'version = "0.1.1"', 1))
+        return earlier
+
+    def outputs(self, target):
+        """What the build folder holds of a pack, by SHA-256: the disk, its record, and any folder a pack
+        worked in."""
+        return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (target / "build").iterdir()
+                if path.name in ("hello-mun.img", "hello-mun.card.json")} | \
+            {path.name: None for path in (target / "build").iterdir() if path.name.startswith(".mdk-pack-")}
+
+    def test_a_card_that_does_not_read_back_as_checked_is_refused(self):
+        target = self.project_copy('shape = "shape"\n')
+        SHAPETOOLS.init_package(target / "shape", example=SEA)
+        with self.read_back_otherwise(), self.assertRaises(MdkError) as refused:
             pack.pack(project.load(target, MUN_OS), MUN_OS)
         self.assertEqual(refused.exception.code, "E-SHAPE")
-        self.assertFalse((target / "build" / "hello-mun.card.json").exists())
+        self.assertEqual(self.outputs(target), {})              # no disk, no record, nothing it was made in
+
+    def test_a_refused_card_leaves_the_last_disk_and_its_record_as_they_were(self):
+        target = self.project_copy('shape = "shape"\n')
+        SHAPETOOLS.init_package(target / "shape", example=SEA)
+        earlier = self.packed(target)
+        with self.read_back_otherwise(), self.assertRaises(MdkError) as refused:
+            pack.pack(project.load(target, MUN_OS), MUN_OS)
+        self.assertEqual(refused.exception.code, "E-SHAPE")
+        self.assertEqual(self.outputs(target), earlier)
+
+    def failing_replace(self, *failing):
+        """Path.replace failing for a move onto, or out of, one of the paths named."""
+        kind = type(self.scratch)
+        replace = kind.replace
+        failing = {Path(os.path.realpath(path)) for path in failing}
+
+        def replaced(path, destination):
+            if {Path(os.path.realpath(path)), Path(os.path.realpath(destination))} & failing:
+                raise OSError(5, "Input/output error")
+            return replace(path, destination)
+        return mock.patch.object(kind, "replace", replaced)
+
+    def test_a_record_that_cannot_be_put_in_place_brings_the_earlier_disk_back(self):
+        for first in (False, True):
+            with self.subTest(earlier_disk=first):
+                target = self.project_copy('shape = "shape"\n')
+                SHAPETOOLS.init_package(target / "shape", example=SEA)
+                earlier = self.packed(target) if first else {}
+                record = target / "build" / "hello-mun.card.json"
+                with self.failing_replace(record), self.assertRaises(MdkError) as refused:
+                    pack.pack(project.load(target, MUN_OS), MUN_OS)
+                self.assertEqual(refused.exception.code, "E-CARD-WRITE")
+                self.assertEqual(self.outputs(target), earlier)
+
+    def test_an_earlier_disk_that_cannot_be_put_back_is_kept_and_named(self):
+        target = self.project_copy('shape = "shape"\n')
+        SHAPETOOLS.init_package(target / "shape", example=SEA)
+        earlier = self.packed(target)
+        record = Path(os.path.realpath(target / "build" / "hello-mun.card.json"))
+        image = Path(os.path.realpath(target / "build" / "hello-mun.img"))
+        aside = []
+        replace = type(image).replace
+
+        def replaced(path, destination):
+            path, destination = Path(os.path.realpath(path)), Path(os.path.realpath(destination))
+            if destination == record:
+                raise OSError(5, "Input/output error")
+            if destination == image and aside and path == aside[0]:
+                raise OSError(5, "Input/output error")       # putting the earlier disk back fails too
+            if path == image:
+                aside.append(destination)
+            return replace(path, destination)
+
+        with mock.patch.object(type(image), "replace", replaced), self.assertRaises(MdkError) as refused:
+            pack.pack(project.load(target, MUN_OS), MUN_OS)
+        self.assertEqual(refused.exception.code, "E-CARD-WRITE")
+        self.assertEqual(len(aside), 1)
+        self.assertIn(str(aside[0]), refused.exception.message)
+        digest = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in (aside[0], record)}
+        self.assertEqual(digest[aside[0]], earlier["hello-mun.img"])          # where the error says it is
+        self.assertEqual(digest[record], earlier["hello-mun.card.json"])
 
 
 if __name__ == "__main__":

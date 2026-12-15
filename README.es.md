@@ -220,6 +220,16 @@ cuando el MUN OS en uso la indica (las versiones hasta v0.1.0-dev.5 no lo
 hacen). Las mismas entradas y el
 mismo e2fsprogs dan la misma imagen, byte a byte.
 
+Los dos se hacen en una carpeta propia del empaquetado dentro de `build/` y
+se colocan en su sitio solo cuando la tarjeta se relee tal como se
+comprobó: un empaquetado rechazado o fallido deja el último disco y su
+registro como estaban. Primero va el disco y después su registro; si el
+registro no puede seguirlo, se restituye el disco anterior
+(`E-CARD-WRITE`). Dos movimientos no son uno: un ordenador que se detiene
+entre ambos puede dejar el disco nuevo junto al registro anterior, que
+nombra otro `image_sha256`, y no se contemplan dos empaquetados del mismo
+proyecto a la vez.
+
 Un juego que escribe sus propios archivos de guardado, y no guarda a través
 de la sesión, dice cuáles son en `mun-project.toml`, con las cuatro claves
 del manifiesto de la tarjeta y su mismo significado (`docs/saves.md` de
