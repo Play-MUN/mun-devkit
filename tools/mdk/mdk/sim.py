@@ -737,7 +737,13 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                             hold=faults.hold, log=said)
         else:
             processes = ended.Session()
-            processes.begin()                       # what runs now (the display server) is not the game's
+            try:
+                processes.begin()                   # what runs now (the display server) is not the game's
+            except OSError as exc:
+                raise MdkError("E-SIM-PROCESSES", f"The game's processes cannot be told apart from the others: "
+                               f"the process table could not be read before the game started ({exc}).",
+                               "No session was run and the save is as it was. Run it again once the process "
+                               "table can be read.") from exc
         started = time.monotonic()
         try:
             process = subprocess.Popen(  # nosec B603: the developer's own entry, no arguments, no shell: running it is what a session is
@@ -982,7 +988,7 @@ def describe(record: Dict[str, Any]) -> str:
     else:
         lines.append(f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else ""))
     left = record.get("ended", {})
-    if left.get("left_running"):
+    if left.get("left_running") and left.get("verified"):
         lines.insert(2, f"  {left['left_running']} process(es) of the game were still running when it ended; they "
                         "were ended as a console ends them (SIGTERM" + (", then SIGKILL)" if left.get("killed") else ")"))
     shown = record.get("display")

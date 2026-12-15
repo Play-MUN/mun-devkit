@@ -83,23 +83,28 @@ def adopt_descendants() -> Optional[str]:
 
 
 def read_table(proc: Path = PROC) -> Table:
-    """The processes there are. Raises OSError when the table cannot be listed.
-    A process that leaves while the table is read is simply not in it."""
+    """Read one complete process table. An incomplete pass cannot prove the game stopped."""
     table: Table = {}
     for name in os.listdir(proc):
         if not name.isdigit():
             continue
         try:
             stat = (proc / name / "stat").read_bytes()
-        except OSError:
+        except (FileNotFoundError, ProcessLookupError):
+            # A process may leave after listdir. Only skip a vanished entry.
+            if name in os.listdir(proc):
+                raise
             continue
         # "pid (name) state parent ...": the name may hold spaces and brackets, so the fields are counted
         # from its last closing bracket.
-        fields = stat[stat.rfind(b")") + 1:].split()
+        head, end, tail = stat.rpartition(b")")
+        fields = tail.split()
+        if not end or not head.startswith(name.encode() + b" (") or len(fields) < 2 or len(fields[0]) != 1:
+            raise OSError(f"incomplete process record for {name}")
         try:
-            table[int(name)] = (int(fields[1]), fields[0].decode("ascii", "replace"))
-        except (IndexError, ValueError):
-            continue
+            table[int(name)] = (int(fields[1]), fields[0].decode("ascii"))
+        except ValueError as exc:
+            raise OSError(f"invalid process record for {name}") from exc
     return table
 
 

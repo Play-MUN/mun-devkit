@@ -221,9 +221,13 @@ class Card(Scratch):
 GAME = r'''
 import json, os, pathlib, signal, subprocess, sys, zlib
 home = pathlib.Path(os.environ["HOME"]) / ".moon/save"
-print("FOUND " + json.dumps({"units": {path.name: path.read_bytes().hex() for path in home.iterdir()},
-                             "service": sorted(set(os.environ) & {"MUN_SAVE_FILE", "MUN_SAVE_SOCKET"})}), flush=True)
 play = json.loads(os.environ.get("PLAY", "{}"))
+shown = {}
+if play.get("display"):
+    shown["display"] = (pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]).is_socket()
+print("FOUND " + json.dumps({"units": {path.name: path.read_bytes().hex() for path in home.iterdir()},
+                             "service": sorted(set(os.environ) & {"MUN_SAVE_FILE", "MUN_SAVE_SOCKET"}), **shown}),
+      flush=True)
 for name, content in play.get("write", {}).items():
     (home / name).write_bytes(bytes.fromhex(content))
 HELPER = """
@@ -359,6 +363,22 @@ class Refusals(Project):
             self.assertIn("mdk sim --container", said)
         self.assertEqual(self.holds(), self.held)
 
+    def test_a_process_table_unreadable_at_the_start_refuses_the_session_and_keeps_the_save(self):
+        started = self.scratch / "started"
+        self.entry.write_text(f"#!{sys.executable}\nimport os, pathlib\npathlib.Path(os.environ['STARTED']).touch()\n")
+        card = sim.SimCard(self.project / "build" / "sim-card", "game.moon", "0.1.0", SAVES,
+                           declared=dirsaves.declared(DECLARATION, osrepo.mun_card(MUN_OS)))
+        launch = sim.Launch(self.entry, project.load(self.project, MUN_OS).card["profile"], root=self.scratch,
+                            extra_env={"STARTED": str(started)}, game_output=subprocess.DEVNULL)
+        with mock.patch.object(ended, "unavailable", return_value=None), \
+                mock.patch.object(ended, "adopt_descendants", return_value=None), \
+                mock.patch.object(ended, "read_table", side_effect=OSError(errno.EIO, "injected")), \
+                self.assertRaises(MdkError) as refused:
+            sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
+        self.assertEqual(refused.exception.code, "E-SIM-PROCESSES")
+        self.assertEqual(self.holds(), self.held)
+        self.assertFalse(started.exists())
+
     def test_a_session_not_seen_to_end_takes_no_capture_and_is_not_a_success(self):
         # The game runs for real and saves a unit; what stands in is the answer about its processes.
         class NeverOver:
@@ -415,6 +435,22 @@ class Sessions(Project):
         self.assertEqual(status, 0, said)
         self.assertEqual(found["units"], {"a.sav": unit("A1").hex(), "b.sav": unit("B2").hex()})
         self.assertEqual(record["directory_saves"]["capture"]["state"], "unchanged")
+
+    def test_a_session_with_a_display_server_keeps_it_while_the_games_processes_are_ended(self):
+        # The display server runs before the game and is not the game's: the session's end leaves it
+        # alone, and the game drew through it (its socket was there for the game to find).
+        settings = self.project / "mun-project.toml"
+        text = settings.read_text()
+        settings.write_text(text.replace(f'profile = "{project.load(self.project, MUN_OS).card["profile"]}"',
+                                         'profile = "linux-arm64-wayland-v0"'))
+        self.assertNotEqual(settings.read_text(), text)
+        status, record, found, said = self.play(write={"b.sav": unit("B1").hex()}, display=True)
+        self.assertEqual(status, 0, said)
+        self.assertEqual(found["display"], True)
+        self.assertEqual((record["display"]["lost"], record["ended"]),
+                         (False, {"verified": True, "left_running": 0, "killed": False}))
+        self.assertEqual(record["directory_saves"]["capture"]["state"], "saved")
+        self.assertEqual(self.on_card(), {"b.sav": unit("B1")})
 
     def test_a_writer_that_outlives_the_game_is_ended_before_the_capture_and_its_half_file_is_not_saved(self):
         late = unit("LATE" * 100).hex()

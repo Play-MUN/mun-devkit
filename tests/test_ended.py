@@ -6,10 +6,12 @@ done with those it left running, and when the answer is not taken for one.
 The process tables are written here; the sessions with real processes are
 in test_dirsaves.py."""
 
+import errno
 import signal
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 from support import Scratch
 
@@ -78,6 +80,52 @@ class Processes(Scratch):
         watched = self.session({1: (0, "S"), 10: (1, "S"), 11: (10, "S"), 20: (10, "Z")}, lambda *call: sent.append(call))
         over = watched.end(grace=0.0, bound=0.1)
         self.assertEqual((over["verified"], over["left_running"], sent), (False, 0, []))
+
+    def failing(self, proc, pid, failure):
+        """Path.read_bytes as it is, except for the record of `pid` in `proc`, which `failure` answers."""
+        real = Path.read_bytes
+
+        def read(path):
+            return failure() if path == proc / str(pid) / "stat" else real(path)
+        return mock.patch.object(Path, "read_bytes", read)
+
+    def test_a_record_that_cannot_be_read_is_no_answer_and_signals_nothing(self):
+        # Process 20 is the game's only one left. Its record cannot be read, or is cut short: no pass that
+        # misses it is taken for one that found no process.
+        def unreadable():
+            raise OSError(errno.EIO, "injected")
+        for case, failure in (("unreadable", unreadable), ("cut short", lambda: b"20 (a game")):
+            with self.subTest(case=case):
+                sent = []
+                watched = self.session({1: (0, "S"), 10: (1, "S"), 11: (10, "S"), 20: (10, "S")},
+                                       lambda pid, number, sent=sent: sent.append((pid, number)))
+                with self.failing(watched.proc, 20, failure):
+                    over = watched.end(grace=0.0, bound=0.1)
+                self.assertEqual((over["verified"], sent), (False, []))
+
+    def test_a_process_that_leaves_while_the_table_is_read_is_simply_gone(self):
+        # The control: 20 is listed and gone when its record is read, as a process that has just been
+        # collected. The table is whole without it.
+        proc = self.table({**self.TABLE})
+
+        def gone():
+            (proc / "20" / "stat").unlink()
+            (proc / "20").rmdir()
+            raise FileNotFoundError(errno.ENOENT, "gone")
+        with self.failing(proc, 20, gone):
+            table = ended.read_table(proc)
+        self.assertEqual(table, {pid: entry for pid, entry in self.TABLE.items() if pid != 20})
+
+    def test_a_process_the_first_pass_cannot_read_makes_the_start_fail(self):
+        # 11 runs before the game (a display server). If the first pass cannot read it, it could later be
+        # taken for the game's and ended: the session does not start.
+        watched = ended.Session(self.table({1: (0, "S"), 10: (1, "S"), 11: (10, "S")}), own=10,
+                                send=lambda *call: self.fail("nothing is signalled"))
+
+        def unreadable():
+            raise OSError(errno.EIO, "injected")
+        with self.failing(watched.proc, 11, unreadable), self.assertRaises(OSError):
+            watched.begin()
 
     def test_a_table_that_cannot_be_followed_is_never_taken_for_an_empty_one(self):
         sent = []
