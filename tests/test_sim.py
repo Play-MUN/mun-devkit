@@ -499,6 +499,17 @@ class Restore(Scratch):
         return (json.dumps({"format": format, "game": game, "content_version": "1.0.0", "schema": schema,
                             "payload": payload}) + "\n").encode("utf-8")
 
+    def test_a_save_nested_too_deep_to_read_is_handed_to_the_game_as_it_is(self):
+        # A single-object game is given a save that is not intact, and tells the player itself.
+        card = self.card()
+        card.directory.mkdir(parents=True)
+        deep = b"[" * 5000 + b"0" + b"]" * 5000
+        (card.directory / "save.json").write_bytes(deep)
+        (card.directory / "save.json.prev").write_bytes(self.envelope({"n": 4}))
+        restored = card.restore(self.scratch / "save.json")
+        self.assertEqual(restored, {"present": True, "copied": True, "recovered": False, "bytes": len(deep)})
+        self.assertEqual((self.scratch / "save.json").read_bytes(), deep)
+
     def test_no_save_on_the_card(self):
         self.assertEqual(self.card().restore(self.scratch / "save.json"), {"present": False})
         self.assertFalse((self.scratch / "save.json").exists())

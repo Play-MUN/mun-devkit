@@ -168,6 +168,16 @@ class Card(Scratch):
                 self.assertEqual(capture["state"], "unchanged")
                 self.assertEqual(dirsaves.notes({"restore": restore, "capture": capture}), ["restored_previous"])
 
+    def test_a_save_nested_too_deep_to_read_falls_back_to_the_previous_copy(self):
+        self.first()
+        self.session(lambda directory: (directory / "b.sav").write_bytes(unit("B2")))
+        # Nested deeper than any reader recurses through: no save, and no reason to stop the session.
+        (self.folder / "save.json").write_bytes(b"[" * 5000 + b"0" + b"]" * 5000)
+        found, restore, capture = self.session()
+        self.assertEqual(found, {"a.sav": unit("A1"), "b.sav": unit("B1")})
+        self.assertEqual(restore, {"state": "recovered", "units": ["a.sav", "b.sav"]})
+        self.assertEqual(capture["state"], "unchanged")
+
     def test_a_save_with_no_usable_copy_is_refused_whole_and_kept_aside_by_the_next_save(self):
         self.first()
         current = (self.folder / "save.json").read_bytes()

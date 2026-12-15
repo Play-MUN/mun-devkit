@@ -128,12 +128,17 @@ class SimCard:
         with open(path, "rb") as stream:
             return stream.read(limit + 1)
 
+    def _parse_save(self, data: bytes):
+        if self.info.get("saves_directory"):
+            return self.rules.parse_envelope(data)
+        return json.loads(data)
+
     def _is_envelope(self, data: Optional[bytes]) -> bool:
         _, limit = self.rules.save_bounds(self.info)
         if data is None or len(data) > limit:
             return False
         try:
-            document = json.loads(data)
+            document = self._parse_save(data)
         except (ValueError, RecursionError):
             return False
         if not isinstance(document, dict) or document.get("format") != self.format:
@@ -142,15 +147,15 @@ class SimCard:
             # What a console restores and nothing less (docs/saves.md): this card's game, the schema and
             # the declared units, each with its size, its hash and its check. MUN OS's own rule.
             try:
-                return self.rules.envelope_problem(self.rules.parse_envelope(data), self.info, self.format) is None
+                return self.rules.envelope_problem(document, self.info, self.format) is None
             except (ValueError, RecursionError):
                 return False
         return True
 
     def _other_generation(self, data: Optional[bytes]) -> Optional[str]:
         try:
-            document = json.loads(data) if data is not None else None
-        except ValueError:
+            document = self._parse_save(data) if data is not None else None
+        except (ValueError, RecursionError):
             return None
         found = document.get("format") if isinstance(document, dict) else None
         return found if found in SAVE_FORMATS.values() and found != self.format else None
@@ -182,7 +187,7 @@ class SimCard:
                         "detail": "save.json no es una partida íntegra y no hay copia anterior válida"}}, None
                 return {"present": False}, None
             data, recovered = previous, True
-            document = json.loads(data)
+            document = self._parse_save(data)
             document["recovered_from"] = "save.json.prev"
             data = (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
         return {"present": True, "copied": True, "recovered": recovered, "bytes": len(data)}, data
