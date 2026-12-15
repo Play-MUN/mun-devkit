@@ -258,7 +258,10 @@ says how many processes were left (`ended`); if they could not all be seen
 to end, the run says so (`E-SIM-PROCESSES`) and its status is 4. The
 session's display server is not the game's, and is left alone. This needs
 Linux, which `--container` gives on any computer; run natively elsewhere, a
-session follows the game's own process only.
+session follows the game's own process only. A Linux that does not allow it
+(the process table cannot be read, or the simulator may not be handed what
+the game leaves running) has the session refused before anything is
+touched, the save kept even with `--fresh` (`E-SIM-PROCESSES`).
 
 It does not reproduce the sandbox (user, devices, read-only system,
 non-executable content, memory and task limits), the display, sound or

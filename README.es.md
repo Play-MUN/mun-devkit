@@ -278,7 +278,11 @@ procesos quedaban (`ended`); si no pudo verse que terminaran todos, la
 ejecución lo dice (`E-SIM-PROCESSES`) y su estado es 4. El servidor de
 pantalla de la sesión no es del juego, y no se toca. Esto requiere Linux,
 que `--container` da en cualquier ordenador; en otro sistema, sin
-contenedor, una sesión sigue solo al propio proceso del juego.
+contenedor, una sesión sigue solo al propio proceso del juego. Si Linux no
+lo permite (la tabla de procesos no se puede leer, o el simulador no puede
+quedarse con lo que el juego deja en marcha), la sesión se rechaza antes de
+tocar nada, y la partida se conserva incluso con `--fresh`
+(`E-SIM-PROCESSES`).
 
 No reproduce el sandbox (usuario, dispositivos, sistema de solo lectura,
 contenido no ejecutable, límites de memoria y de tareas), la pantalla, el

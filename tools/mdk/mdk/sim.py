@@ -40,6 +40,7 @@ import shutil
 import signal
 import socket
 import subprocess  # nosec B404: starts the game a session is simulated for
+import sys
 import tempfile
 import threading
 import time
@@ -863,15 +864,25 @@ def status(record: Dict[str, Any]) -> int:
 
 def _ends_tracked(by_directory: bool, policy: StopPolicy, faults: SaveFaults, launch: Launch) -> bool:
     """Whether this session's end is established for every process of the
-    game (ended.py), which Linux allows. Elsewhere a session follows the
-    game's own process, as it always has, except one with directory saves:
-    its files may be copied only when the session is over, so it is refused,
-    before anything is touched, as is one asked for with what belongs to the
-    save service of other games."""
+    game (ended.py). On Linux it always is: a Linux that does not allow it
+    (no process table to read, or the kernel refusing to hand the simulator
+    what the game leaves running) has the session refused before anything is
+    touched, as a session that cannot be judged must not give up the save
+    --fresh sets aside. Elsewhere a session follows the game's own process,
+    as it always has, except one with directory saves: its files may be
+    copied only when the session is over, so it is refused, before anything
+    is touched, as is one asked for with what belongs to the save service of
+    other games."""
     if by_directory:
         dirsaves.refuse_options(policy.when, {"--fail": faults.fail, "--save-delay": faults.delay,
                                               "--hold-saves": faults.hold}, launch.extra_env or {})
     why = ended.unavailable() or ended.adopt_descendants()
+    if why and sys.platform.startswith("linux"):
+        raise MdkError("E-SIM-PROCESSES", f"The game's processes cannot be followed on this Linux: {why}.",
+                       "No session was run and the save is as it was. The simulator reads the process table "
+                       "(/proc) and is handed what the game leaves running (PR_SET_CHILD_SUBREAPER), which "
+                       "Linux allows an ordinary user; run it where both are allowed, as the SDK's environment "
+                       "does.")
     if why and by_directory:
         raise MdkError("E-SIM-SAVES", "This project declares directory saves ([saves]), and such a session cannot "
                        f"be simulated on this computer: {why}.",

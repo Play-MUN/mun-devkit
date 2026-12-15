@@ -316,6 +316,26 @@ class Card(Scratch):
         self.assertEqual({path.name: path.read_bytes() for path in self.folder.iterdir()}, held)
         self.third({"a.sav": unit("A1"), "b.sav": unit("B1")})
 
+    def test_where_linux_does_not_let_the_games_processes_be_followed_the_session_is_refused_for_that(self):
+        # On Linux the remedy is not another system: the refusal names what Linux would not do.
+        self.first()
+        held = {path.name: path.read_bytes() for path in self.folder.iterdir()}
+        entry = self.scratch / "game"
+        entry.write_text(f"#!{sys.executable}\n")
+        entry.chmod(0o700)
+        for unreadable, refused_adoption in (("injected", None), (None, "injected")):
+            with self.subTest(unreadable=unreadable, refused_adoption=refused_adoption):
+                with mock.patch.object(sys, "platform", "linux"), \
+                        mock.patch.object(ended, "unavailable", return_value=unreadable), \
+                        mock.patch.object(ended, "adopt_descendants", return_value=refused_adoption), \
+                        mock.patch.object(sim.subprocess, "Popen", wraps=sim.subprocess.Popen) as start, \
+                        self.assertRaises(MdkError) as refused:
+                    sim.simulate(self.new_card(), sim.Launch(entry, "linux-arm64-v0", root=self.scratch),
+                                 sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
+                start.assert_not_called()
+                self.assertEqual(refused.exception.code, "E-SIM-PROCESSES")
+                self.assertEqual({path.name: path.read_bytes() for path in self.folder.iterdir()}, held)
+
 
 GAME = r'''
 import json, os, pathlib, signal, subprocess, sys, zlib

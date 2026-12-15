@@ -104,8 +104,28 @@ class Elsewhere(Scratch):
         entry.chmod(0o700)
         return sim.Launch(entry, "linux-arm64-v0", root=self.scratch)
 
-    def test_where_the_end_cannot_be_established_a_session_follows_the_games_own_process(self):
-        with mock.patch.object(ended, "unavailable", return_value="no process table here"):
+    def test_where_linux_does_not_let_the_games_processes_be_followed_the_session_is_refused_and_the_save_kept(self):
+        # The process table unreadable, or the kernel refusing to hand the simulator what the game leaves:
+        # either is found before the card is touched, --fresh included, and no game is started.
+        for unreadable, refused_adoption in (("injected", None), (None, "injected")):
+            with self.subTest(unreadable=unreadable, refused_adoption=refused_adoption):
+                card = self.card()
+                self.assertTrue(card.write("searlier", 1, {"n": 1})["ok"])
+                held = {path.name: path.read_bytes() for path in card.directory.iterdir()}
+                with mock.patch.object(sys, "platform", "linux"), \
+                        mock.patch.object(ended, "unavailable", return_value=unreadable), \
+                        mock.patch.object(ended, "adopt_descendants", return_value=refused_adoption), \
+                        mock.patch.object(sim.subprocess, "Popen", wraps=sim.subprocess.Popen) as start, \
+                        self.assertRaises(MdkError) as refused:
+                    sim.simulate(card, self.game(), sim.StopPolicy(timeout=PATIENCE), log=lambda line: None,
+                                 fresh=True)
+                start.assert_not_called()
+                self.assertEqual(refused.exception.code, "E-SIM-PROCESSES")
+                self.assertIn("injected", refused.exception.message)
+                self.assertEqual({path.name: path.read_bytes() for path in card.directory.iterdir()}, held)
+
+    def test_run_natively_on_another_system_a_session_follows_the_games_own_process(self):
+        with mock.patch.object(sys, "platform", "darwin"):
             record = sim.simulate(self.card(), self.game(), sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
         self.assertEqual((record["result"], sim.status(record)), ("exited", 0))
         self.assertNotIn("ended", record)
