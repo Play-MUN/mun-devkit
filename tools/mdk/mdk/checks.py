@@ -15,7 +15,7 @@ import shlex
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
 
-from . import elf, new, osrepo
+from . import dirsaves, elf, new, osrepo
 from .errors import MdkError
 from .project import Project
 
@@ -241,18 +241,10 @@ def check_saves(project: Project, mun_os: Path) -> List[MdkError]:
     card's manifest with: the same function, so the two cannot disagree."""
     if project.saves is None:
         return []
-    mun_card = osrepo.mun_card(mun_os)
     try:
-        mun_card.validate._directory_saves(dict(project.saves), "game")
-    except mun_card.errors.CardError as refused:
-        said = refused.to_dict()
-        return [MdkError("E-SAVES", f"[saves] is not a declaration of directory saves a console accepts: "
-                         f"[{said.get('code')}] {said.get('message')}.",
-                         "directory, units, checks and max_bytes go together: a folder under the game's home, up to "
-                         f"{mun_card.validate.MAX_SAVE_UNITS} file name patterns, one check for each ("
-                         f"{', '.join(mun_card.validate.SAVE_CHECKS)}) and a bound from 1024 to "
-                         f"{mun_card.validate.DIRECTORY_SAVES_MAX_BYTES} bytes. See MUN OS's docs/saves.md.",
-                         str(said.get("detail") or ""))]
+        dirsaves.declared(project.saves, osrepo.mun_card(mun_os))
+    except MdkError as refused:
+        return [refused]
     return []
 
 

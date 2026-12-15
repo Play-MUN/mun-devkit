@@ -129,13 +129,6 @@ class Pack(Scratch):
         target = self.declaring(self.DECLARED)                                   # a control
         self.assertEqual(self.mdk("check", "--project", str(target)).returncode, 0)
 
-    def test_the_simulator_says_it_does_not_run_directory_saves_yet(self):
-        target = self.declaring(self.DECLARED)
-        done = self.mdk("sim", "--project", str(target), "--timeout", "5")
-        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-        self.assertIn("E-SIM-SAVES", done.stderr)
-        self.assertFalse((target / "build" / "sim-card").exists())
-
     def test_the_card_is_valid_holds_the_build_and_is_reproducible(self):
         target = self.project_copy()
         first = self.mdk("pack", "--project", str(target))

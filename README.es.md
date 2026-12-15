@@ -235,9 +235,10 @@ max_bytes = 1048576
 
 `mdk check` juzga la declaración con la regla del propio MUN OS
 (`E-SAVES`), `mdk pack` la pone en la tarjeta y el registro repite lo que
-una consola lee en ella. `mdk sim` todavía no ejecuta ese tipo de sesión y
-lo dice (`E-SIM-SAVES`). Un juego hecho con la biblioteca cliente o con el
-adaptador de un motor no declara nada de esto.
+una consola lee en ella, y `mdk sim` ejecuta la sesión que una consola da a
+un juego así ([más abajo](#guardados-por-directorio-en-el-simulador)). Un
+juego hecho con la biblioteca cliente o con el adaptador de un motor no
+declara nada de esto.
 
 ### El simulador
 
@@ -272,6 +273,52 @@ contenido no ejecutable, límites de memoria y de tareas), la pantalla, el
 sonido o los dispositivos de entrada, ni una tarjeta real. Un juego que
 pasa en él sigue los contratos; si se ejecuta en una consola se establece
 en una consola.
+
+#### Guardados por directorio en el simulador
+
+Un proyecto que declara `[saves]` recibe del mismo `mdk sim` la sesión que
+una consola da a un juego así, sin tener que pedir nada más:
+
+- ni archivo de partida ni socket de guardado (`MUN_SAVE_FILE` y
+  `MUN_SAVE_SOCKET` no se definen);
+- antes de que el juego arranque, la partida de la tarjeta se comprueba
+  entera con las reglas del propio MUN OS (formato, juego, nombres de
+  archivo, tamaños, hashes y la comprobación de cada unidad) y sus
+  unidades se escriben en `directory`; una partida que no las pasa se
+  rechaza entera, y en su lugar se devuelve la copia anterior cuando esta
+  sí las pasa;
+- cuando han terminado todos los procesos del juego, también los que dejó
+  en marcha, que se terminan como lo hace una consola (SIGTERM y, 3 s
+  después, SIGKILL), el directorio se copia una vez a la tarjeta. Una
+  unidad que falta o está incompleta conserva su última versión guardada,
+  una nueva que está incompleta se deja fuera, los archivos que no
+  coinciden con ningún patrón, los enlaces y los archivos con un segundo
+  nombre no se guardan, no se escribe nada cuando nada ha cambiado y nunca
+  se hace una partida vacía. Cada una de estas cosas se dice.
+
+El resultado del juego es suyo y el estado lo dice como para cualquier
+juego; lo que fue de sus archivos se dice aparte. Una captura que no pudo
+hacerse o escribirse (`E-SIM-NOT-SAVED`) deja la tarjeta como estaba y da
+el estado 4 cuando el propio juego terminó bien.
+
+```sh
+mdk sim --container                      # jugar; los archivos se devuelven la próxima vez
+mdk sim --container --fresh              # empezar desde una tarjeta sin partida
+mdk sim --container --stop-when ready    # terminarla como una consola, y después copiar
+```
+
+Lo que muestra y lo que no: una consola también copia las unidades durante
+la sesión, en cada momento que puede demostrar que es un punto de
+guardado. Eso no se simula: una ejecución no dice nada de un corte de
+corriente, de una tarjeta retirada ni de un punto de guardado en mitad de
+la partida, y el simulador lo dice antes de que el juego arranque y en el
+registro (`directory_saves.limits`). Saber que han terminado todos los
+procesos del juego requiere Linux, así que en otro ordenador se ejecuta con
+`--container` (sin él, `E-SIM-SAVES`). Lo que pertenece al servicio de
+guardado de un juego que guarda a través de la sesión (`--stop-when saving`
+o `saved`, `--fail`, `--save-delay`, `--hold-saves`, y `--env` para
+`MUN_SAVE_FILE`, `MUN_SAVE_SOCKET` o `HOME`) se rechaza para un juego así
+antes de tocar nada.
 
 ## Guardar desde C
 

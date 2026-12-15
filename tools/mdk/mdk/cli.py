@@ -25,7 +25,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, checks, container, new, osrepo, pack, project, sim
+from . import __version__, checks, container, dirsaves, new, osrepo, pack, project, sim
 from .errors import MdkError
 
 
@@ -184,15 +184,11 @@ def cmd_sim(args) -> int:
         done = container.run(["python3", "/opt/mun-devkit/mdk", "sim", "--project", "/work", *_sim_arguments(args)],
                              found.directory, mun_os)
         return done.returncode
-    if found.saves is not None:
-        # Such a game is given no save file and no save service: the console copies its own files at the
-        # moments it can show to be save points. Running it as a game that saves through the session would
-        # show something no console does.
-        raise MdkError("E-SIM-SAVES", "This project declares directory saves ([saves]), and the simulator does not "
-                       "run that kind of session yet.", "`mdk check` and `mdk pack` take the declaration; how the "
-                       "console copies and restores such saves is MUN OS's docs/saves.md.")
-    saves = osrepo.mun_card(mun_os).saves
-    card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], saves)
+    mun_card = osrepo.mun_card(mun_os)
+    # A declaration of directory saves chooses the kind of session by itself; one a console would not
+    # accept is refused here, before anything of the card is read.
+    card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], mun_card.saves,
+                       declared=dirsaves.declared(found.saves, mun_card))
     extra = {}
     for item in args.env or []:
         name, separator, value = item.partition("=")
@@ -253,8 +249,9 @@ def parser() -> argparse.ArgumentParser:
     p.epilog = ("exit status: 0 the game exited with 0 and everything asked of the simulator was done; "
                 "1 no session was run (an error, on standard error); "
                 "3 the game failed, crashed or had to be killed; "
-                "4 the game ended well but its display server was lost, or a picture or a loss of the display "
-                "that was asked for was not done (docs/errors.md)")
+                "4 the game ended well but its display server was lost, a picture or a loss of the display "
+                "that was asked for was not done, or the files of a game with directory saves were not copied "
+                "(docs/errors.md)")
     p.add_argument("--container", action="store_true",
                    help="run inside the SDK environment (for an AArch64 Linux build on another host)")
     p.add_argument("--stop-after", type=float, metavar="SECONDS",
@@ -262,7 +259,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--stop-when", choices=[state for state in sim.STOP_STATES if state], metavar="STATE",
                    help="end it the same way once a save is in the card, unanswered (saving), "
                         "once the card holds a save of this session (saved), or once the game has "
-                        f"created the file named in its {sim.READY_VARIABLE} (ready)")
+                        f"created the file named in its {sim.READY_VARIABLE} (ready); a game with directory saves "
+                        "has no save service, so only ready")
     p.add_argument("--timeout", type=float, metavar="SECONDS", help="the simulator's own bound for the run")
     p.add_argument("--fail", action="append", metavar="CODE[:N]",
                    help="answer saves with this code (every save, or the next N): " + ", ".join(sorted(sim.FAULTS)))

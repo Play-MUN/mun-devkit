@@ -48,7 +48,9 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from . import dirsaves
 from . import display as display_server
+from . import ended
 from . import loaded
 from .errors import MdkError
 from .project import profile_record
@@ -60,7 +62,7 @@ SAVE_LINE_MAX = 6 * SAVE_MAX_BYTES + 4096
 JSON_MAX_DEPTH = 64                      # a line nested deeper is not read
 SAVE_REQUEST_TIMEOUT = 10.0              # a connection that asks nothing for this long is closed
 SAVE_CLIENTS_MAX = 8                     # connections held at once
-STOP_GRACE = 3.0                         # seconds between SIGTERM and SIGKILL (docs/runtime.md)
+STOP_GRACE = ended.STOP_GRACE            # seconds between SIGTERM and SIGKILL (docs/runtime.md)
 SAVE_FORMATS = {"earlier": "neptune-save/1", "mun": "mun-save/1"}
 # The console's sentence for each code a card answers a save with.
 CARD_FAULTS = {
@@ -87,9 +89,12 @@ class SimCard:
     """The save area of a card, as a directory: `<root>/saves/<id>/save.json`
     and its previous copy, written and read by the console's rules."""
 
-    def __init__(self, root: Path, card_id: str, version: str, saves_rules, naming: str = "mun"):
+    def __init__(self, root: Path, card_id: str, version: str, saves_rules, naming: str = "mun",
+                 declared: Optional[Dict[str, Any]] = None):
+        """`declared` is the card's declaration of directory saves, as MUN
+        OS's rules name its parts (dirsaves.declared), for a card that has one."""
         self.root = Path(root)
-        self.info = {"id": card_id, "version": version}
+        self.info = {"id": card_id, "version": version, **(declared or {})}
         self.format = SAVE_FORMATS[naming]
         self.rules = saves_rules            # mun_card.saves, from the MUN OS checkout
         self.insertion = uuid.uuid4().hex[:16]
@@ -129,9 +134,18 @@ class SimCard:
             return False
         try:
             document = json.loads(data)
-        except ValueError:
+        except (ValueError, RecursionError):
             return False
-        return isinstance(document, dict) and document.get("format") == self.format
+        if not isinstance(document, dict) or document.get("format") != self.format:
+            return False
+        if document.get("payload_kind") == "files" or self.info.get("saves_directory"):
+            # What a console restores and nothing less (docs/saves.md): this card's game, the schema and
+            # the declared units, each with its size, its hash and its check. MUN OS's own rule.
+            try:
+                return self.rules.envelope_problem(self.rules.parse_envelope(data), self.info, self.format) is None
+            except (ValueError, RecursionError):
+                return False
+        return True
 
     def _other_generation(self, data: Optional[bytes]) -> Optional[str]:
         try:
@@ -141,48 +155,69 @@ class SimCard:
         found = document.get("format") if isinstance(document, dict) else None
         return found if found in SAVE_FORMATS.values() and found != self.format else None
 
-    def restore(self, target: Path) -> Dict[str, Any]:
-        """Give a session its copy of the current save, by the console's
-        restore rules: nothing when there is none; the previous copy, marked,
-        when the current one is missing or of the other naming generation and
-        the previous one is a valid envelope; a save that does not parse is
-        still handed to a single-object game, which reports it."""
+    def offered(self) -> "tuple[Dict[str, Any], Optional[bytes]]":
+        """The save a session is given, by the console's restore rules, and
+        what is said of it: nothing when there is none; the previous copy,
+        marked, when the current one is missing or of the other naming
+        generation and the previous one is a valid envelope. A save that is
+        not intact is still handed to a single-object game, which reports
+        it; a directory-save game cannot, so for it such a save falls back
+        to the previous copy too, and is said to be damaged when there is
+        none."""
         if not self.directory.is_dir():
-            return {"present": False}
+            return {"present": False}, None
         data = self._read("save.json")
         other = self._other_generation(data)
         recovered = False
-        if data is None or other:
+        if data is None or other or (self.info.get("saves_directory") and not self._is_envelope(data)):
             previous = self._read("save.json.prev")
             if not self._is_envelope(previous):
                 if other:
                     return {"present": True, "copied": False, "error": {
                         "code": "save_other_generation",
-                        "message": "La partida de la Game Card no corresponde a esta tarjeta"}}
-                return {"present": False}
+                        "message": "La partida de la Game Card no corresponde a esta tarjeta"}}, None
+                if data is not None:
+                    return {"present": True, "copied": False, "error": {
+                        "code": "save_damaged", "message": "La partida de la Game Card está dañada",
+                        "detail": "save.json no es una partida íntegra y no hay copia anterior válida"}}, None
+                return {"present": False}, None
             data, recovered = previous, True
             document = json.loads(data)
             document["recovered_from"] = "save.json.prev"
             data = (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
-        target.write_bytes(data)
-        os.chmod(target, 0o600)
-        return {"present": True, "copied": True, "recovered": recovered, "bytes": len(data)}
+        return {"present": True, "copied": True, "recovered": recovered, "bytes": len(data)}, data
+
+    def restore(self, target: Path) -> Dict[str, Any]:
+        """Give a single-object session its copy of the save it is offered."""
+        outcome, data = self.offered()
+        if data is not None:
+            target.write_bytes(data)
+            os.chmod(target, 0o600)
+        return outcome
 
     # -- writing ---------------------------------------------------------
-    def write(self, session: str, schema: int, payload: dict) -> Dict[str, Any]:
+    def write(self, session: str, schema: int, payload: dict, kind: Optional[str] = None) -> Dict[str, Any]:
         """Write a save by the console's protocol: the new envelope under a
         temporary name, synced; the current one kept as save.json.prev (or
         set aside as damaged); one rename onto save.json; the directory
-        synced. At every step the directory holds a loadable save."""
+        synced. At every step the directory holds a loadable save. `kind` is
+        the envelope's payload kind, for a save that is not one object."""
         envelope = {"format": self.format, "game": self.info["id"], "content_version": self.info["version"],
                     "schema": schema, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "session": session, "insertion": self.insertion, "payload": payload}
+        if kind is not None:
+            envelope["payload_kind"] = kind
         data = (json.dumps(envelope, ensure_ascii=False) + "\n").encode("utf-8")
         # The console measures what it is about to write against the bound it
         # reads with: a save it confirms is one it reads back whole.
         _, limit = self.rules.save_bounds(self.info)
         if len(data) > limit:
             return {"ok": False, "error": {"code": "save_too_large", "message": TOO_LARGE}}
+        if kind is not None and not self._is_envelope(data):
+            # Judged by the rule the next session restores with, before the card is touched: a save that
+            # would not be given back is not put in the place of one that would.
+            return {"ok": False, "error": {"code": "save_failed", "message": "El lanzador no pudo atender el guardado",
+                                           "detail": "the save would not be restored by MUN OS's own rule"}}
         self.directory.mkdir(parents=True, exist_ok=True)
         temporary = self.directory / "save.json.tmp"
         current = self.directory / "save.json"
@@ -613,11 +648,18 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
 
     `fresh` starts it from a card with no save. What the card held is given
     up only once the game has been started: a session that is refused, or
-    whose game or display server cannot start, leaves the card as it was."""
+    whose game or display server cannot start, leaves the card as it was.
+
+    A card that declares directory saves gets the session dirsaves.py
+    describes: no save file and no save service, its units given back before
+    the game starts and one capture once every process of the game is gone."""
     profile, stop_when = launch.profile, policy.when
     if stop_when not in STOP_STATES:
         raise MdkError("E-ARGUMENT", f"Unknown state to stop at: {stop_when!r}.",
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
+    by_directory = bool(card.info.get("saves_directory"))
+    if by_directory:
+        _directory_session_possible(policy, faults, launch)
     record_of = profile_record(profile)
     session_of = record_of["session"]
     entry = Path(launch.entry)
@@ -642,6 +684,11 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     compositor = None
     process = None
     earlier = None                                  # what the card held, while it can still be given back
+    kept = None                                     # the directory saves of a card that declares them
+    processes = None                                # and the processes of its game
+
+    def said(line: str) -> None:
+        log(f"session {session}: {line}")
     try:
         game = dest / "game"
         shutil.copyfile(entry, game)
@@ -653,9 +700,17 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                 raise MdkError("E-SIM-FRESH", f"The save in {card.root} could not be set aside to start from none: "
                                f"{exc.strerror or exc}.", "It was left as it was. Check that the folder that holds "
                                "it can be written to, or run without --fresh to go on from that save.")
-        record["restore"] = card.restore(work / "save.json")
         facts = {"CARD_ID": card.info["id"], "CONTENT_VERSION": card.info["version"], "SESSION": session,
-                 "RUNTIME_PROFILE": profile, "SAVE_FILE": str(work / "save.json"), "SAVE_SOCKET": str(dest / "save.sock")}
+                 "RUNTIME_PROFILE": profile}
+        if by_directory:
+            # Said before the game runs, and kept in the record: what this session does not show.
+            said(dirsaves.LIMITS)
+            kept = dirsaves.DirectorySaves(card, said)
+            record["directory_saves"] = {"mode": dirsaves.MODE, "limits": dirsaves.LIMITS,
+                                         "directory": card.info["saves_directory"], "restore": kept.prepare(work)}
+        else:
+            record["restore"] = card.restore(work / "save.json")
+            facts.update(SAVE_FILE=str(work / "save.json"), SAVE_SOCKET=str(dest / "save.sock"))
         if launch.content is not None:
             facts["CONTENT_DIR"] = str(Path(launch.content).resolve())
         if launch.display and session_of["display_mode"]:
@@ -677,9 +732,12 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             compositor = display_server.start(dest / "runtime", launch.display or "1920x1080")
             environment.update(compositor.environment())
             environment["XDG_CACHE_HOME"] = str(work / ".cache")
-        gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
-                        hold=faults.hold,
-                        log=lambda line: log(f"session {session}: {line}"))
+        if kept is None:
+            gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
+                            hold=faults.hold, log=said)
+        else:
+            processes = ended.Session()
+            processes.begin()                       # what runs now (the display server) is not the game's
         started = time.monotonic()
         try:
             process = subprocess.Popen(  # nosec B603: the developer's own entry, no arguments, no shell: running it is what a session is
@@ -699,12 +757,22 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         if compositor is not None and launch.lose_display:
             shot = functools.partial(_then, shot, functools.partial(_lose, compositor, taken))
         stop = _wait_for_exit(process, started, policy, gate, ready, shot, compositor)
-        gate.end_session()
+        if gate is not None:
+            gate.end_session()
         record.update(_result_of(process.returncode))
         record["seconds"] = round(time.monotonic() - started, 3)
         record["stop"] = stop
-        gate.wait_idle()                            # a write under way finishes, as the console accounts for it
-        record["saves"] = list(gate.saves)
+        if gate is not None:
+            gate.wait_idle()                        # a write under way finishes, as the console accounts for it
+            record["saves"] = list(gate.saves)
+        if kept is not None:
+            # The game's own result is above and stays as it is, whatever it was: what becomes of its
+            # files is judged apart, and only once nothing of the game can still be writing them.
+            part = record["directory_saves"]
+            record["ended"] = over = processes.end()
+            processes = None
+            part["capture"] = kept.capture(session) if over["verified"] else dirsaves.unverified(over)
+            part["notes"] = dirsaves.notes(part)
         if launch.libraries:
             record["libraries"] = loaded.judge(loaded.read(dest), record_of)
         if compositor is not None:
@@ -729,6 +797,10 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             compositor.stop()
         if gate is not None:
             gate.close()
+        if processes is not None and process is not None:
+            processes.end()                         # nothing of the game outlives an interrupted session either
+        if kept is not None:
+            kept.close()
         if earlier is not None and process is None:
             try:
                 card.put_back(earlier)
@@ -745,15 +817,31 @@ def status(record: Dict[str, Any]) -> int:
     own result is good and the session is still not one to trust: its display
     server was lost under it (asked for with --lose-display or not), or
     something the run asked of the simulator was not done: a picture not
-    taken, a loss of the display never tried. The record has each apart."""
+    taken, a loss of the display never tried, or the directory saves of a
+    game that declares them were not copied (the capture was refused, or the
+    session was not seen to end). The record has each apart."""
     if record["result"] != "exited" or record["stop"].get("killed"):
         return 3
     shown = record.get("display", {})
     unmet = (not shown.get("screenshot", {"taken": True})["taken"]         # a picture asked for and not taken
              or not shown.get("loss", {"triggered": True})["triggered"])   # a loss asked for and never tried
-    if shown.get("lost") or unmet:
+    if shown.get("lost") or unmet or not dirsaves.trusted(record.get("directory_saves")):
         return 4
     return 0
+
+
+def _directory_session_possible(policy: StopPolicy, faults: SaveFaults, launch: Launch) -> None:
+    """Refuse, before anything is touched, a directory-save session that
+    could not be what it claims: one asked for with what belongs to the save
+    service, or on a computer where the end of a session cannot be established."""
+    dirsaves.refuse_options(policy.when, {"--fail": faults.fail, "--save-delay": faults.delay,
+                                          "--hold-saves": faults.hold}, launch.extra_env or {})
+    why = ended.unavailable() or ended.adopt_descendants()
+    if why:
+        raise MdkError("E-SIM-SAVES", "This project declares directory saves ([saves]), and such a session cannot "
+                       f"be simulated on this computer: {why}.",
+                       "Its files are copied only once every process of the game has ended, which the simulator "
+                       "establishes on Linux. Run it in the SDK's environment: `mdk sim --container`.")
 
 
 def _end(process) -> bool:
@@ -864,7 +952,10 @@ def parse_fail(values: Optional[List[str]]) -> Dict[str, int]:
 
 def describe(record: Dict[str, Any]) -> str:
     restore = record.get("restore", {})
-    if not restore.get("present"):
+    by_directory = record.get("directory_saves")
+    if by_directory:
+        restored = "a game with directory saves"
+    elif not restore.get("present"):
         restored = "no save on the card (a new game)"
     elif not restore.get("copied"):
         restored = "the card's save was not used: " + restore.get("error", {}).get("code", "?")
@@ -885,8 +976,15 @@ def describe(record: Dict[str, Any]) -> str:
     good = sum(1 for save in saves if save["ok"])
     refused = [save["code"] for save in saves if not save["ok"]]
     lines = [f"session {record['session']}: {restored}",
-             f"  game {ending} after {record['seconds']} s",
-             f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")]
+             f"  game {ending} after {record['seconds']} s"]
+    if by_directory:
+        lines += dirsaves.describe(by_directory)
+    else:
+        lines.append(f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else ""))
+    left = record.get("ended", {})
+    if left.get("left_running"):
+        lines.insert(2, f"  {left['left_running']} process(es) of the game were still running when it ended; they "
+                        "were ended as a console ends them (SIGTERM" + (", then SIGKILL)" if left.get("killed") else ")"))
     shown = record.get("display")
     asked = (shown or {}).get("loss")
     if asked and asked["triggered"]:

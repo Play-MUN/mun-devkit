@@ -219,9 +219,9 @@ max_bytes = 1048576
 
 `mdk check` judges the declaration by MUN OS's own rule (`E-SAVES`),
 `mdk pack` puts it on the card and the record repeats what a console reads
-there. `mdk sim` does not run that kind of session yet and says so
-(`E-SIM-SAVES`). A game made with the client library or an engine's
-adapter declares none of this.
+there, and `mdk sim` runs the session a console gives such a game
+([below](#directory-saves-in-the-simulator)). A game made with the client
+library or an engine's adapter declares none of this.
 
 ### The simulator
 
@@ -253,6 +253,48 @@ It does not reproduce the sandbox (user, devices, read-only system,
 non-executable content, memory and task limits), the display, sound or
 input devices, or a real card. A game that passes in it follows the
 contracts; whether it runs on a console is established on a console.
+
+#### Directory saves in the simulator
+
+A project that declares `[saves]` gets from the same `mdk sim` the session
+a console gives such a game, with nothing more to ask for:
+
+- no save file and no save socket (`MUN_SAVE_FILE` and `MUN_SAVE_SOCKET`
+  are not set);
+- before the game starts, the card's save is checked whole by MUN OS's own
+  rules (format, game, file names, sizes, hashes and each unit's check) and
+  its units are written into `directory`; a save that fails is refused
+  whole, and the previous copy is given back instead when it passes;
+- once every process of the game has ended, those it left running
+  included, which are ended as a console ends them (SIGTERM, then SIGKILL
+  after 3 s), the directory is copied once to the card. A unit that is
+  missing or incomplete keeps its last saved version, a new one that is
+  incomplete is left out, files that match no pattern, links and files
+  with a second name are not saved, nothing is written when nothing
+  changed, and an empty save is never made. Each of these is said.
+
+The game's result is its own and the status says it as for any game; what
+became of its files is said apart. A capture that could not be taken or
+written (`E-SIM-NOT-SAVED`) leaves the card as it was and makes the status
+4 when the game itself ended well.
+
+```sh
+mdk sim --container                      # play; the files are given back next time
+mdk sim --container --fresh              # start from a card with no save
+mdk sim --container --stop-when ready    # end it as a console does, then copy
+```
+
+What it shows, and what it does not: a console also copies the units
+during the session, at every moment it can show to be a save point. That
+is not simulated: a run says nothing about a power cut, a card taken out
+or a save point in the middle of play, and the simulator says so before
+the game starts and in the record (`directory_saves.limits`). Knowing that
+every process of the game has ended needs Linux, so on another computer it
+runs with `--container` (`E-SIM-SAVES` without it). What belongs to the
+save service of a game that saves through the session (`--stop-when
+saving` or `saved`, `--fail`, `--save-delay`, `--hold-saves`, and `--env`
+for `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET` or `HOME`) is refused for such a
+game before anything is touched.
 
 ## Saves from C
 

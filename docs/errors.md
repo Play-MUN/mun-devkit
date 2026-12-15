@@ -37,7 +37,7 @@ fails if `mdk` can say a code that is not here.
 | `E-ARGUMENT` | An option of `mdk sim` has a value it cannot use |
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
 | `E-SIM-FRESH` | `mdk sim --fresh`: the simulated save could not be set aside (its folder cannot be written to). No session was run and the save is as it was |
-| `E-SIM-SAVES` | `mdk sim` on a project that declares directory saves (`[saves]`): the simulator does not run that kind of session yet. No session was run |
+| `E-SIM-SAVES` | `mdk sim` on a project that declares directory saves (`[saves]`), refused before anything is touched: on a computer where the simulator cannot establish that every process of the game has ended (anything but Linux: run it with `--container`), or with an option that belongs to the save service of a game that saves through the session (`--stop-when saving` or `saved`, `--fail`, `--save-delay`, `--hold-saves`, `--env` for `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET` or `HOME`). No session was run |
 
 ## The build
 
@@ -78,6 +78,7 @@ fails if `mdk` can say a code that is not here.
 | --- | --- |
 | `E-SIM-DISPLAY` | The game's profile gives it a display server, and the simulator could not start its own: there is none on this computer (use `--container`), or it did not come up. Also `--lose-display` with a profile that has no display server |
 | `E-SIM-DISPLAY-LOST` | The session's display server was lost while the game ran. The session is ended. `mdk sim` ends with status 4 if the game then exits with 0, and with 3 if the game fails or has to be killed |
+| `E-SIM-NOT-SAVED` | A game with directory saves: its files were not copied to the simulated card at the end of the session. The capture was refused (the units exceed `max_bytes`, the card could not be written, the save did not read back as written), or the session was not seen to end: a process of the game was still there after SIGKILL, or the process table could not be read. The card keeps what it had. The game's own result is kept, and `mdk sim` ends with status 4, or with 3 if the game failed |
 | `E-SIM-NOT-DONE` | The game or its display server stopped before the simulator could trigger `--lose-display`. This can also happen during a screenshot after the game signals readiness. The game's own result is kept, and `mdk sim` ends with status 4, or with 3 if the game failed |
 | `E-SIM-SCREENSHOT` | `--screenshot` cannot be met: it names a folder or a file in something that is not one, the profile has no display server, or the picture was not taken (the game ended before it said it was ready, the tool failed, wrote something that is not a whole PNG, or did not answer). A destination refused before the session ends `mdk sim` with status 1; a picture not taken ends it with 4. Either way the file named is left as it was |
 | `E-START` | The game could not be started |
