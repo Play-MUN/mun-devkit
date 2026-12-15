@@ -268,6 +268,18 @@ nuevo. En un ordenador sin tarjeta de sonido (el entorno de compilación lo
 es) la sesión recibe un dispositivo de sonido silencioso, y el resumen lo
 dice.
 
+Cuando termina el propio proceso del juego, lo que dejó en marcha se
+termina como lo hace una consola (SIGTERM y, 3 s después, SIGKILL), y solo
+entonces acaba la ejecución: un proceso auxiliar que el juego arrancó no
+puede seguir escribiendo cuando `mdk sim` ya ha terminado. Un guardado que
+se pide cuando el juego ya se ha detenido se rechaza (`no_session`), y uno
+que la tarjeta ya había aceptado se escribe. El registro dice cuántos
+procesos quedaban (`ended`); si no pudo verse que terminaran todos, la
+ejecución lo dice (`E-SIM-PROCESSES`) y su estado es 4. El servidor de
+pantalla de la sesión no es del juego, y no se toca. Esto requiere Linux,
+que `--container` da en cualquier ordenador; en otro sistema, sin
+contenedor, una sesión sigue solo al propio proceso del juego.
+
 No reproduce el sandbox (usuario, dispositivos, sistema de solo lectura,
 contenido no ejecutable, límites de memoria y de tareas), la pantalla, el
 sonido o los dispositivos de entrada, ni una tarjeta real. Un juego que

@@ -249,6 +249,17 @@ next: that is the everyday command, and `--fresh` the way to start again. On
 a computer with no sound card (the build environment is one) the session is
 given a silent sound device, and the summary says so.
 
+When the game's own process ends, whatever it left running is ended as a
+console ends it (SIGTERM, then SIGKILL after 3 s), and only then is the run
+over: a helper the game started cannot go on writing once `mdk sim` has
+returned. A save asked for once the game has stopped is refused
+(`no_session`), and one the card had already taken is written. The record
+says how many processes were left (`ended`); if they could not all be seen
+to end, the run says so (`E-SIM-PROCESSES`) and its status is 4. The
+session's display server is not the game's, and is left alone. This needs
+Linux, which `--container` gives on any computer; run natively elsewhere, a
+session follows the game's own process only.
+
 It does not reproduce the sandbox (user, devices, read-only system,
 non-executable content, memory and task limits), the display, sound or
 input devices, or a real card. A game that passes in it follows the

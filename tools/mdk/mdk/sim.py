@@ -676,8 +676,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         raise MdkError("E-ARGUMENT", f"Unknown state to stop at: {stop_when!r}.",
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
     by_directory = bool(card.info.get("saves_directory"))
-    if by_directory:
-        _directory_session_possible(policy, faults, launch)
+    tracked = _ends_tracked(by_directory, policy, faults, launch)
     record_of = profile_record(profile)
     session_of = record_of["session"]
     entry = Path(launch.entry)
@@ -753,7 +752,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         if kept is None:
             gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
                             hold=faults.hold, log=said)
-        else:
+        if tracked:
             processes = ended.Session()
             try:
                 processes.begin()                   # what runs now (the display server) is not the game's
@@ -782,10 +781,17 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             shot = functools.partial(_then, shot, functools.partial(_lose, compositor, taken))
         stop = _wait_for_exit(process, started, policy, gate, ready, shot, compositor)
         if gate is not None:
+            # The session is over: a save asked for from now on is refused, and one the card has already
+            # taken goes on, as on a console.
             gate.end_session()
         record.update(_result_of(process.returncode))
         record["seconds"] = round(time.monotonic() - started, 3)
         record["stop"] = stop
+        if processes is not None:
+            # What the game left running is ended as a console ends it, before anything of the session
+            # is accounted for: nothing of the game outlives the run.
+            record["ended"] = processes.end()
+            processes = None
         if gate is not None:
             gate.wait_idle()                        # a write under way finishes, as the console accounts for it
             record["saves"] = list(gate.saves)
@@ -793,8 +799,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             # The game's own result is above and stays as it is, whatever it was: what becomes of its
             # files is judged apart, and only once nothing of the game can still be writing them.
             part = record["directory_saves"]
-            record["ended"] = over = processes.end()
-            processes = None
+            over = record["ended"]
             part["capture"] = kept.capture(session) if over["verified"] else dirsaves.unverified(over)
             part["notes"] = dirsaves.notes(part)
         if launch.libraries:
@@ -841,31 +846,38 @@ def status(record: Dict[str, Any]) -> int:
     own result is good and the session is still not one to trust: its display
     server was lost under it (asked for with --lose-display or not), or
     something the run asked of the simulator was not done: a picture not
-    taken, a loss of the display never tried, or the directory saves of a
-    game that declares them were not copied (the capture was refused, or the
-    session was not seen to end). The record has each apart."""
+    taken, a loss of the display never tried, the game's processes not all
+    seen to end, or the directory saves of a game that declares them not
+    copied (the capture was refused, or the session was not seen to end).
+    The record has each apart."""
     if record["result"] != "exited" or record["stop"].get("killed"):
         return 3
     shown = record.get("display", {})
     unmet = (not shown.get("screenshot", {"taken": True})["taken"]         # a picture asked for and not taken
              or not shown.get("loss", {"triggered": True})["triggered"])   # a loss asked for and never tried
-    if shown.get("lost") or unmet or not dirsaves.trusted(record.get("directory_saves")):
+    over = record.get("ended", {"verified": True})["verified"]
+    if shown.get("lost") or unmet or not over or not dirsaves.trusted(record.get("directory_saves")):
         return 4
     return 0
 
 
-def _directory_session_possible(policy: StopPolicy, faults: SaveFaults, launch: Launch) -> None:
-    """Refuse, before anything is touched, a directory-save session that
-    could not be what it claims: one asked for with what belongs to the save
-    service, or on a computer where the end of a session cannot be established."""
-    dirsaves.refuse_options(policy.when, {"--fail": faults.fail, "--save-delay": faults.delay,
-                                          "--hold-saves": faults.hold}, launch.extra_env or {})
+def _ends_tracked(by_directory: bool, policy: StopPolicy, faults: SaveFaults, launch: Launch) -> bool:
+    """Whether this session's end is established for every process of the
+    game (ended.py), which Linux allows. Elsewhere a session follows the
+    game's own process, as it always has, except one with directory saves:
+    its files may be copied only when the session is over, so it is refused,
+    before anything is touched, as is one asked for with what belongs to the
+    save service of other games."""
+    if by_directory:
+        dirsaves.refuse_options(policy.when, {"--fail": faults.fail, "--save-delay": faults.delay,
+                                              "--hold-saves": faults.hold}, launch.extra_env or {})
     why = ended.unavailable() or ended.adopt_descendants()
-    if why:
+    if why and by_directory:
         raise MdkError("E-SIM-SAVES", "This project declares directory saves ([saves]), and such a session cannot "
                        f"be simulated on this computer: {why}.",
                        "Its files are copied only once every process of the game has ended, which the simulator "
                        "establishes on Linux. Run it in the SDK's environment: `mdk sim --container`.")
+    return why is None
 
 
 def _end(process) -> bool:
@@ -1009,6 +1021,9 @@ def describe(record: Dict[str, Any]) -> str:
     if left.get("left_running") and left.get("verified"):
         lines.insert(2, f"  {left['left_running']} process(es) of the game were still running when it ended; they "
                         "were ended as a console ends them (SIGTERM" + (", then SIGKILL)" if left.get("killed") else ")"))
+    elif left and not left["verified"]:
+        lines.insert(2, f"  E-SIM-PROCESSES the game's processes were not all seen to end ({left.get('reason')}): "
+                        "some may still be running, and this run is not one to trust")
     shown = record.get("display")
     asked = (shown or {}).get("loss")
     if asked and asked["triggered"]:
