@@ -78,6 +78,37 @@ class SavingNotes(Scratch):
         first.join()
         self.assertEqual(self.notes(gate), ["saved"])
 
+    def test_a_refusal_after_the_session_cannot_change_its_outcome(self):
+        # The launcher answers no_session to a request once the session is over and keeps it out of the
+        # session's result: it is in the record of answers, and decides no note.
+        for earlier in (False, True):
+            with self.subTest(earlier_save=earlier):
+                gate = self.gate()
+                if earlier:
+                    self.assertTrue(ask(gate.path, save_line({"n": 1}))["ok"])
+                gate.end_session()
+                self.assertEqual(ask(gate.path, save_line({"n": 2}))["error"]["code"], "no_session")
+                self.assertEqual(gate.saves[-1], {"ok": False, "code": "no_session"})
+                self.assertEqual(self.notes(gate), ["saved"] if earlier else ["no_save_asked"])
+
+    def test_a_request_still_being_checked_is_no_write_sent(self):
+        # Read while the service checks a second request, before the card is asked: nothing was sent, so
+        # nothing is unanswered, and the session's last save is the first.
+        gate = self.gate()
+        self.assertTrue(ask(gate.path, save_line({"n": 1}))["ok"])
+        seen = []
+        take = gate._take_fault
+
+        def while_checking(codes):
+            if codes is sim.LAUNCHER_FAULTS:
+                seen.append(sim.saving_notes(NO_SAVE, gate.asked()))
+            return take(codes)
+
+        gate._take_fault = while_checking
+        self.assertTrue(ask(gate.path, save_line({"n": 2}))["ok"])
+        self.assertEqual(seen, [["saved"]])
+        self.assertEqual(self.notes(gate), ["saved"])
+
     def test_a_save_the_card_never_answered_reads_unconfirmed(self):
         card = self.card()
         gate = self.gate(card)

@@ -370,8 +370,9 @@ class SaveGate:
         self.running = True                 # the session's state, as the launcher sees it
         self.saving = False
         self.saves: List[Dict[str, Any]] = []       # in the order the answers came
-        # The same, in the order the game asked: an answer belongs to its request (asked()). A request
-        # still unanswered is an empty entry here, and none in `saves`.
+        # The same, in the order the game asked: an answer belongs to its request (asked()). A request is
+        # entered when it is refused, or when the card is asked for it; one the card has not answered yet
+        # is an empty entry here, and none in `saves`.
         self._requests: List[Dict[str, Any]] = []
         self._lock = threading.Lock()
         self._state = threading.Condition(self._lock)      # told when `saving` or `saves` change
@@ -412,17 +413,13 @@ class SaveGate:
             self._state.notify_all()
 
     def request(self, message: dict, reply: Callable[[dict], None]) -> None:
-        asked: Dict[str, Any] = {}
-        with self._state:
-            self._requests.append(asked)
-
         def refuse(code: str, text: str) -> None:
-            self._record({"ok": False, "code": code}, asked=asked)
+            self._record({"ok": False, "code": code})
             reply({"type": "saved", "ok": False, "error": {"code": code, "message": text}})
         if not self.running:
             return refuse("no_session", "No hay una sesión de juego en curso")
         if self._take_fault((CLOSED,)):
-            self._record({"ok": False, "code": CLOSED}, asked=asked)
+            self._record({"ok": False, "code": CLOSED})
             return reply(None)
         # `save_failed` is the launcher's own: it could not attend the save, or
         # (MUN OS after v0.1.0-dev.5) could not hand it to the card service.
@@ -451,6 +448,10 @@ class SaveGate:
         with self._state:
             running, busy = self.running, self.saving
             if running and not busy:
+                # Taken: the card is asked for it from now on. Until here it was only being checked,
+                # which is no write sent, and no request left unanswered.
+                asked: Dict[str, Any] = {}
+                self._requests.append(asked)
                 self.saving = True
                 self._state.notify_all()
         if not running:
@@ -662,7 +663,8 @@ def saving_notes(restore: Dict[str, Any], requests: List[Dict[str, Any]]) -> Lis
     the session (MUN OS's docs/saves.md, "What the player is told"), from
     what this session's card was asked and answered (SaveGate.asked()):
     what was restored, then the last save the game asked for, in the order
-    it asked. A request answered save_busy is not counted. The last one
+    it asked. As the console's launcher does, a request answered save_busy,
+    or no_session once the session is over, is not counted. The last one
     confirmed is `saved`; refused, `not_saved`; never answered,
     `save_unconfirmed`; beside either of those two, an earlier confirmed
     save is `saved_earlier`. What the simulator does not do (take a card
@@ -671,7 +673,7 @@ def saving_notes(restore: Dict[str, Any], requests: List[Dict[str, Any]]) -> Lis
     refused = restore.get("error", {}).get("code")
     if refused in RESTORE_NOTES:
         notes.append(RESTORE_NOTES[refused])
-    counted = [request for request in requests if request.get("code") != "save_busy"]
+    counted = [request for request in requests if request.get("code") not in ("save_busy", "no_session")]
     if not counted:
         return notes + ["no_save_asked"]
     if counted[-1].get("ok"):

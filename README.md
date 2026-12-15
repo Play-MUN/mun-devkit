@@ -316,7 +316,9 @@ saves (MUN OS's `docs/saves.md`, "What the player is told"), decided by
 the last save the game asked for, in the order it asked: `saved`,
 `not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,
 `restored_previous` and `save_other_generation`, and for directory saves
-those of their capture. What the simulator does not do has no stage and no
+those of their capture. As on a console, a request answered `save_busy`,
+or `no_session` once the session is over, is in `saves` and decides no
+note, and one still being checked is no write sent. What the simulator does not do has no stage and no
 note: the launcher's checks before the dashboard stops (`no_display`,
 `too_hot`), the shell stopped and restored, a card taken out or a reader
 lost (`lost_after`, `not_delivered`), a launcher restarted (`not_watched`,

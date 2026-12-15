@@ -343,7 +343,10 @@ tenía el servidor de pantalla cuando el juego dijo que estaba listo.
 último guardado que pidió el juego, en el orden en que lo pidió: `saved`,
 `not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,
 `restored_previous` y `save_other_generation`, y para los guardados por
-directorio los de su captura. Lo que el simulador no hace no tiene etapa
+directorio los de su captura. Como en una consola, una petición respondida
+con `save_busy`, o con `no_session` cuando la sesión ya terminó, está en
+`saves` y no decide ninguna nota, y una que aún se comprueba no es una
+escritura enviada. Lo que el simulador no hace no tiene etapa
 ni nota: las comprobaciones del lanzador antes de que se detenga el panel
 (`no_display`, `too_hot`), el shell detenido y restaurado, una tarjeta
 retirada o un lector perdido (`lost_after`, `not_delivered`), un lanzador
