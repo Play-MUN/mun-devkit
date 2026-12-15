@@ -100,5 +100,6 @@ the README's [status](README.md#status).
 
 - ruff joins bandit and pyflakes, pinned by hash. The C client's tests need
   the address and undefined-behaviour sanitizers.
-- The full check builds both engines from their verified sources, so what
-  it runs is what the revision builds.
+- The full check runs with both engines built from their verified sources
+  in the same run, each in a job of its own, so what it runs is what the
+  revision builds.
