@@ -259,9 +259,17 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
         errors.append(MdkError("E-CARD-ID", f"card.id {card['id']!r} is not valid.",
                                "3 to 64 characters: lowercase letters, digits, '.', '-' or '_', starting with a "
                                "letter or digit. Keep one id for every edition of the same game: it names the save."))
+    # After v0.1.0-dev.5 MUN OS also bounds a version's length, under its own rule: asked here, so a
+    # version this check passes is one the card is made with. Before, the pattern was the whole rule.
+    carried = getattr(validate, "valid_version", None)
     if not validate.VERSION_PATTERN.fullmatch(card["version"]):
         errors.append(MdkError("E-CARD-VERSION", f"card.version {card['version']!r} is not valid.",
                                "Use up to four dot-separated numbers, for example 1.2.0."))
+    elif carried is not None and not carried(card["version"]):
+        errors.append(MdkError("E-CARD-VERSION", f"card.version has {len(card['version'])} characters: this MUN OS "
+                               f"carries a version of up to {validate.VERSION_MAX_CHARS}.",
+                               "Use a shorter one. A console refuses such a card whole and never shortens a "
+                               "version: a save names the version it was written by."))
     if not card["title"].strip() or len(card["title"]) > validate.TITLE_MAX_CHARS:
         errors.append(MdkError("E-CARD-TITLE", "card.title is empty or longer than "
                                f"{validate.TITLE_MAX_CHARS} characters."))

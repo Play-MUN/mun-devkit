@@ -29,7 +29,7 @@ fails if `mdk` can say a code that is not here.
 | `E-PROJECT` | `mun-project.toml` is missing, or has a key or a value `mdk` does not understand |
 | `E-PROFILE` | The runtime profile named is not one `mdk` or this MUN OS knows |
 | `W-PROFILE-BETA` | The profile named is a beta: MUN OS has proposed it and not accepted it. What it promises may change, and no disk can be made for it yet |
-| `E-CARD-ID`, `E-CARD-TITLE`, `E-CARD-VERSION` | The identifier, title or version is not one a console accepts |
+| `E-CARD-ID`, `E-CARD-TITLE`, `E-CARD-VERSION` | The identifier, title or version is not one a console accepts. A version is judged by the MUN OS in use: after v0.1.0-dev.5 one longer than it carries is refused, with the two lengths, and never shortened |
 | `E-NEW-NAME`, `E-NEW-EXISTS` | `mdk new`: the name cannot be a project's; or the destination is not a folder, is not empty, or something appeared in it while the project was being made. An existing empty folder is filled and kept as it is; nothing that was already there, or that arrives while the project is being made, is ever replaced or removed |
 | `E-NEW-WRITE` | `mdk new`: the project could not be written (no permission, no room, a folder that went away). Nothing of the attempt is left and the same command can be given again, unless someone edited, saved over or added a file there meanwhile: that is kept as it is, and the message names it |
 | `E-NEW-ENGINE` | `mdk new --engine` names a kind of project mdk cannot start. It starts a program in C (`c`), a Godot 3 project (`godot3`) or a Godot 4 project (`godot4`) |
