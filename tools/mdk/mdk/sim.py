@@ -63,6 +63,7 @@ SAVE_LINE_MAX = 6 * SAVE_MAX_BYTES + 4096
 JSON_MAX_DEPTH = 64                      # a line nested deeper is not read
 SAVE_REQUEST_TIMEOUT = 10.0              # a connection that asks nothing for this long is closed
 SAVE_CLIENTS_MAX = 8                     # connections held at once
+SAVE_SERVICE_BOUND = 2.0                 # how long the save service is given to stop once its session is over
 STOP_GRACE = ended.STOP_GRACE            # seconds between SIGTERM and SIGKILL (docs/runtime.md)
 SAVE_FORMATS = {"earlier": "neptune-save/1", "mun": "mun-save/1"}
 # The console's sentence for each code a card answers a save with.
@@ -429,12 +430,16 @@ class SaveGate:
             return refuse("save_invalid", "La partida contiene texto que no se puede guardar")
         if size > SAVE_MAX_BYTES:
             return refuse("save_too_large", TOO_LARGE)
+        # The session may have ended while the request was checked: whether it is
+        # taken is decided under the lock end_session() takes, so a save is either
+        # taken before the end (and written, and waited for) or refused once.
         with self._state:
-            if self.saving:
-                busy = True
-            else:
-                busy, self.saving = False, True
+            running, busy = self.running, self.saving
+            if running and not busy:
+                self.saving = True
                 self._state.notify_all()
+        if not running:
+            return refuse("no_session", "No hay una sesión de juego en curso")
         if busy:
             return refuse("save_busy", "Ya hay un guardado en curso")
 
@@ -564,13 +569,25 @@ class SaveGate:
     def end_session(self) -> None:
         """The game has stopped: no new saves, pending answers undelivered.
         A save the card already has is written."""
-        self.running = False
+        with self._state:
+            self.running = False
         self._release.set()
 
+    @property
+    def stopped(self) -> bool:
+        """Whether the thread that reads requests has stopped. Until it has, a
+        request it is refusing can still be added to `saves` (an answer it is
+        sending to a game that does not read it holds it for a while); no
+        save can be taken once the session is over."""
+        return not self._thread.is_alive()
+
     def close(self) -> None:
+        """Stop the service: the session ends if it had not, the thread that
+        reads requests is told to stop and waited for up to
+        SAVE_SERVICE_BOUND (`stopped` says whether it did), the socket goes."""
         self.end_session()
         self._stop.set()
-        self._thread.join(timeout=2.0)
+        self._thread.join(timeout=SAVE_SERVICE_BOUND)
         self._listener.close()
         try:
             self.path.unlink()
@@ -795,7 +812,6 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             processes = None
         if gate is not None:
             gate.wait_idle()                        # a write under way finishes, as the console accounts for it
-            record["saves"] = list(gate.saves)
         if kept is not None:
             # The game's own result is above and stays as it is, whatever it was: what becomes of its
             # files is judged apart, and only once nothing of the game can still be writing them.
@@ -826,7 +842,11 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         if compositor is not None:
             compositor.stop()
         if gate is not None:
+            # The saves are counted once the service has stopped: a request it was still refusing is
+            # among them. If it was not seen to stop, the count may be short, and the record says so.
             gate.close()
+            record["save_service"] = {"stopped": gate.stopped}
+            record["saves"] = list(gate.saves)
         if processes is not None and process is not None:
             processes.end()                         # nothing of the game outlives an interrupted session either
         if kept is not None:
@@ -848,7 +868,8 @@ def status(record: Dict[str, Any]) -> int:
     server was lost under it (asked for with --lose-display or not), or
     something the run asked of the simulator was not done: a picture not
     taken, a loss of the display never tried, the game's processes not all
-    seen to end, or the directory saves of a game that declares them not
+    seen to end, the save service not seen to stop (its count of saves may
+    be short), or the directory saves of a game that declares them not
     copied (the capture was refused, or the session was not seen to end).
     The record has each apart."""
     if record["result"] != "exited" or record["stop"].get("killed"):
@@ -856,7 +877,8 @@ def status(record: Dict[str, Any]) -> int:
     shown = record.get("display", {})
     unmet = (not shown.get("screenshot", {"taken": True})["taken"]         # a picture asked for and not taken
              or not shown.get("loss", {"triggered": True})["triggered"])   # a loss asked for and never tried
-    over = record.get("ended", {"verified": True})["verified"]
+    over = (record.get("ended", {"verified": True})["verified"]
+            and record.get("save_service", {"stopped": True})["stopped"])
     if shown.get("lost") or unmet or not over or not dirsaves.trusted(record.get("directory_saves")):
         return 4
     return 0
@@ -1028,6 +1050,9 @@ def describe(record: Dict[str, Any]) -> str:
         lines += dirsaves.describe(by_directory)
     else:
         lines.append(f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else ""))
+    if not record.get("save_service", {"stopped": True})["stopped"]:
+        lines.append(f"  E-SIM-SAVE-SERVICE the save service did not stop within {SAVE_SERVICE_BOUND:g} s of the "
+                     "session's end: a request it was refusing may be missing above, and this run is not one to trust")
     left = record.get("ended", {})
     if left.get("left_running") and left.get("verified"):
         lines.insert(2, f"  {left['left_running']} process(es) of the game were still running when it ended; they "

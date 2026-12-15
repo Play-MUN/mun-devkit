@@ -253,7 +253,11 @@ When the game's own process ends, whatever it left running is ended as a
 console ends it (SIGTERM, then SIGKILL after 3 s), and only then is the run
 over: a helper the game started cannot go on writing once `mdk sim` has
 returned. A save asked for once the game has stopped is refused
-(`no_session`), and one the card had already taken is written. The record
+(`no_session`), and one the card had already taken is written: each is
+decided once against the session's end, and counted once. The record's
+`saves` are read once the save service has stopped (`save_service`); if it
+was not seen to stop within 2 s, the count may be short, the run says so
+(`E-SIM-SAVE-SERVICE`) and its status is 4. The record
 says how many processes were left (`ended`); if they could not all be seen
 to end, the run says so (`E-SIM-PROCESSES`) and its status is 4. The
 session's display server is not the game's, and is left alone. This needs

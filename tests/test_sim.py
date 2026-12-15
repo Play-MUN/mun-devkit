@@ -395,6 +395,58 @@ class SaveRequests(Scratch):
         self.assertEqual(json.loads((card.directory / "save.json").read_bytes())["payload"], {"n": 1})
         self.assertEqual([save.get("code", "ok") for save in gate.saves], ["ok", "save_invalid"])
 
+    def test_a_session_ending_during_validation_cannot_admit_a_new_write(self):
+        card = self.card()
+        self.assertTrue(card.write("searlier", 1, {"n": 1})["ok"])
+        gate = self.gate(card)
+        validate = gate._take_fault
+
+        def end_during_validation(codes):
+            answer = validate(codes)
+            if codes is sim.LAUNCHER_FAULTS:
+                gate.end_session()
+            return answer
+
+        replies = []
+        with mock.patch.object(gate, "_take_fault", side_effect=end_during_validation):
+            gate.request({"type": "save", "schema": 1, "data": {"n": 2}}, replies.append)
+        self.assertTrue(gate.wait_idle(PATIENCE))
+        self.assertEqual(gate.saves, [{"ok": False, "code": "no_session"}])
+        self.assertEqual([reply["error"]["code"] for reply in replies], ["no_session"])
+        self.assertEqual(json.loads(card.offered()[1])["payload"], {"n": 1})
+
+    def test_the_session_records_a_request_refused_during_socket_shutdown(self):
+        game = self.scratch / "game"
+        game.write_text("#!/bin/sh\nexit 0\n")
+        close = sim.SaveGate.close
+
+        def close_with_pending_request(gate):
+            gate.request({"type": "save", "schema": 1, "data": {"n": 2}}, lambda reply: None)
+            close(gate)
+
+        with mock.patch.object(sim.SaveGate, "close", close_with_pending_request):
+            result = sim.simulate(self.card(), sim.Launch(game, "linux-arm64-v0", root=self.scratch),
+                                  sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
+        self.assertEqual(result["saves"], [{"ok": False, "code": "no_session"}])
+        self.assertEqual((result["save_service"], sim.status(result)), ({"stopped": True}, 0))
+
+    def test_a_save_service_not_seen_to_stop_leaves_a_run_not_to_trust(self):
+        # The thread that reads requests is held where it could still be answering one when the
+        # session closes it, and the bound it is given to stop is none: what it might still have
+        # recorded is not known, and the run says so.
+        game = self.scratch / "game"
+        game.write_text("#!/bin/sh\nexit 0\n")
+        reading = threading.Event()
+        self.addCleanup(reading.set)
+        with mock.patch.object(sim.SaveGate, "_serve", lambda gate: reading.wait()), \
+                mock.patch.object(sim, "SAVE_SERVICE_BOUND", 0.0):
+            record = sim.simulate(self.card(), sim.Launch(game, "linux-arm64-v0", root=self.scratch),
+                                  sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
+        self.assertEqual((record["result"], record["save_service"]), ("exited", {"stopped": False}))
+        self.assertEqual(sim.status(record), 4)
+        self.assertEqual(sim.status({**record, "result": "failed", "exit_code": 1}), 3)
+        self.assertIn("E-SIM-SAVE-SERVICE", sim.describe(record))
+
     def test_no_save_once_the_session_has_ended(self):
         card = self.card()
         gate = self.gate(card)

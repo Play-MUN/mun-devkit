@@ -273,7 +273,12 @@ termina como lo hace una consola (SIGTERM y, 3 s después, SIGKILL), y solo
 entonces acaba la ejecución: un proceso auxiliar que el juego arrancó no
 puede seguir escribiendo cuando `mdk sim` ya ha terminado. Un guardado que
 se pide cuando el juego ya se ha detenido se rechaza (`no_session`), y uno
-que la tarjeta ya había aceptado se escribe. El registro dice cuántos
+que la tarjeta ya había aceptado se escribe: cada uno se decide una sola
+vez frente al final de la sesión, y cuenta una vez. Los `saves` del
+registro se leen cuando el servicio de guardado se ha detenido
+(`save_service`); si no se vio detenerse en 2 s, la cuenta puede quedarse
+corta, la ejecución lo dice (`E-SIM-SAVE-SERVICE`) y su estado es 4. El
+registro dice cuántos
 procesos quedaban (`ended`); si no pudo verse que terminaran todos, la
 ejecución lo dice (`E-SIM-PROCESSES`) y su estado es 4. El servidor de
 pantalla de la sesión no es del juego, y no se toca. Esto requiere Linux,
