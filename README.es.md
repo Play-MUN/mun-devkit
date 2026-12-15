@@ -240,6 +240,26 @@ un juego así ([más abajo](#guardados-por-directorio-en-el-simulador)). Un
 juego hecho con la biblioteca cliente o con el adaptador de un motor no
 declara nada de esto.
 
+Una tarjeta también puede vestir la consola con la identidad del juego
+mientras está puesta: un paquete MUN Shape, datos que MUN OS dibuja con su
+propio código (su `docs/shape.md`). La carpeta del paquete se nombra en
+`[card]`:
+
+```toml
+shape = "shape"                # the folder that holds shape.json
+```
+
+`mun-card shape init <folder>`, de MUN OS, escribe una plantilla, o una
+copia de uno de sus ejemplos, para empezar. `mdk check` juzga el paquete
+con el comprobador con que lo lee una consola, y dice si una consola usaría
+todo, parte o nada de él; solo un paquete usado entero va a la tarjeta
+(`E-SHAPE`). Con `shape_partial = true` la tarjeta se hace con lo que se
+usa, y la comprobación enumera lo que se descarta (`W-SHAPE-PARTIAL`).
+`mdk pack` entrega la carpeta a la herramienta de tarjetas de MUN OS, que
+la pone en el contenido como `mun-shape/`, un nombre que el propio
+contenido no puede tener, y el registro repite lo que una consola lee de la
+imagen (`shape`).
+
 ### El simulador
 
 `mdk sim` ejecuta el juego como una sesión: una copia del ejecutable

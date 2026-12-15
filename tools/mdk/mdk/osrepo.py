@@ -256,6 +256,8 @@ def mun_card(root: Path):
     import mun_card.image
     import mun_card.minitoml
     import mun_card.saves
+    import mun_card.shape
+    import mun_card.source
     import mun_card.validate
     return mun_card
 

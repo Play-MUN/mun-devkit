@@ -223,6 +223,24 @@ there, and `mdk sim` runs the session a console gives such a game
 ([below](#directory-saves-in-the-simulator)). A game made with the client
 library or an engine's adapter declares none of this.
 
+A card may also dress the console in the game's identity while it is in: a
+MUN Shape package, data that MUN OS draws with its own code (its
+`docs/shape.md`). The package's folder is named in `[card]`:
+
+```toml
+shape = "shape"                # the folder that holds shape.json
+```
+
+MUN OS's `mun-card shape init <folder>` writes a template, or a copy of one
+of its samples, to start from. `mdk check` judges the package with the
+checker a console reads it with, and says whether a console would use all
+of it, part of it or none of it; only a package used whole goes on the card
+(`E-SHAPE`). With `shape_partial = true` the card is made with what is
+used, and the check lists what is dropped (`W-SHAPE-PARTIAL`). `mdk pack`
+hands the folder to MUN OS's card tool, which puts it in the content as
+`mun-shape/`, a name the content itself cannot hold, and the record repeats
+what a console reads from the image (`shape`).
+
 ### The simulator
 
 `mdk sim` runs the game as a session: a copy of the entry started with no

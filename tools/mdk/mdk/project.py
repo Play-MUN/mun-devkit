@@ -13,6 +13,9 @@ subset MUN OS reads a card's manifest with.
     version = "0.1.0"
     profile = "linux-arm64-gl-v0"
     size_mib = 64                  # optional; the card tool's default otherwise
+    shape = "shape"                # optional: a MUN Shape package folder (MUN OS's docs/shape.md),
+                                   # put on the card as the console finds it; checked by MUN OS's rule
+    shape_partial = true           # optional: make the card even if a console would drop part of it
 
     [build]
     run = "make"                   # run in the project directory, inside the SDK environment
@@ -36,7 +39,8 @@ from . import osrepo
 from .errors import MdkError
 
 FILE_NAME = "mun-project.toml"
-TABLES = {"project": {"name"}, "card": {"id", "title", "version", "profile", "size_mib", "cover", "accent", "background"},
+TABLES = {"project": {"name"}, "card": {"id", "title", "version", "profile", "size_mib", "cover", "accent", "background",
+                                       "shape", "shape_partial"},
           "build": {"run", "entry", "content", "hardening"},
           "saves": {"directory", "units", "checks", "max_bytes"}}
 REQUIRED = {"project": ("name",), "card": ("id", "title", "version", "profile"), "build": ("run", "entry")}
@@ -77,6 +81,11 @@ class Project:
         return self.path(self.build["content"]) if self.build.get("content") else None
 
     @property
+    def shape(self) -> Optional[Path]:
+        """The folder of the card's MUN Shape package, or None."""
+        return self.path(self.card["shape"]) if self.card.get("shape") else None
+
+    @property
     def output(self) -> Path:
         return self.directory / "build"
 
@@ -107,6 +116,11 @@ def load(directory: Path, mun_os: Path) -> Project:
         missing = [key for key in keys if not isinstance(data.get(table, {}).get(key), str) or not data[table][key]]
         if missing:
             raise MdkError("E-PROJECT", f"{FILE_NAME}: [{table}] needs {', '.join(missing)}.")
+    card = data["card"]
+    if "shape" in card and (not isinstance(card["shape"], str) or not card["shape"]):
+        raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape is the folder of a Shape package, as a path in the project.")
+    if "shape_partial" in card and (not isinstance(card["shape_partial"], bool) or "shape" not in card):
+        raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape_partial is true or false, and goes with card.shape.")
     if data["build"].get("hardening", "report") not in ("required", "report"):
         raise MdkError("E-PROJECT", f'{FILE_NAME}: build.hardening is "required" or "report".')
     name = data["project"]["name"]

@@ -10,10 +10,12 @@ validates the card, and a console runs the game."""
 
 import hashlib
 import json
+import os
 import re
 import shlex
+import stat
 from pathlib import Path
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from . import dirsaves, elf, new, osrepo
 from .errors import MdkError
@@ -248,6 +250,60 @@ def check_saves(project: Project, mun_os: Path) -> List[MdkError]:
     return []
 
 
+def check_shape(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[MdkError], Optional[Dict[str, Any]]]:
+    """The MUN Shape package the card will carry (MUN OS's docs/shape.md),
+    judged by the checker a console reads it with: the same function, so the
+    two cannot disagree. A package reaches the card only as card.shape names
+    it: the card tool copies it to the content's mun-shape/, a name MUN keeps
+    for it. Gives (errors, warnings, what a console would use)."""
+    errors: List[MdkError] = []
+    warnings: List[MdkError] = []
+    tools = osrepo.mun_card(mun_os)
+    package = tools.shape.PACKAGE_DIR
+    if project.content is not None and os.path.lexists(project.content / package):
+        errors.append(MdkError("E-SHAPE", f"The content holds {package}/, the name MUN keeps for a card's Shape "
+                               "package.", "Keep the package out of the content and name its folder with card.shape: "
+                               "the card tool puts it there, checked."))
+    folder = project.shape
+    if folder is None:
+        return errors, warnings, None
+    named = project.card["shape"]
+    if not project.profile["content"]:
+        errors.append(MdkError("E-SHAPE", f"The profile {project.profile['profile']} has no content, and a Shape "
+                               "package is part of a card's content.", "Use a profile with content, or leave out "
+                               "card.shape."))
+    try:
+        found = os.lstat(folder)
+    except FileNotFoundError:
+        found = None
+    if found is None or not stat.S_ISDIR(found.st_mode):
+        errors.append(MdkError("E-SHAPE", f"card.shape names {named}, which is not a folder.",
+                               "Name the folder that holds shape.json; MUN OS's `mun-card shape init <folder>` "
+                               "writes a template."))
+        return errors, warnings, None
+    # Measured with the card's version, as the console's card service writes the package out.
+    result = tools.shape.check_package(tools.source.DirectorySource(folder), version=project.card["version"])
+    used = {"folder": named, "state": result.state,
+            "format": result.shape.get("declared_format") if result.shape else None,
+            "notes": [note.to_dict() for note in result.notes]}
+    # A folder is the package itself, so its state is ready, partial or unused: "none" is a card's
+    # (no mun-shape/ at all), and a folder without shape.json is unused, with the note that says so.
+    if result.state != "ready":
+        # What the console would drop, as MUN OS's card tool lists it when it refuses such a package.
+        lost = "; ".join(f"[{note.code}] {note.where or note.block or 'the package'}" for note in result.notes
+                         if note.level in ("unused", "dropped", "fallback"))
+        how = "in part" if result.state == "partial" else "not at all"
+        if project.card.get("shape_partial"):
+            warnings.append(MdkError("W-SHAPE-PARTIAL", f"A console would use the Shape package in {named} {how}: "
+                                     f"{lost}.", "card.shape_partial makes the card anyway: what is dropped comes "
+                                     "from MUN's own look."))
+        else:
+            errors.append(MdkError("E-SHAPE", f"A console would use the Shape package in {named} {how}: {lost}.",
+                                   "Fix what is listed (MUN OS's `mun-card shape check <folder>` says why each is "
+                                   "dropped), or set card.shape_partial = true to make the card with what is used."))
+    return errors, warnings, used
+
+
 def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
     """Everything mdk checks for a project. Returns a report:
     {"ok", "errors", "warnings", "entry", "content", "card"}."""
@@ -283,6 +339,9 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
             "Use it to try a build early. What it promises may change, and a disk for it cannot be made "
             "until a released MUN OS accepts it."))
     errors += check_saves(project, mun_os)
+    shape_errors, shape_warnings, shape = check_shape(project, mun_os)
+    errors += shape_errors
+    warnings += shape_warnings
     try:
         of_engine = new.ENGINES[new.engine_of(project.directory)].data
     except MdkError as unknown:          # which kind of project this is cannot be told: nothing passes on a guess
@@ -328,7 +387,8 @@ def check_project(project: Project, mun_os: Path) -> Dict[str, Any]:
             warnings.append(MdkError(
                 "W-CARD-SIZE", f"The entry and content take {need / MIB:.1f} MiB of a {size_mib} MiB card.",
                 "Leave room for the file system and the saves: raise card.size_mib."))
-    return {"ok": not errors, "errors": errors, "warnings": warnings, "entry": entry, "content": content, "card": card}
+    return {"ok": not errors, "errors": errors, "warnings": warnings, "entry": entry, "content": content, "card": card,
+            "shape": shape}
 
 
 def render(report: Dict[str, Any]) -> str:
@@ -347,6 +407,11 @@ def render(report: Dict[str, Any]) -> str:
     content = report.get("content") or {}
     if content:
         lines.append(f"content  {content['files']} files, {content['bytes'] / MIB:.2f} MiB")
+    shape = report.get("shape")
+    if shape:
+        lines.append(f"shape    {shape['folder']}: {shape['format'] or 'no format read'}, a console would use "
+                     + {"ready": "all of it", "partial": "part of it", "unused": "none of it"}.get(shape["state"],
+                                                                                                 "nothing"))
     for finding in report["warnings"] + report["errors"]:
         lines.append(finding.render())
     lines.append("check: " + ("passed" if report["ok"] else f"{len(report['errors'])} error(s)")

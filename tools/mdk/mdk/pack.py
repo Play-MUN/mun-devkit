@@ -45,6 +45,10 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
         if card.get(option):
             value = str(project.path(card[option])) if option == "cover" else card[option]
             command.append(f"--{option}={value}")
+    if project.shape is not None:                 # checked above, by MUN OS's own rule
+        command.append(f"--shape={project.shape}")
+        if card.get("shape_partial"):
+            command.append("--shape-partial")
     created = subprocess.run(  # nosec B603: this Python and the pinned card tool, no shell; values go as --name=VALUE or absolute paths
         command, capture_output=True, text=True, check=False)
     print(created.stdout, end="")
@@ -85,6 +89,14 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
     # does not tell editions yet says nothing of it, and neither does the record.
     if isinstance(seen.get("edition"), str):
         record["edition"] = seen["edition"]
+    if project.shape is not None:
+        # The package as a console reads it from the card itself, which must be what was checked.
+        on_card = seen.get("shape") or {"state": "none"}
+        if on_card["state"] != report["shape"]["state"]:
+            raise MdkError("E-SHAPE", f"The Shape package reads from the card as {on_card['state']}, and its folder "
+                           f"was checked as {report['shape']['state']}: the card does not carry what was checked.",
+                           "Run `mdk pack` again; MUN OS's `mun-card shape check` on the image says what it finds.")
+        record["shape"] = on_card
     record_path = project.output / f"{project.name}.card.json"
     record_path.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     print(f"card     {project.image}")
@@ -93,5 +105,7 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
           f"v{record['card']['version']}, {record['card']['profile']}, entry {record['card']['entry']}")
     if "edition" in record:
         print(f"         edition {record['edition']}")
+    if "shape" in record:
+        print(f"         Shape {record['shape'].get('format')}, {record['shape']['state']}")
     print(f"record   {record_path}")
     return record
