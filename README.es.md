@@ -237,6 +237,10 @@ entre ambos puede dejar el disco nuevo junto al registro anterior, que
 nombra otro `image_sha256`, y no se contemplan dos empaquetados del mismo
 proyecto a la vez.
 
+Si `mdk pack` no puede borrar la imagen anterior después de colocar la
+imagen nueva y su registro, el empaquetado termina con éxito. El aviso
+`W-CARD-CLEANUP` indica dónde encontrar la imagen anterior.
+
 Un juego que escribe sus propios archivos de guardado, y no guarda a través
 de la sesión, dice cuáles son en `mun-project.toml`, con las cuatro claves
 del manifiesto de la tarjeta y su mismo significado (`docs/saves.md` de

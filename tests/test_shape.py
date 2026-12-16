@@ -11,6 +11,7 @@ package is not used at all). What a console would use of a card is asked of
 MUN OS's tool on the image, apart from mdk."""
 
 import hashlib
+import io
 import importlib
 import json
 import os
@@ -411,6 +412,31 @@ class Pack(Scratch):
         self.assertTrue(image.is_file() and not image.is_symlink())
         record = json.loads(image.with_name("hello-mun.card.json").read_text())
         self.assertEqual(record["image_sha256"], now["hello-mun.img"])
+
+    def test_a_cleanup_error_keeps_the_new_pair_and_names_the_earlier_image(self):
+        target = self.project_copy()
+        earlier = self.packed(target)
+        image = target / "build" / "hello-mun.img"
+        record = image.with_suffix(".card.json")
+        left = []
+        unlink = Path.unlink
+
+        def fail_cleanup(path, *args, **kwargs):
+            if path.name == "earlier" and path.parent.name.startswith(".mdk-pack-"):
+                left.append(path)
+                raise OSError(5, "Input/output error")
+            return unlink(path, *args, **kwargs)
+
+        with mock.patch.object(Path, "unlink", fail_cleanup), mock.patch.object(sys, "stderr", io.StringIO()) as err:
+            report = pack.pack(project.load(target, MUN_OS), MUN_OS)
+        self.assertEqual(len(left), 1)
+        self.assertEqual(hashlib.sha256(left[0].read_bytes()).hexdigest(), earlier[image.name])
+        digest = hashlib.sha256(image.read_bytes()).hexdigest()
+        self.assertNotEqual(digest, earlier[image.name])
+        self.assertEqual(report["image_sha256"], digest)
+        self.assertEqual(json.loads(record.read_bytes())["image_sha256"], digest)
+        self.assertIn("W-CARD-CLEANUP", err.getvalue())
+        self.assertIn(str(left[0]), err.getvalue())
 
     def test_a_record_that_cannot_be_put_in_place_brings_the_earlier_disk_back(self):
         for first in (False, True):

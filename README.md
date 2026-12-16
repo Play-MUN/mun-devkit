@@ -221,6 +221,10 @@ that stops between them can leave the new disk beside the earlier record,
 which names another `image_sha256`, and two packs of the same project at
 once are not provided for.
 
+If `mdk pack` cannot remove the previous image after installing the new
+image and its record, the command still succeeds. The `W-CARD-CLEANUP`
+warning shows where to find the previous image.
+
 A game that writes its own save files, and does not save through the
 session, says which files they are in `mun-project.toml`, with the four
 keys of the card's manifest and their meanings (MUN OS's `docs/saves.md`,

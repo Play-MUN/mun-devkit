@@ -74,6 +74,7 @@ fails if `mdk` can say a code that is not here.
 | `E-CARD-TOOL` | MUN OS's own tool refused to make the disk; its reason is printed |
 | `E-CARD-INVALID` | The disk was made and a console would refuse it, or it changed while MUN OS's card tool was reading it back. The first is a defect of the devkit: please report it. The last disk and its record are left as they were |
 | `E-CARD-WRITE` | The disk was made and checked, and it or its record could not be put in place in `build/`. The earlier disk is brought back; if even that fails, the message says where the earlier disk, or the new one, is. A disk path held by something other than a file (a folder, a link) is refused before anything moves, and left as it is |
+| `W-CARD-CLEANUP` | The new image and its record are in place and the pack succeeded, but the previous image could not be removed: the remark says where it is. Check it before deleting it |
 
 ## A session in the simulator
 

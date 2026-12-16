@@ -61,6 +61,8 @@ the README's [status](README.md#status).
   they were (`E-CARD-WRITE` when the record cannot follow the disk). A
   disk path held by a folder or a link is refused before anything moves,
   and left as it is (`E-CARD-WRITE`).
+- If cleanup fails after the new image and its record are in place,
+  `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
 - `mdk pack` makes no disk for a beta profile (`E-PROFILE-BETA`).
 
 ### Simulator

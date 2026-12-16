@@ -19,6 +19,7 @@ import os
 import shutil
 import stat
 import subprocess  # nosec B404: runs MUN OS's card tool from the pinned checkout
+import sys
 import tempfile
 from pathlib import Path
 from typing import Any, Dict, Optional
@@ -57,7 +58,8 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
         written.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         _put_in_place(made, written, project.image, record_path, aside)
     finally:
-        # Gone with the pack, unless it holds the earlier disk that could not be put back (the error says so).
+        # Gone with the pack, unless it holds the earlier disk: one that could not be put back (the error
+        # says so) or not removed once the new pair was in place (the W-CARD-CLEANUP remark says so).
         if not os.path.lexists(aside):
             shutil.rmtree(work, ignore_errors=True)
     print(f"card     {project.image}")
@@ -77,10 +79,12 @@ def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: P
     earlier disk is moved aside first and brought back if the record cannot
     follow. Only a regular file at the disk path is taken for an earlier
     disk: anything else there (a folder, a link, whatever it names) is
-    refused before anything moves, and left as it is. Two moves are not one:
-    a computer that stops between them leaves the new disk beside the earlier
-    record, which names another image_sha256; and two packs of one project
-    at once are not provided for."""
+    refused before anything moves, and left as it is. Once both are in place
+    the pack stands: an earlier disk that cannot then be removed is left
+    where it was moved, and a warning (W-CARD-CLEANUP) says where. Two moves
+    are not one: a computer that stops between them leaves the new disk
+    beside the earlier record, which names another image_sha256; and two
+    packs of one project at once are not provided for."""
     moved = placed = False
     try:
         if _earlier_disk(image):
@@ -104,7 +108,21 @@ def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: P
                        f"record ({exc.strerror or exc}). The last disk and its record are as they were.",
                        f"Check that {image.parent} can be written to, then run `mdk pack` again.") from exc
     if moved:
-        aside.unlink()
+        _drop_earlier(aside)
+
+
+def _drop_earlier(aside: Path) -> None:
+    """Remove the earlier disk once the new one and its record are both in
+    place. This is only cleanup: a failure undoes nothing and is not an
+    error. It is said on standard error (W-CARD-CLEANUP) with where that
+    disk is, and pack() keeps its folder for it."""
+    try:
+        aside.unlink(missing_ok=True)
+    except OSError as exc:
+        print(MdkError("W-CARD-CLEANUP", f"The new image and its record are in place; the previous image could not "
+                       f"be removed ({exc.strerror or exc}) and is at {aside}.",
+                       "Delete it, with the folder that holds it, once you no longer need it.").render(),
+              file=sys.stderr)
 
 
 def _earlier_disk(image: Path) -> bool:
