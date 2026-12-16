@@ -35,13 +35,14 @@ checks both.
 
 All of it comes without warranty, as each licence says.
 
-## Making a game and publishing it on a MUN Disk are two things
+## Making a game and publishing it as an official MUN release are two things
 
 - **The devkit is free.** Anyone may make, test and distribute their games
   with it, at no charge.
-- **An official MUN Disk is a service.** Its signing, its manufacture and
-  its physical edition go with a publishing agreement of their own with
-  Play MUN. These licences neither grant that nor say what its terms are.
+- **An official MUN release is a service.** Its signing, and a physical
+  edition when there is one, go with a publishing agreement of their own
+  with Play MUN. These licences neither grant that nor say what its terms
+  are.
 
 The MUN and Play MUN names and logos are not licensed by any of the three
 licences; their terms are in [NAME-AND-LOGO.txt](../NAME-AND-LOGO.txt).

@@ -7,19 +7,20 @@
 
 Tools for making and porting games for MUN™: a host tool (`mdk`), a small
 static C client for what a console gives a game, a session simulator, and a
-sample that goes from source to a Game Card image.
+sample that goes from source to the image a console runs.
 
 A MUN game is an ordinary AArch64 Linux program that follows a few contracts
-of [MUN OS](https://github.com/Play-MUN/mun-os): a card with a manifest, a
-runtime profile, facts in the environment, and saves the console writes to
-the card. The devkit does not replace or wrap those contracts. It reuses
-MUN OS's own card tool and validator, so a card `mdk` makes is a card the
-console's code has already read.
+of [MUN OS](https://github.com/Play-MUN/mun-os): a manifest that describes
+it, a runtime profile, facts in the environment, and saves the console keeps
+for it. The devkit does not replace or wrap those contracts. It reuses MUN
+OS's own tool and validator for the game's image, so an image `mdk` makes is
+one the console's code has already read.
 
-**MUN Disk** and **Game Card** are one thing: MUN Disk is the name of the
-console's medium, the product a player holds; Game Card is what its format
-and its tools call it, and so do these pages when they speak of the image,
-the manifest or the card tool.
+These pages call a game by its title, and the file it reaches a console in
+by what it is: with the MUN OS this devkit is checked against, the disk
+image `mdk pack` writes, `build/NAME.img`. The format keeps its technical
+names as MUN OS spells them: a manifest's `[card]` table, `MUN_CARD_ID`, the
+`mun-card` tool and the record `NAME.card.json`.
 
 ## The project
 
@@ -29,10 +30,10 @@ repositories:
 
 | | |
 | --- | --- |
-| [MUN OS](https://github.com/Play-MUN/mun-os) | The console's open operating system. It runs on your computer in QEMU, and a card made with the devkit goes into it |
+| [MUN OS](https://github.com/Play-MUN/mun-os) | The console's open operating system. It runs on your computer in QEMU, and a game packed with the devkit runs in it |
 | [Running a game](https://github.com/Play-MUN/mun-os/blob/main/docs/runtime.md) | The session a game gets: its runtime profile, its environment, how it ends |
 | [Saves](https://github.com/Play-MUN/mun-os/blob/main/docs/saves.md) | What a save is, the service that writes it and every code it answers with |
-| [Game Cards](https://github.com/Play-MUN/mun-os/blob/main/docs/game-cards.md) | The card's format, its manifest and the card tool |
+| [The game's image](https://github.com/Play-MUN/mun-os/blob/main/docs/game-cards.md) | Its format, its manifest and the tool that makes it (`mun-card`) |
 | [Bring a game to MUN](https://github.com/Play-MUN/mun-os/blob/main/docs/guides/port-a-game.md) | MUN OS's own guide to porting a game, step by step |
 
 Those pages are the contracts; this repository follows them and says which
@@ -483,8 +484,9 @@ Three licences, by where each part ends up ([licensing](docs/licensing.md)):
 - the samples, the engine add-ons and what `mdk new` copies, under
   [MIT No Attribution](LICENSES/MIT-0.txt): yours to use as you like.
 
-The devkit is free to make, test and distribute games with. Publishing on
-an official MUN Disk is a separate service with its own agreement, and the
+The devkit is free to make, test and distribute games with. Publishing a
+game as an official MUN release is a separate service with its own
+agreement, and the
 MUN and Play MUN names and logos are not licensed
 ([NAME-AND-LOGO.txt](NAME-AND-LOGO.txt)).
 [docs/third-party.md](docs/third-party.md) lists what the devkit uses.

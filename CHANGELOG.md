@@ -53,6 +53,12 @@ the README's [status](README.md#status).
 
 ### Cards
 
+- The devkit's pages, the samples' screens and the client's header no
+  longer say "Game Card" or "MUN Disk": a game is called by its title, its
+  file by what it is (with this MUN OS, the image `mdk pack` writes), and
+  the samples say "PROGRESS SAVED" and "PROGRESS RESTORED". The technical
+  names stay: `[card]`, `MUN_CARD_ID`, `mun-card`, `NAME.card.json` and the
+  error codes.
 - The record carries the card's edition when the MUN OS in use gives one.
 - A project's directory saves and its Shape package go on the card. The
   Shape package is the copy that was checked, compared byte for byte on the

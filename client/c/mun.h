@@ -4,7 +4,7 @@
 /* mun.h — static client for the contracts MUN OS gives a game session.
  *
  * It covers what a console implements today: the session's facts (environment
- * variables) and single-object saves on the Game Card (docs/runtime.md and
+ * variables) and single-object saves the console keeps (docs/runtime.md and
  * docs/saves.md in MUN OS). Compile mun.c into the game; there is no shared
  * library and no ABI promise beyond this source. The compatibility surface is
  * the console's wire contract, which this file follows.
