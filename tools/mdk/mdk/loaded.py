@@ -85,6 +85,12 @@ def promised_packages(roots: List[str]) -> Optional[Set[str]]:
 def package_of(path: str) -> Optional[str]:
     """The package a file belongs to, or None. Debian records a library
     under /usr even when it is opened through the /lib link."""
+    # A relative path names a file only from the loader's working directory
+    # when it loaded it, which the simulator does not know; `dpkg -S` would
+    # match it by suffix, and a game's own copy could be taken for the
+    # system's. Its owner is not known, and is not guessed.
+    if not Path(path).is_absolute():
+        return None
     for candidate in (path, "/usr" + path, str(Path(path).resolve())):
         for line in (_query("dpkg", "-S", candidate) or "").splitlines():
             # "libc6:arm64: /usr/lib/...". A line about a diversion names no owner.
@@ -99,8 +105,10 @@ def judge(paths: List[str], profile: Dict[str, Any]) -> Dict[str, Any]:
     `loaded` is what was observed. With a package database each one is then
     placed: nothing is said of one whose package the profile's packages
     bring; `outside_profile` lists those of another package; `unplaced`
-    lists those no package owns, or whose owner could not be asked: they are
-    not known to be promised, and not known to be missing either."""
+    lists those whose owning package could not be verified (none owns them,
+    the loader named them by a relative path, or the database could not be
+    asked): they are not known to be promised, and not known to be missing
+    either."""
     names = [Path(path).name for path in paths]
     if not paths:
         # The loader said nothing: a static program, or no report was written.
@@ -132,7 +140,10 @@ def describe(account: Dict[str, Any], profile: str) -> List[str]:
             "promises: a console may not have it"
         )
     for name in account["unplaced"]:
-        lines.append(f"    W-LIB-UNPLACED {name} belongs to no package here: mdk cannot say whether a console has it")
+        lines.append(
+            f"    W-LIB-UNPLACED {name}: mdk could not verify the package that owns it, and cannot say "
+            "whether a console has it"
+        )
     if not account["outside_profile"] and not account["unplaced"]:
         lines.append(f"    all of them are among what {profile} promises")
     return lines

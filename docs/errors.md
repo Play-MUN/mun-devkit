@@ -88,7 +88,7 @@ fails if `mdk` can say a code that is not here.
 | `E-SIM-NOT-DONE` | The game or its display server stopped before the simulator could trigger `--lose-display`. This can also happen during a screenshot after the game signals readiness. The game's own result is kept, and `mdk sim` ends with status 4, or with 3 if the game failed |
 | `E-SIM-SCREENSHOT` | `--screenshot` cannot be met: it names a folder or a file in something that is not one, the profile has no display server, or the picture was not taken (the game ended before it said it was ready, the tool failed, wrote something that is not a whole PNG, or did not answer). A destination refused before the session ends `mdk sim` with status 1; a picture not taken ends it with 4. Either way the file named is left as it was |
 | `E-START` | The game could not be started |
-| `W-LIB-UNPLACED` | With `mdk sim --libraries`: the game loaded a library that no package of the SDK environment owns (one of the game's own, or one from a path of its own). `mdk` cannot say whether a console has it |
+| `W-LIB-UNPLACED` | With `mdk sim --libraries`: the game loaded a library whose owning package `mdk` could not verify in the SDK environment: none owns it (one of the game's own, or one from a path of its own), or the loader named it by a relative path, which is not matched by name. `mdk` cannot say whether a console has it |
 | `W-LIB-LOADED` | With `mdk sim --libraries`: while it ran, the game loaded a library the profile does not promise. It was found only because the SDK environment has more in it than a console |
 
 ## How `mdk sim` ends
