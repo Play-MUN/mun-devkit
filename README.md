@@ -18,8 +18,9 @@ one the console's code has already read.
 
 These pages call a game by its title, and the file it reaches a console in
 by what it is: the game package `build/NAME.mun` that `mdk pack` writes
-with a MUN OS that reads them, and with v0.1.0-dev.5, the revision this
-devkit is checked against, the disk image `build/NAME.img`. The format keeps its technical
+with a MUN OS that reads them, as v0.1.0-dev.6, the revision this devkit is
+checked against, does; with v0.1.0-dev.5, the disk image `build/NAME.img`.
+The format keeps its technical
 names as MUN OS spells them: a manifest's `[card]` table, `MUN_CARD_ID`, the
 `mun-card` tool and the record `NAME.card.json`.
 
@@ -53,11 +54,12 @@ and not accepted: it may change, and no disk is made for it.
 | Part | State | Not yet seen on a console |
 | --- | --- | --- |
 | `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | A disk `mdk pack` made, started from a console's reader |
-| MUN OS followed | **Available**: v0.1.0-dev.5 (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
+| MUN OS followed | **Available**: v0.1.0-dev.6, a development revision on MUN OS's `dev` branch, not yet tagged as a release (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
 | Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written to a real card |
 | Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS names them after v0.1.0-dev.5 ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a real card, the first picture on screen |
 | Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, put on the card, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or a card taken out |
 | A MUN Shape package (`card.shape`) | **Available**: judged by the checker a console reads it with; the copy that was checked is the one on the card ([more](#the-card)) | How a console draws it |
+| A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`) and the front display (`[front_display]`, `MUN_DISPLAY_SOCKET`), from MUN OS v0.1.0-dev.6 | **Not yet**: `mdk` neither declares nor simulates them, and refuses those tables in `mun-project.toml`. A game made with it is offered Play alone and starts without either variable, as it does on a console | — |
 | Sample `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | **Available**: builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer | A display, sound, a controller |
 | Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | A display, sound, a controller, a real card |
 | Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no disk is made for it ([more](engines/godot/README.md)) | Everything: no disk yet |

@@ -120,7 +120,15 @@ the README's [status](README.md#status).
 
 - `mdk os reference` records a revision of MUN OS that is not released, on
   one computer, and `MDK_OS_REFERENCE=development` checks against it as
-  strictly as against the published pin. The pin is still v0.1.0-dev.5.
+  strictly as against the published pin.
+- The devkit is checked against MUN OS v0.1.0-dev.6, a development
+  revision on MUN OS's `dev` branch not yet tagged as a release
+  (`mun-os.lock.json`), whose card tool writes game packages. The game's own
+  menu and the front display that revision defines are not in the devkit
+  yet: `mdk` refuses their tables, and a game made with it is offered Play
+  alone. The simulator repeats that
+  console's sentences for a save it refuses or a damaged one: it now says
+  "tarjeta" where v0.1.0-dev.5 said "Game Card". The codes are unchanged.
 
 ### Development
 

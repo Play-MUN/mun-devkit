@@ -20,9 +20,9 @@ de la consola ya ha leído.
 
 Estas páginas llaman a un juego por su título, y al archivo con el que llega
 a una consola por lo que es: el paquete del juego `build/NAME.mun` que
-escribe `mdk pack` con un MUN OS que los lee, y con v0.1.0-dev.5, la
-revisión contra la que se comprueba este devkit, la imagen de disco
-`build/NAME.img`. El formato conserva sus nombres técnicos tal como los escribe MUN OS: la tabla
+escribe `mdk pack` con un MUN OS que los lee, como v0.1.0-dev.6, la
+revisión contra la que se comprueba este devkit; con v0.1.0-dev.5, la
+imagen de disco `build/NAME.img`. El formato conserva sus nombres técnicos tal como los escribe MUN OS: la tabla
 `[card]` de un manifiesto, `MUN_CARD_ID`, la herramienta `mun-card` y el
 registro `NAME.card.json`.
 
@@ -57,11 +57,12 @@ cambiar, y no se hace disco para él.
 | Parte | Estado | Aún sin ver en una consola |
 | --- | --- | --- |
 | `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Disponible** en macOS (Apple Silicon) y en Linux ARM64 con un motor de contenedores: cada pull request ejecuta allí el recorrido completo (Ubuntu 24.04). En Linux x86-64 se ejecutan las comprobaciones de ordenador; compilar para una consola necesita allí emulación y no se ha probado | Un disco hecho con `mdk pack`, arrancado desde el lector de una consola |
-| MUN OS seguido | **Disponible**: v0.1.0-dev.5 (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
+| MUN OS seguido | **Disponible**: v0.1.0-dev.6, una revisión de desarrollo de la rama `dev` de MUN OS, aún sin etiqueta de versión (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
 | Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | **Disponible**: probado contra el simulador y contra partidas guardadas tal como las escribe una consola | Guardados escritos en una tarjeta real |
 | Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS después de v0.1.0-dev.5 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, una tarjeta real, la primera imagen en pantalla |
 | Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se ponen en la tarjeta y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o una tarjeta retirada |
 | Un paquete MUN Shape (`card.shape`) | **Disponible**: lo juzga el comprobador con el que lo lee una consola; la copia que se comprobó es la que va en la tarjeta ([más](#la-tarjeta)) | Cómo lo dibuja una consola |
+| El menú propio de un juego (`[menu.ID]`, `MUN_MENU_ENTRY`) y la pantalla frontal (`[front_display]`, `MUN_DISPLAY_SOCKET`), desde MUN OS v0.1.0-dev.6 | **Todavía no**: `mdk` no los declara ni los simula, y rechaza esas tablas en `mun-project.toml`. Un juego hecho con él solo ofrece Jugar y arranca sin ninguna de las dos variables, como en una consola | — |
 | Ejemplo `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | **Disponible**: compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa | Una pantalla, el sonido, un mando |
 | Godot 3 (`engines/godot3`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Disponible**, con una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, se empaqueta, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador ([más](engines/godot3/README.md)) | Una pantalla, el sonido, un mando, una tarjeta real |
 | Godot 4.7.2 (`engines/godot`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Beta**: una sola versión exacta, 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Un juego de Godot 4 necesita un servidor de pantalla, que solo da el perfil beta de abajo: no se hace disco para él ([más](engines/godot/README.md)) | Todo: todavía sin disco |
