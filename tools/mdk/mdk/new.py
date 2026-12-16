@@ -364,7 +364,7 @@ def notes(found: project.Project) -> List[str]:
     if found.profile["stage"] == "accepted":
         return []
     return [f"The profile {found.profile['profile']} is a beta ({found.profile['status']}): this project can be "
-            "built, checked and simulated, and `mdk pack` refuses it until a released MUN OS has the profile.",
+            "built, checked and simulated, and `mdk pack` refuses it until MUN OS has the profile.",
             "The simulator draws with software: it shows that the game runs, never how fast a console runs it."]
 
 

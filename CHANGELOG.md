@@ -48,8 +48,8 @@ the README's [status](README.md#status).
 - A runtime profile is one record in `contracts/profiles/`, which also says
   its stage, the packages it promises and the environment of a session.
 - A beta profile, `linux-arm64-wayland-v0`: a display server and Vulkan
-  1.3, as MUN OS has proposed it and not accepted it. A project can be
-  built and checked against it (`W-PROFILE-BETA`).
+  1.3, the devkit's own early reading of a profile MUN OS does not have
+  yet. A project can be built and checked against it (`W-PROFILE-BETA`).
 
 ### Cards
 

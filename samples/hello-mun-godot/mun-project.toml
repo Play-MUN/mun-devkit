@@ -11,7 +11,7 @@ id = "mun.hellogodot"
 title = "MUN Hello (Godot)"
 version = "0.1.0"
 # A Godot 4 game draws through a display server. The profile that gives it
-# one is a beta: MUN OS has proposed it and not accepted it yet.
+# one is a beta: MUN OS does not have it yet.
 profile = "linux-arm64-wayland-v0"
 size_mib = 64
 accent = "#E39A63"
