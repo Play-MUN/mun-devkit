@@ -12,7 +12,10 @@ root=$(cd "$here/../.." && pwd)
 pin() { sed -n "s/^$1=//p" "$here/engine.pin"; }
 frt=$(pin frt)
 base=$(pin base)
-[ -n "$frt" ] && [ -n "$base" ] || { echo "engine.pin: frt and base are needed" >&2; exit 1; }
+if [ -z "$frt" ] || [ -z "$base" ]; then
+    echo "engine.pin: frt and base are needed" >&2
+    exit 1
+fi
 dest=$root/.local/godot3/$frt
 mkdir -p "$dest"
 cd "$dest"

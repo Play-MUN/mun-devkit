@@ -31,7 +31,10 @@ sums=
 for part in godot frt; do
     url=$(pin "${part}_source")
     sha512=$(pin "sha512_${part}_source")
-    [ -n "$url" ] && [ -n "$sha512" ] || { echo "engine.pin: ${part}_source and sha512_${part}_source are needed" >&2; exit 1; }
+    if [ -z "$url" ] || [ -z "$sha512" ]; then
+        echo "engine.pin: ${part}_source and sha512_${part}_source are needed" >&2
+        exit 1
+    fi
     # A download takes its name only once verified: a wrong one is never left to be found again.
     if [ ! -f "$src/$part.tar.gz" ]; then
         curl -fsSL -o "$src/$part.tar.gz.part" "$url"
