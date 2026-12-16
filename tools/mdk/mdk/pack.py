@@ -44,12 +44,12 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
     report = checks.check_project(project, mun_os, snapshot)
     print(checks.render(report))
     if not report["ok"]:
-        raise MdkError("E-CHECK", "The card was not made: the build does not pass mdk's checks.",
+        raise MdkError("E-CHECK", "The game's image was not made: the build does not pass mdk's checks.",
                        "Fix the errors above and run `mdk pack` again.")
     if project.profile["stage"] != "accepted":
-        raise MdkError("E-PROFILE-BETA", f"No disk can be made for the profile {project.profile['profile']} yet: "
+        raise MdkError("E-PROFILE-BETA", f"No image of the game can be made for the profile {project.profile['profile']} yet: "
                        f"{project.profile['status']}.",
-                       "Build, check and simulate against it meanwhile; the disk comes when a released MUN OS has it.")
+                       "Build, check and simulate against it meanwhile; the image comes when a released MUN OS has it.")
     target = output_file(project, mun_os)
     project.output.mkdir(parents=True, exist_ok=True)
     record_path = project.output / f"{project.name}.card.json"
@@ -170,12 +170,12 @@ def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: P
             elif placed:
                 image.unlink()
         except OSError as again:
-            where = f"the earlier disk is in {aside}" if moved else f"the new disk is at {image} with no record"
-            raise MdkError("E-CARD-WRITE", f"The disk was made and checked, and could not be put in place with its "
+            where = f"the earlier image is in {aside}" if moved else f"the new image is at {image} with no record"
+            raise MdkError("E-CARD-WRITE", f"The image was made and checked, and could not be put in place with its "
                            f"record ({exc.strerror or exc}); undoing that failed too ({again.strerror or again}): "
                            f"{where}.", "Put it back by hand, or remove it, then run `mdk pack` again.") from exc
-        raise MdkError("E-CARD-WRITE", f"The disk was made and checked, and could not be put in place with its "
-                       f"record ({exc.strerror or exc}). The last disk and its record are as they were.",
+        raise MdkError("E-CARD-WRITE", f"The image was made and checked, and could not be put in place with its "
+                       f"record ({exc.strerror or exc}). The last image and its record are as they were.",
                        f"Check that {image.parent} can be written to, then run `mdk pack` again.") from exc
     if moved:
         _drop_earlier(aside)
@@ -206,9 +206,9 @@ def _earlier_disk(image: Path) -> bool:
     except FileNotFoundError:
         return False
     if not stat.S_ISREG(previous.st_mode):
-        raise MdkError("E-CARD-WRITE", f"The disk path {image} holds something other than a file (such as a "
+        raise MdkError("E-CARD-WRITE", f"The image's path {image} holds something other than a file (such as a "
                        "folder or a link); mdk does not replace it.",
-                       f"Move or rename {image.name} in {image.parent}, then run `mdk pack` again: the disk "
+                       f"Move or rename {image.name} in {image.parent}, then run `mdk pack` again: the image "
                        "always goes to build/, named after the project.")
     return True
 
@@ -242,7 +242,7 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
         command, capture_output=True, text=True, check=False)
     print(created.stdout, end="")
     if created.returncode != 0:
-        raise MdkError("E-CARD-TOOL", "MUN OS's card tool refused to make the card.",
+        raise MdkError("E-CARD-TOOL", "MUN OS's card tool refused to make the game's image.",
                        "Its message is above; the codes are listed in MUN OS's docs/game-cards.md.",
                        (created.stderr or created.stdout).strip())
     inspected = subprocess.run(  # nosec B603: this Python and the pinned checkout's card tool, no shell, on the image just made

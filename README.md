@@ -34,12 +34,14 @@ repositories:
 | | |
 | --- | --- |
 | [MUN OS](https://github.com/Play-MUN/mun-os) | The console's open operating system. It runs on your computer in QEMU, and a game packed with the devkit runs in it |
-| [Running a game](https://github.com/Play-MUN/mun-os/blob/main/docs/runtime.md) | The session a game gets: its runtime profile, its environment, how it ends |
-| [Saves](https://github.com/Play-MUN/mun-os/blob/main/docs/saves.md) | What a save is, the service that writes it and every code it answers with |
-| [The game's image](https://github.com/Play-MUN/mun-os/blob/main/docs/game-cards.md) | Its format, its manifest and the tool that makes it (`mun-card`) |
-| [Bring a game to MUN](https://github.com/Play-MUN/mun-os/blob/main/docs/guides/port-a-game.md) | MUN OS's own guide to porting a game, step by step |
+| [Running a game](https://github.com/Play-MUN/mun-os/blob/dev/docs/runtime.md) | The session a game gets: its runtime profile, its environment, how it ends |
+| [Saves](https://github.com/Play-MUN/mun-os/blob/dev/docs/saves.md) | What a save is, the service that writes it and every code it answers with |
+| [The game's image](https://github.com/Play-MUN/mun-os/blob/dev/docs/game-cards.md) | Its format, its manifest and the tool that makes it (`mun-card`) |
+| [The library](https://github.com/Play-MUN/mun-os/blob/dev/docs/library.md) | Experimental in v0.1.0-dev.6: game packages taken from the console or from a microSD, their edition and where their saves are kept |
+| [Bring a game to MUN](https://github.com/Play-MUN/mun-os/blob/dev/docs/guides/port-a-game.md) | MUN OS's own guide to porting a game, step by step |
 
-Those pages are the contracts; this repository follows them and says which
+Those pages are the contracts as they stand on MUN OS's `dev` branch, where
+v0.1.0-dev.6 is prepared; this repository follows them and says which
 revision it was checked against (`mun-os.lock.json`).
 
 ## Status
@@ -47,22 +49,23 @@ revision it was checked against (`mun-os.lock.json`).
 Early. Everything listed here has been seen on computers (the checks, the
 build environment, the session simulator) and nothing on a console's
 hardware: the last column says what each part still needs a console for.
-**Available** follows the contracts of a released MUN OS and is part of
-every pull request's checks. **Beta** follows a profile MUN OS has proposed
-and not accepted: it may change, and no disk is made for it.
+**Available** follows the contracts of the MUN OS revision this devkit is
+checked against (`mun-os.lock.json`) and is part of every pull request's
+checks. **Beta** follows a profile MUN OS has proposed
+and not accepted: it may change, and no image of the game is made for it.
 
 | Part | State | Not yet seen on a console |
 | --- | --- | --- |
-| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | A disk `mdk pack` made, started from a console's reader |
+| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | An image `mdk pack` made, started on a console |
 | MUN OS followed | **Available**: v0.1.0-dev.6, a development revision on MUN OS's `dev` branch, not yet tagged as a release (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
-| Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written to a real card |
-| Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS names them after v0.1.0-dev.5 ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a real card, the first picture on screen |
-| Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, put on the card, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or a card taken out |
+| Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written on a console |
+| Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS names them after v0.1.0-dev.5 ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a console's storage, the first picture on screen |
+| Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, written into the game's manifest, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or storage taken out |
 | A MUN Shape package (`card.shape`) | **Available**: judged by the checker a console reads it with; the copy that was checked is the one on the card ([more](#the-card)) | How a console draws it |
 | A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`) and the front display (`[front_display]`, `MUN_DISPLAY_SOCKET`), from MUN OS v0.1.0-dev.6 | **Not yet**: `mdk` neither declares nor simulates them, and refuses those tables in `mun-project.toml`. A game made with it is offered Play alone and starts without either variable, as it does on a console | — |
 | Sample `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | **Available**: builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer | A display, sound, a controller |
-| Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | A display, sound, a controller, a real card |
-| Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no disk is made for it ([more](engines/godot/README.md)) | Everything: no disk yet |
+| Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | A display, sound, a controller, a console's storage |
+| Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no image of the game is made for it ([more](engines/godot/README.md)) | Everything: no image yet |
 | A display server and Vulkan 1.3 (profile `linux-arm64-wayland-v0`, off unless a project names it) | **Beta**: MUN OS has proposed, and not accepted, a profile in which a game draws through a display server and may use Vulkan 1.3. A project that names it can be built and checked against the devkit's reading of it, and `mdk sim --container` gives its session a display server of its own (Weston, with no screen) and a software Vulkan device: `samples/hello-vulkan` and the Godot 4 sample draw there, and the display server's own screenshot shows it. `mdk pack` refuses it (`E-PROFILE-BETA`). OpenGL and the profiles a released MUN OS has are unchanged | A console's GPU, its driver and its speed: nothing about them is known from this |
 | Other engines | Nothing yet | |
 
@@ -79,11 +82,13 @@ say they are measured in virtual machines only.
   `MUN_OS_DIR` name another checkout, and `../mun-os` beside the devkit is
   used when there is no other. `mdk` reports the revision it finds and says
   when it differs from the pinned one.
-- e2fsprogs 1.47 or later, to make card images (macOS: `brew install e2fsprogs`).
+- e2fsprogs 1.47 or later, to make the game's image (macOS: `brew install e2fsprogs`).
+- Git, which `mdk os fetch` clones MUN OS with.
 - A container runtime that runs `linux/arm64` (`docker`), to build for a
   console. On an ARM64 computer the build runs natively.
 
-`./mdk doctor` checks each of these and says what to do about a missing one.
+`./mdk doctor` checks Python, MUN OS's tools, e2fsprogs and the container
+runtime, and says what to do about a missing one.
 
 ## From nothing to a saved game
 
@@ -112,8 +117,11 @@ writes game packages, that is `build/NAME.mun`, the file a console takes
 from its library (MUN OS's `docs/library.md`); its name must follow the
 console's rule, which `mdk pack` asks of that tool before writing anything
 (`E-PACKAGE-NAME`). With v0.1.0-dev.5 it is the disk image `build/NAME.img`.
-The record, `build/NAME.card.json`, names the file it describes and its
-SHA-256.
+The record, `build/NAME.card.json`, names the file it describes, its
+SHA-256 and, when the MUN OS in use gives it, the game's edition
+([below](#the-card)). A project packed with one revision and then with the
+other keeps one image: once the new one is in place, the earlier file of
+the other kind is removed if it is still the one the last record names.
 
 `mdk new` copies the native sample under the project's name (`--engine
 godot3` or `--engine godot4` copies that engine's sample instead); from then
@@ -130,13 +138,17 @@ it is not a defect, marked on its own line with the rule and the reason
 sources are compiled with the compiler's analyser in the build environment
 and give no warning.
 
-To try the game on a console that reads game packages, copy `NAME.mun`
-into a folder named `MUN` at the root of an exFAT microSD and open
-**Games** (MUN OS's `docs/library.md`). With v0.1.0-dev.5, in MUN OS's
-virtual console, from the MUN OS checkout (`.local/mun-os` after `mdk os
-fetch`): `./mun get`, `./mun dev run --window`, then `./mun dev vm dev
-card-attach NAME` with the image copied to its `.local/gamecards/NAME.img`
-(MUN OS's `docs/getting-started.md`).
+To try the game in MUN OS's virtual console, start one as MUN OS's
+`docs/getting-started.md` says, from its checkout (`.local/mun-os` after
+`mdk os fetch`), copy the image to its `.local/gamecards/NAME.img` (a
+`NAME.mun` is the same image) and put it in with `./mun dev vm play
+card-attach NAME`, or start with `./mun play --card NAME`. Played that way
+it is a whole card, and its save is kept on that card, with either
+revision. On a console whose library is enabled (experimental in
+v0.1.0-dev.6; MUN OS's `docs/library.md`), copy `NAME.mun` into a folder
+named `MUN` at the root of an exFAT microSD and open **Games**: the save is
+kept on the console, by the package's edition, so a package whose game
+changed is a new edition and starts without saves.
 
 ### Another revision of MUN OS
 
@@ -228,12 +240,12 @@ inputs and the same e2fsprogs give the same image, byte for byte.
 
 Both are made in a folder of the pack's own in `build/` and put in place
 only once the card reads back as it was checked: a pack that is refused or
-fails leaves the last disk and its record as they were. The disk goes
+fails leaves the last image and its record as they were. The image goes
 first and its record after it; if the record cannot follow, the earlier
-disk is brought back (`E-CARD-WRITE`). A disk path held by something
+image is brought back (`E-CARD-WRITE`). An image path held by something
 other than a file, such as a folder or a link, is refused before anything
 moves, and left as it is (`E-CARD-WRITE`). Two moves are not one: a computer
-that stops between them can leave the new disk beside the earlier record,
+that stops between them can leave the new image beside the earlier record,
 which names another `image_sha256`, and two packs of the same project at
 once are not provided for.
 
@@ -300,7 +312,7 @@ mdk sim --container --stop-when saved    # stopped once the card holds a save
 mdk sim --container --stop-when ready    # stopped once the game has created the file named in its MUN_SIM_READY_FILE
 mdk sim --container --libraries          # what the game loads while it runs, and what of it the profile does not promise
 mdk sim --container --screenshot build/screen.png --stop-when ready   # a profile with a display server: its own picture of the screen
-mdk sim --fresh                          # start from a card with no save
+mdk sim --container --fresh              # start with no save
 ```
 
 Without `--fresh` the simulated card keeps its save from one session to the

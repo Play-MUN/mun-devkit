@@ -89,7 +89,7 @@ engines/godot/template/build.sh      # once: the engine, built for MUN
 `game/` is a Godot 4 project that draws with Vulkan through a display
 server. **This is a beta**: MUN OS has proposed the runtime profile it needs
 and has not accepted it. You can build, check and simulate the game today;
-no disk can be made for it yet, and `mdk new` says so before anything else.
+no image of it can be made yet, and `mdk new` says so before anything else.
 
 `mdk new` ends by printing the commands of the next step, written for where
 your project is. The project's own `README.md` has them too.
@@ -126,7 +126,7 @@ With Godot 3 or Godot 4:
 ../mdk sim --container --env "MUN_HELLO_SCRIPT=up save wait quit"
 ```
 
-The first session starts from a disk with no save (`--fresh`). Among its
+The first session starts with no save (`--fresh`). Among its
 lines:
 
 ```text
@@ -170,7 +170,7 @@ The first session above was a clean start on purpose. From now on:
 ../mdk sim --container
 ```
 
-Without `--fresh` the simulated disk (`build/sim-card`) keeps your save from
+Without `--fresh` the simulated save storage (`build/sim-card`) keeps your save from
 one session to the next, as a console's does; `--fresh` empties it to start
 again. Without `MUN_HELLO_SCRIPT` nobody plays for you: the game runs until
 it leaves or you stop it (Ctrl-C), and in the build environment it has no
@@ -182,7 +182,7 @@ With Godot 3, once your game has pictures, sounds or fonts, its pack is
 exported by the Godot editor, not by the devkit: export it (Project > Export
 > Export PCK/Zip) to a file outside `build/`, for example `export/game.pck`,
 and name it in `mun-project.toml` with `run = "make PCK=export/game.pck"`.
-Every `../mdk build` then copies that file into the disk's content, and
+Every `../mdk build` then copies that file into the game's content, and
 `check`, `sim` and `pack` use it; your exported file is never changed.
 Export again whenever the game changes, then build.
 
@@ -207,4 +207,6 @@ fast a console runs it, nor what its GPU and drivers do.
 - Saves from C: the [README](../README.md#saves-from-c). Godot:
   [engines/godot3](../engines/godot3/README.md) and
   [engines/godot](../engines/godot/README.md).
+- Try the package in MUN OS's virtual console, or on a console whose
+  library is enabled: the [README](../README.md#from-nothing-to-a-saved-game).
 - Every code `mdk` can answer with: [errors.md](errors.md).

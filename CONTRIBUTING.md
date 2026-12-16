@@ -102,7 +102,7 @@ engines/godot3/template/build.sh   # the MUN build of the Godot 3 engine (a few 
 engines/godot/template/build.sh    # the MUN build of the Godot 4 engine (a few minutes)
 make dev-tools              # the pinned analysers, into .local/venv
 make check-full             # every test; one that cannot run fails
-make analyse                # pyflakes and bandit
+make analyse                # pyflakes, ruff and bandit
 ```
 
 Pull requests run `make check` on Linux and macOS and `make check-full` on

@@ -46,7 +46,7 @@ here; with the devkit's folder on your `PATH`, write `mdk` instead.
 the devkit this project builds with (`{devkit}` from here).
 
 Day to day it is `build`, `check` and `sim` without `--fresh`: the simulated
-disk in `build/sim-card` keeps the save from one session to the next, and
+save storage in `build/sim-card` keeps the save from one session to the next, and
 `--fresh` empties it to start again.{own}
 """
 
@@ -236,8 +236,8 @@ def create(name: str, directory: Path, title: Optional[str], card_id: Optional[s
     card_id = card_id or "game." + name.replace("-", "")
     if not validate.ID_PATTERN.fullmatch(card_id):
         raise MdkError("E-CARD-ID", f"card.id {card_id!r} is not valid.",
-                       "3 to 64 characters: lowercase letters, digits, '.', '-' or '_'. It names the game's save "
-                       "on every disk: choose it once (for example org.example.star-well).")
+                       "3 to 64 characters: lowercase letters, digits, '.', '-' or '_'. It names the game's saves "
+                       "wherever they are kept: choose it once (for example org.example.star-well).")
     if not title.strip() or len(title) > validate.TITLE_MAX_CHARS or '"' in title or "\\" in title or "\n" in title:
         raise MdkError("E-CARD-TITLE", "The title is empty, too long, or has a quote, backslash or line break.")
     destination = Path(directory)

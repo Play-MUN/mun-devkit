@@ -3,8 +3,8 @@
 
 extends Node
 ## What a MUN console gives a game session, for Godot 4.7: the session's
-## facts, the save the console restored, and acknowledged saves on the Game
-## Card (MUN OS docs/runtime.md and docs/saves.md).
+## facts, the save the console restored, and acknowledged saves the console
+## keeps (MUN OS docs/runtime.md and docs/saves.md).
 ##
 ## Add it as an autoload named `Mun`:
 ##

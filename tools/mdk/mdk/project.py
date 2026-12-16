@@ -5,7 +5,7 @@
 subset MUN OS reads a card's manifest with.
 
     [project]
-    name = "hello-mun"            # also the card image's file name
+    name = "hello-mun"            # also the file name of the game's image
 
     [card]                         # what the card will say; MUN OS validates it
     id = "mun.hello"

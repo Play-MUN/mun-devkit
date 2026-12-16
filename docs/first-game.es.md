@@ -91,7 +91,7 @@ engines/godot/template/build.sh      # una vez: el motor, compilado para MUN
 `game/` es un proyecto de Godot 4 que dibuja con Vulkan a través de un
 servidor gráfico. **Es una beta**: MUN OS ha propuesto el perfil de
 ejecución que necesita y aún no lo ha aceptado. Hoy puedes compilar,
-comprobar y simular el juego; todavía no se puede hacer un disco para él, y
+comprobar y simular el juego; todavía no se puede hacer su imagen, y
 `mdk new` lo dice antes que nada.
 
 `mdk new` termina imprimiendo las órdenes del paso siguiente, escritas para
@@ -131,7 +131,7 @@ Con Godot 3 o Godot 4:
 ../mdk sim --container --env "MUN_HELLO_SCRIPT=up save wait quit"
 ```
 
-La primera sesión parte de un disco sin partida (`--fresh`). Entre sus
+La primera sesión parte sin partida (`--fresh`). Entre sus
 líneas:
 
 ```text
@@ -176,7 +176,7 @@ La primera sesión de arriba partía de cero a propósito. A partir de ahora:
 ../mdk sim --container
 ```
 
-Sin `--fresh`, el disco simulado (`build/sim-card`) conserva tu partida de
+Sin `--fresh`, el almacenamiento simulado de partidas (`build/sim-card`) conserva tu partida de
 una sesión a la siguiente, como el de una consola; `--fresh` lo vacía para
 empezar de nuevo. Sin `MUN_HELLO_SCRIPT` nadie juega por ti: el juego sigue
 hasta que sale o lo detienes (Ctrl-C), y en el entorno de compilación no
@@ -189,7 +189,7 @@ exporta el editor de Godot, no el devkit: expórtalo (Project > Export >
 Export PCK/Zip) a un archivo fuera de `build/`, por ejemplo
 `export/game.pck`, y nómbralo en `mun-project.toml` con `run = "make
 PCK=export/game.pck"`. Cada `../mdk build` copia entonces ese archivo al
-contenido del disco, y `check`, `sim` y `pack` lo usan; tu archivo
+contenido del juego, y `check`, `sim` y `pack` lo usan; tu archivo
 exportado no se modifica nunca. Vuelve a exportar cuando cambie el juego y
 después compila.
 
@@ -216,4 +216,6 @@ controladores.
 - Guardar desde C: el [README](../README.es.md#guardar-desde-c). Godot:
   [engines/godot3](../engines/godot3/README.md) y
   [engines/godot](../engines/godot/README.md).
+- Probar el paquete en la consola virtual de MUN OS, o en una consola con
+  la biblioteca activada: el [README](../README.es.md#de-nada-a-una-partida-guardada).
 - Todos los códigos con los que `mdk` puede responder: [errors.md](errors.md).
