@@ -62,10 +62,21 @@ harden_ld="-pie -Wl,-z,relro -Wl,-z,now -Wl,-z,noexecstack"
 # this macro the headers do not offer them; the optimisation itself stays.
 profile_cc="-U__FAST_MATH__"
 options="platform=frt tools=no arch=arm64 module_webm_enabled=no use_static_cpp=yes progress=no warnings=no"
+# What the build was made from, for the end of build.txt. The container
+# writes it with the rest: on Linux what the container writes in $out
+# belongs to root, and this script cannot add to it afterwards.
+provenance=$(
+    echo "images:"
+    echo "  $base $(docker image inspect -f '{{.Id}}' "$base")"
+    echo "  $image $(docker image inspect -f '{{.Id}}' "$image")"
+    echo "sources:"
+    for key in frt godot godot_source sha512_godot_source frt_source sha512_frt_source; do echo "  $key=$(pin "$key")"; done
+)
 
 docker run --rm --init --platform linux/arm64 --network none \
     -v "mun-godot3-build-$frt:/build" -v "$src:/src:ro" -v "$here/modules:/modules:ro" -v "$out:/out" \
     -e "SUMS=$sums" -e "OPTIONS=$options" -e "HARDEN_CC=$harden_cc $profile_cc" -e "HARDEN_LD=$harden_ld" \
+    -e "PROVENANCE=$provenance" \
     "$image" sh -euc '
 cd /build
 if [ "$(cat .mun-sources 2>/dev/null || true)" != "$SUMS" ]; then
@@ -101,13 +112,7 @@ cp platform/frt/LICENSE /out/licenses/frt-LICENSE.txt
     sed "s/^/  /" /etc/mun-devkit-env
     echo "sha256:"
     (cd /out && sha256sum mun-godot3 mun-godot3-debug | sed "s/^/  /")
+    printf "%s\n" "$PROVENANCE"
 } > /out/build.txt
 '
-{
-    echo "images:"
-    echo "  $base $(docker image inspect -f '{{.Id}}' "$base")"
-    echo "  $image $(docker image inspect -f '{{.Id}}' "$image")"
-    echo "sources:"
-    for key in frt godot godot_source sha512_godot_source frt_source sha512_frt_source; do echo "  $key=$(pin "$key")"; done
-} >> "$out/build.txt"
 echo "The MUN build of FRT $frt is in $out"
