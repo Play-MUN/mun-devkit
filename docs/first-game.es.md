@@ -31,9 +31,22 @@ de abajo dice dónde está.
 
 ## 2. Una vez: prepara el devkit
 
+Usa la rama o etiqueta que aparece encima de esta guía en GitHub.
+El ejemplo usa `dev`. Para probar una PR de este repositorio, sustituye
+`dev` por su rama de origen. Si ya tienes la revisión correcta,
+abre su carpeta y empieza en `./mdk new --help`.
+
 ```sh
-git clone https://github.com/Play-MUN/mun-devkit
+git clone --branch dev https://github.com/Play-MUN/mun-devkit
 cd mun-devkit
+./mdk new --help
+```
+
+Antes de preparar el entorno, comprueba que `./mdk new --help` muestra
+`--engine` con `c`, `godot3` y `godot4`. Si falta la opción, revisa qué
+rama o etiqueta clonaste.
+
+```sh
 ./mdk doctor        # lo que este ordenador tiene y lo que le falta
 ./mdk os fetch      # las herramientas de MUN OS, en la revisión que nombra el devkit
 ./mdk env build     # el entorno de compilación (necesita red; unos minutos)

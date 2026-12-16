@@ -30,9 +30,22 @@ command below says where it is.
 
 ## 2. Once: get the devkit ready
 
+Use the branch or tag shown above this guide on GitHub. The example
+below uses `dev`. For a pull request from this repository, replace
+`dev` with its source branch. If you already have the right checkout,
+open its folder and start at `./mdk new --help`.
+
 ```sh
-git clone https://github.com/Play-MUN/mun-devkit
+git clone --branch dev https://github.com/Play-MUN/mun-devkit
 cd mun-devkit
+./mdk new --help
+```
+
+Check that `./mdk new --help` lists `--engine` with `c`, `godot3` and
+`godot4` before building the environment. If the option is missing,
+check which branch or tag you cloned.
+
+```sh
 ./mdk doctor        # what this computer has and what it lacks
 ./mdk os fetch      # MUN OS's own tools, at the revision the devkit names
 ./mdk env build     # the build environment (needs the network; a few minutes)
