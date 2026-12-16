@@ -2,7 +2,7 @@
   "_comment": "The MUN OS revision this devkit's tools were checked against. mdk reports the revision it actually finds and says when it differs; set MDK_STRICT_PIN=1 to make a difference an error.",
   "repository": "https://github.com/Play-MUN/mun-os",
   "release": "v0.1.0-dev.6 development revision",
-  "commit": "bc29b9eb155d5f290563457073be93ef6d1bba42",
+  "commit": "57b14a70f5a59e9c90dce22b1f9127fb247fe87d",
   "trees": {
     "tools/mun-card": "d1a9bb75424573300b8f5f2d9df37749db1d4810"
   },
