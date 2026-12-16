@@ -58,7 +58,9 @@ the README's [status](README.md#status).
   Shape package is the copy that was checked, compared byte for byte on the
   image.
 - A pack that is refused or fails leaves the last disk and its record as
-  they were (`E-CARD-WRITE` when the record cannot follow the disk).
+  they were (`E-CARD-WRITE` when the record cannot follow the disk). A
+  disk path held by a folder or a link is refused before anything moves,
+  and left as it is (`E-CARD-WRITE`).
 - `mdk pack` makes no disk for a beta profile (`E-PROFILE-BETA`).
 
 ### Simulator

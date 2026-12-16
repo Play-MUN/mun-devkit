@@ -75,33 +75,54 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
 def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: Path) -> None:
     """Put a checked disk, then its record, where the last ones are. The
     earlier disk is moved aside first and brought back if the record cannot
-    follow. Two moves are not one: a computer that stops between them leaves
-    the new disk beside the earlier record, which names another image_sha256;
-    and two packs of one project at once are not provided for."""
-    earlier = os.path.lexists(image)
-    placed = False
+    follow. Only a regular file at the disk path is taken for an earlier
+    disk: anything else there (a folder, a link, whatever it names) is
+    refused before anything moves, and left as it is. Two moves are not one:
+    a computer that stops between them leaves the new disk beside the earlier
+    record, which names another image_sha256; and two packs of one project
+    at once are not provided for."""
+    moved = placed = False
     try:
-        if earlier:
+        if _earlier_disk(image):
             image.replace(aside)
+            moved = True
         made.replace(image)
         placed = True
         written.replace(record)
     except OSError as exc:
         try:
-            if earlier:
+            if moved:
                 aside.replace(image)
             elif placed:
                 image.unlink()
         except OSError as again:
-            where = f"the earlier disk is in {aside}" if earlier else f"the new disk is at {image} with no record"
+            where = f"the earlier disk is in {aside}" if moved else f"the new disk is at {image} with no record"
             raise MdkError("E-CARD-WRITE", f"The disk was made and checked, and could not be put in place with its "
                            f"record ({exc.strerror or exc}); undoing that failed too ({again.strerror or again}): "
                            f"{where}.", "Put it back by hand, or remove it, then run `mdk pack` again.") from exc
         raise MdkError("E-CARD-WRITE", f"The disk was made and checked, and could not be put in place with its "
                        f"record ({exc.strerror or exc}). The last disk and its record are as they were.",
                        f"Check that {image.parent} can be written to, then run `mdk pack` again.") from exc
-    if earlier:
+    if moved:
         aside.unlink()
+
+
+def _earlier_disk(image: Path) -> bool:
+    """Whether an earlier disk is at `image`: a regular file is one, and
+    nothing there is none. Anything else (a folder, a link, whatever it
+    names) is not a disk a pack made, and is refused (E-CARD-WRITE) so that
+    the caller moves nothing. An error reading the path is the caller's
+    OSError."""
+    try:
+        previous = image.lstat()
+    except FileNotFoundError:
+        return False
+    if not stat.S_ISREG(previous.st_mode):
+        raise MdkError("E-CARD-WRITE", f"The disk path {image} holds something other than a file (such as a "
+                       "folder or a link); mdk does not replace it.",
+                       f"Move or rename {image.name} in {image.parent}, then run `mdk pack` again: the disk "
+                       "always goes to build/, named after the project.")
+    return True
 
 
 def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,

@@ -230,7 +230,9 @@ se colocan en su sitio solo cuando la tarjeta se relee tal como se
 comprobó: un empaquetado rechazado o fallido deja el último disco y su
 registro como estaban. Primero va el disco y después su registro; si el
 registro no puede seguirlo, se restituye el disco anterior
-(`E-CARD-WRITE`). Dos movimientos no son uno: un ordenador que se detiene
+(`E-CARD-WRITE`). Si la ruta del disco la ocupa algo que no es un archivo,
+como una carpeta o un enlace, se rechaza antes de mover nada y se deja como
+está (`E-CARD-WRITE`). Dos movimientos no son uno: un ordenador que se detiene
 entre ambos puede dejar el disco nuevo junto al registro anterior, que
 nombra otro `image_sha256`, y no se contemplan dos empaquetados del mismo
 proyecto a la vez.

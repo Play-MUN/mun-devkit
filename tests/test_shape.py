@@ -336,6 +336,82 @@ class Pack(Scratch):
             return replace(path, destination)
         return mock.patch.object(kind, "replace", replaced)
 
+    def test_a_folder_at_the_disk_path_and_its_contents_stay_in_place(self):
+        target = self.project_copy('shape = "shape"\n')
+        SHAPETOOLS.init_package(target / "shape", example=SEA)
+        disk = target / "build" / "hello-mun.img"
+        disk.mkdir()
+        note = disk / "project.txt"
+        note.write_text("keep")
+        record = disk.with_name("hello-mun.card.json")
+        record.write_bytes(b"prior")
+        done = self.mdk_pack(target)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("E-CARD-WRITE", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertEqual(note.read_text(), "keep")
+        self.assertEqual(record.read_bytes(), b"prior")
+        self.assertEqual(list(disk.parent.glob(".mdk-pack-*")), [])
+
+    def test_a_disk_that_never_moved_needs_no_recovery(self):
+        target = self.project_copy('shape = "shape"\n')
+        SHAPETOOLS.init_package(target / "shape", example=SEA)
+        earlier = self.packed(target)
+        image = target / "build" / "hello-mun.img"
+        with self.failing_replace(image), self.assertRaises(MdkError) as refused:
+            pack.pack(project.load(target, MUN_OS), MUN_OS)
+        self.assertEqual(refused.exception.code, "E-CARD-WRITE")
+        self.assertNotIn(".mdk-pack-", refused.exception.message)
+        self.assertEqual(self.outputs(target), earlier)
+
+    def test_a_link_at_the_disk_path_is_refused_and_left_as_it_is(self):
+        # A link is not a disk a pack made: whether it names a file, a folder or nothing, it stays a link to
+        # what it named, and what it names is neither moved nor written to.
+        elsewhere = self.scratch / "elsewhere"
+        for kind in ("a file", "a folder", "nothing"):
+            with self.subTest(link_to=kind):
+                target = self.project_copy()
+                shutil.rmtree(elsewhere, ignore_errors=True)
+                elsewhere.mkdir()
+                named = elsewhere / "theirs"
+                if kind == "a file":
+                    named.write_bytes(b"theirs")
+                elif kind == "a folder":
+                    named.mkdir()
+                    (named / "project.txt").write_text("keep")
+                disk = target / "build" / "hello-mun.img"
+                disk.symlink_to(named)
+                record = disk.with_name("hello-mun.card.json")
+                record.write_bytes(b"prior")
+                done = self.mdk_pack(target)
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertIn("E-CARD-WRITE", done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
+                self.assertTrue(disk.is_symlink())
+                self.assertEqual(os.readlink(disk), str(named))
+                self.assertEqual(record.read_bytes(), b"prior")
+                self.assertEqual(list(disk.parent.glob(".mdk-pack-*")), [])
+                if kind == "a file":
+                    self.assertEqual(named.read_bytes(), b"theirs")
+                elif kind == "a folder":
+                    self.assertEqual([path.name for path in named.iterdir()], ["project.txt"])
+                    self.assertEqual((named / "project.txt").read_text(), "keep")
+                else:
+                    self.assertFalse(os.path.lexists(named))
+
+    def test_an_earlier_disk_is_replaced_and_its_record_follows(self):
+        target = self.project_copy()
+        earlier = self.packed(target)
+        done = self.mdk_pack(target)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        now = self.outputs(target)
+        self.assertEqual(set(now), {"hello-mun.img", "hello-mun.card.json"})     # no folder of a pack is left
+        self.assertNotEqual(now["hello-mun.img"], earlier["hello-mun.img"])
+        image = target / "build" / "hello-mun.img"
+        self.assertTrue(image.is_file() and not image.is_symlink())
+        record = json.loads(image.with_name("hello-mun.card.json").read_text())
+        self.assertEqual(record["image_sha256"], now["hello-mun.img"])
+
     def test_a_record_that_cannot_be_put_in_place_brings_the_earlier_disk_back(self):
         for first in (False, True):
             with self.subTest(earlier_disk=first):

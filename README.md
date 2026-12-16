@@ -214,7 +214,9 @@ Both are made in a folder of the pack's own in `build/` and put in place
 only once the card reads back as it was checked: a pack that is refused or
 fails leaves the last disk and its record as they were. The disk goes
 first and its record after it; if the record cannot follow, the earlier
-disk is brought back (`E-CARD-WRITE`). Two moves are not one: a computer
+disk is brought back (`E-CARD-WRITE`). A disk path held by something
+other than a file, such as a folder or a link, is refused before anything
+moves, and left as it is (`E-CARD-WRITE`). Two moves are not one: a computer
 that stops between them can leave the new disk beside the earlier record,
 which names another `image_sha256`, and two packs of the same project at
 once are not provided for.
