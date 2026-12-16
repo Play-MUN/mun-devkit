@@ -32,6 +32,7 @@ fails if `mdk` can say a code that is not here.
 | `E-CARD-ID`, `E-CARD-TITLE`, `E-CARD-VERSION` | The identifier, title or version is not one a console accepts |
 | `E-NEW-NAME`, `E-NEW-EXISTS` | `mdk new`: the name cannot be a project's; or the destination is not a folder, is not empty, or something appeared in it while the project was being made. An existing empty folder is filled and kept as it is; nothing that was already there, or that arrives while the project is being made, is ever replaced or removed |
 | `E-NEW-WRITE` | `mdk new`: the project could not be written (no permission, no room, a folder that went away). Nothing of the attempt is left and the same command can be given again, unless someone edited, saved over or added a file there meanwhile: that is kept as it is, and the message names it |
+| `E-NEW-ENGINE` | `mdk new --engine` names a kind of project mdk cannot start. It starts a program in C (`c`), a Godot 3 project (`godot3`) or a Godot 4 project (`godot4`) |
 | `E-NEW-TEMPLATE` | `mdk new`: the sample it copies has changed in a way the tool did not expect. A defect of the devkit: please report it |
 | `E-ARGUMENT` | An option of `mdk sim` has a value it cannot use |
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
@@ -60,6 +61,8 @@ fails if `mdk` can say a code that is not here.
 | `E-CONTENT` | The content folder does not exist, or the profile has no content |
 | `E-CONTENT-LINK` | The content holds a symbolic link; a disk holds files and folders only |
 | `E-CONTENT-ENTRY` | The content already has a file with the entry's name |
+| `E-DEVKIT-LOCK` | The project's `mun-devkit.lock.json` is there and cannot be read (a link whose target is missing is one such), is not the JSON object `mdk new` writes, or names an engine `mdk` does not know. That file says which kind of project this is, and so what is checked of its data; `mdk check` and `mdk pack` do not guess. A project with no such file, or with no `engine` in it, is taken for a program in C, as before engines were recorded |
+| `E-GODOT-PACK` | A Godot 3 project's `game.pck`, as it stands in the content, is not a pack the engine would start a game from: missing, empty, another kind of file, cut short, exported by a newer Godot or by Godot 4, or without the project's settings. Looked at by `mdk check` and so by `mdk pack`, also when the file changed after the build, for a project whose `mun-devkit.lock.json` says `"engine": "godot3"` (as `mdk new --engine godot3` writes it); never because of a file's name. It reads no resource: a pack that passes can still lack what the game loads |
 | `W-CODE` | The content holds program code; a console never runs or loads anything from there |
 | `W-CARD-SIZE` | The entry and content nearly fill the disk's size |
 | `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no released MUN OS can read a disk made for it |

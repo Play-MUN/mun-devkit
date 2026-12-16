@@ -1,13 +1,17 @@
 # Copyright 2026 Iván Moreno Mendoza
 # SPDX-License-Identifier: Apache-2.0
 
-"""Start a project: a copy of the native sample under a new name, ready for
-`mdk build`, `mdk check`, `mdk pack` and `mdk sim`.
+"""Start a project: a copy of one of the devkit's samples under a new name,
+ready for `mdk build`, `mdk check` and `mdk sim`, and for `mdk pack` where
+its profile can be packed. There is one sample for each way of making a
+game: C, Godot 3 and Godot 4 (ENGINES).
 
 The copy is the project's own from then on: nothing links it back to the
 devkit's sample, and a later change to the sample does not reach it. It
 records the devkit revision it was started from (mun-devkit.lock.json)."""
 
+import functools
+import importlib.util
 import json
 import os
 import re
@@ -16,34 +20,195 @@ import shutil
 import subprocess  # nosec B404: asks Git for the devkit's own revision, once
 from pathlib import Path
 import tempfile
-from typing import Callable, List, Optional, Union
+from typing import Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from . import __version__, osrepo, placing, project
 from .errors import MdkError
 
 TEMPLATE = osrepo.DEVKIT_ROOT / "samples" / "hello-mun"
-# What a project starts with; build outputs and the sample's own README stay behind.
-COPIED = ("Makefile", "mun-project.toml", "content", "src", "tests", "tools")
 NAME = re.compile(r"[a-z][a-z0-9-]{1,39}")
+# A session that counts, saves and leaves: every sample understands these steps.
+FIRST_SESSION = '--env "MUN_HELLO_SCRIPT=up up save wait quit"'
+NEXT_SESSION = '--env "MUN_HELLO_SCRIPT=up save wait quit"'
 README = """# {title}
 
-A MUN game, started from the MUN Devkit's native sample.
+{summary}
 
 Run these from this folder. `{mdk}` is the devkit's tool, where it is from
 here; with the devkit's folder on your `PATH`, write `mdk` instead.
 
 ```sh
-{mdk} build      # compile for a console, inside the SDK environment
-{mdk} check      # the build against its runtime profile
-{mdk} sim --container --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up up save wait quit"
-{mdk} pack       # build/{name}.img
-make test      # the game's own logic, on this computer
+{commands}
 ```
 
-`mun-project.toml` says what the card will say. `src/game.c` is the game;
-`src/main.c` holds the session, the save and the loop. `MUN_DEVKIT` names
+{files} `MUN_DEVKIT` names
 the devkit this project builds with (`{devkit}` from here).
+
+Day to day it is `build`, `check` and `sim` without `--fresh`: the simulated
+disk in `build/sim-card` keeps the save from one session to the next, and
+`--fresh` empties it to start again.{own}
 """
+
+
+def _pinned(file: str, key: str) -> str:
+    """The value of `key=` in one of the devkit's own files, as its makefiles read it."""
+    for line in (osrepo.DEVKIT_ROOT / file).read_text(encoding="utf-8").splitlines():
+        if line.startswith(key + "="):
+            return line[len(key) + 1:].strip()
+    raise MdkError("E-NEW-TEMPLATE", f"{file} names no {key}.", "The devkit's files and `mdk new` disagree: report it.")
+
+
+class Engine(NamedTuple):
+    """One way of making a game, and the sample a project of that kind starts from."""
+
+    says: str                               # for the help
+    sample: Callable[[], Path]
+    copied: Tuple[str, ...]                 # build outputs and the sample's own README stay behind
+    local: Tuple[str, ...]                  # folders the engine's editor keeps on one computer, as paths in the project
+    summary: str
+    files: str
+    options: str                            # what `mdk sim` needs besides the session's steps
+    make_engine: Optional[str]              # the devkit's script that builds the engine, when there is one
+    engine: Optional[Callable[[], Path]]    # where that build leaves it
+    rewrite: Callable[..., None]
+    # What `mdk check` looks at in the game's data besides what it checks of every game: content folder -> findings.
+    data: Optional[Callable[[Path], List[MdkError]]] = None
+
+
+def _c(rewrite, name: str, title: str, card_id: str, relative: str) -> None:
+    rewrite("mun-project.toml", [
+        ('name = "hello-mun"', f'name = "{name}"'), ('id = "mun.hello"', f'id = "{card_id}"'),
+        ('title = "MUN Hello"', f'title = "{title}"'), ('entry = "build/hello-mun"', f'entry = "build/{name}"'),
+        ('run = "make"', f'run = "make NAME={name}"')],
+        wording=[("# MUN Hello: the devkit's native sample. `mdk build`, `mdk check`, `mdk pack`\n"
+                  "# and `mdk sim` read this file.", "# `mdk build`, `mdk check`, `mdk pack` and `mdk sim` read this file.")])
+    rewrite("Makefile", [("MUN_DEVKIT ?= ../..", f"MUN_DEVKIT ?= {relative}"), ("NAME       ?= hello-mun", f"NAME       ?= {name}")])
+    rewrite("content/hello.cfg", [("title = MUN HELLO", f"title = {title.upper()}")])
+
+
+# In a sample game/addons/mun is a link to the devkit's adapter, and its
+# makefile stages the game with the adapter itself. A project has its own copy
+# of the adapter, so its game folder is exported as it is.
+STAGED = ("\trm -rf $(BUILD)/game\n", "\tcp -R game/. $(BUILD)/game/\n", "\trm -rf $(BUILD)/game/addons/mun\n")
+STAGING_SAID = ("# game/addons/mun is a link to the devkit's adapter, so that the sample has\n"
+                "# the adapter as it is. The build environment sees this folder alone and the\n"
+                "# link leads nowhere there: the project is staged with the adapter itself.\n")
+
+
+def _godot(sample: str, sample_id: str, sample_title: str, said: str, adapter: str, tool: str):
+    def fill(rewrite, name: str, title: str, card_id: str, relative: str) -> None:
+        rewrite("mun-project.toml", [
+            (f'name = "{sample}"', f'name = "{name}"'), (f'id = "{sample_id}"', f'id = "{card_id}"'),
+            (f'title = "{sample_title}"', f'title = "{title}"')],
+            wording=[(f"# {said}: the devkit's", "# Started from the devkit's")])
+        rewrite("Makefile", [("MUN_DEVKIT ?= ../..", f"MUN_DEVKIT ?= {relative}"),
+                             *((line, "") for line in STAGED),
+                             ("\tmkdir -p $(BUILD)/game $(BUILD)/content\n", "\tmkdir -p $(BUILD)/content\n"),
+                             (f"\tcp -R {adapter} $(BUILD)/game/addons/mun\n", ""),
+                             (f"{tool} $(BUILD)/game $@", f"{tool} game $@")],
+                wording=[(STAGING_SAID, ""),
+                         ("# In your own game the adapter is a copy, and", "# game/addons/mun is this game's own copy of the devkit's adapter, and")])
+        rewrite("game/project.godot", [(f'config/name="{sample_title}"', f'config/name="{title}"')],
+                wording=[(f"; {said}: the devkit's", "; Started from the devkit's")])
+    return fill
+
+
+def _godot3_pack(content: Path) -> List[MdkError]:
+    """The pack the engine is started with, as it stands in the content now.
+    The engine's folder knows the format (engines/godot3/template/pack.py);
+    this asks it, so that a build and a check cannot disagree."""
+    source = osrepo.DEVKIT_ROOT / "engines" / "godot3" / "template" / "pack.py"
+    spec = importlib.util.spec_from_file_location("mun_godot3_pack", source)
+    if spec is None or spec.loader is None:
+        raise MdkError("E-NEW-TEMPLATE", f"{source} cannot be loaded.", "The devkit's files and mdk disagree: report it.")
+    packs = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(packs)
+    pack = content / "game.pck"
+    found = "there is no such file" if not pack.is_file() else packs.problem(pack)
+    if not found:
+        return []
+    return [MdkError("E-GODOT-PACK", f"content/{pack.name} is not a pack the engine starts a game from: {found}.",
+                     "The engine would start and find no game. Export the pack again with the Godot 3 editor "
+                     "(Project > Export > Export PCK/Zip), or build it from game/, then run `mdk build`.")]
+
+
+ENGINES: Dict[str, Engine] = {
+    "c": Engine(
+        "a program in C, with SDL and OpenGL ES", lambda: TEMPLATE,
+        ("Makefile", "mun-project.toml", "content", "src", "tests", "tools"), (),
+        "A MUN game, started from the MUN Devkit's native sample.",
+        "`mun-project.toml` says what the card will say. `src/game.c` is the game;\n"
+        "`src/main.c` holds the session, the save and the loop.",
+        "--env MUN_HELLO_HEADLESS=1 ", None, None, _c),
+    "godot3": Engine(
+        "a Godot 3 project", lambda: osrepo.DEVKIT_ROOT / "samples" / "hello-mun-godot3",
+        ("Makefile", "mun-project.toml", "game"), ("game/.import",),
+        "A MUN game made with Godot 3, started from the MUN Devkit's sample.",
+        "`mun-project.toml` says what the card will say. `game/` is the Godot project:\n"
+        "open it with the Godot 3 editor. `game/addons/mun` talks to the console.",
+        "", "engines/godot3/template/build.sh",
+        lambda: osrepo.DEVKIT_ROOT / ".local" / "godot3" / _pinned("engines/godot3/engine.pin", "frt") / "mun" / "mun-godot3",
+        _godot("hello-mun-godot3", "mun.hellogodotthree", "MUN Hello (Godot 3)", "MUN Hello for Godot 3", "$(ADDON)",
+               "python3 $(MUN_DEVKIT)/engines/godot3/template/pack.py"),
+        data=_godot3_pack),
+    "godot4": Engine(
+        "a Godot 4 project (beta: it can be built and simulated, not packed yet)",
+        lambda: osrepo.DEVKIT_ROOT / "samples" / "hello-mun-godot",
+        ("Makefile", "mun-project.toml", "game"), ("game/.godot",),
+        "A MUN game made with Godot 4, started from the MUN Devkit's sample.",
+        "`mun-project.toml` says what the card will say. `game/` is the Godot project:\n"
+        "open it with the Godot 4 editor. `game/addons/mun` talks to the console.",
+        "", "engines/godot/template/build.sh",
+        lambda: osrepo.DEVKIT_ROOT / ".local" / "godot" / _pinned("engines/godot/fetch.sh", "version") / "mun" / "mun-godot4",
+        _godot("hello-mun-godot", "mun.hellogodot", "MUN Hello (Godot)", "MUN Hello for Godot 4",
+               "$(MUN_DEVKIT)/engines/godot/addons/mun",
+               "sh $(MUN_DEVKIT)/engines/godot/template/export-pack.sh")),
+}
+
+
+def _local_state(kind: Engine, sample: Path, folder: str, names: List[str]) -> List[str]:
+    """Of `names` in `folder` of the sample, the ones that are the editor's local state (shutil.copytree's `ignore`)."""
+    inside = os.path.relpath(folder, sample)
+    return [name for name in names if os.path.normpath(os.path.join(inside, name)) in kind.local]
+
+
+def engine_of(directory: Path) -> str:
+    """Which of ENGINES a project is, as its `mun-devkit.lock.json` says.
+
+    A project with no such file, or whose file names no engine, is one from
+    before engines were recorded: a program in C. A file that is there and
+    cannot be read, is not what `mdk new` writes, or names an engine mdk
+    does not know raises E-DEVKIT-LOCK: taking such a project for a program
+    in C would skip what is checked of its engine's data, without a word."""
+    lock = Path(directory) / "mun-devkit.lock.json"
+
+    def refuse(why: str) -> MdkError:
+        kinds = ", ".join(f'"{name}"' for name in ENGINES)
+        return MdkError("E-DEVKIT-LOCK", f"{lock.name} {why}.",
+                        f'It says which kind of project this is: `"engine"` is one of {kinds}. Put the file back as '
+                        "`mdk new` wrote it (Git has it), or take the line from a new project of the same kind.")
+
+    # Only a missing directory entry implies a legacy project. A dangling link is still a lock.
+    try:
+        lock.lstat()
+    except FileNotFoundError:
+        return "c"
+    except OSError as exc:
+        raise refuse(f"cannot be inspected ({exc.strerror or exc})")
+    try:
+        text = lock.read_text(encoding="utf-8")
+    except (OSError, ValueError) as exc:
+        raise refuse(f"cannot be read ({getattr(exc, 'strerror', None) or exc})")
+    try:
+        said = json.loads(text)
+    except ValueError as exc:
+        raise refuse(f"is not JSON ({exc})")
+    if not isinstance(said, dict):
+        raise refuse("is not a JSON object")
+    engine = said.get("engine", "c")
+    if not isinstance(engine, str) or engine not in ENGINES:
+        raise refuse(f"names the engine {json.dumps(engine)}, which is not one mdk knows")
+    return engine
 
 
 def devkit_revision() -> Optional[str]:
@@ -56,9 +221,13 @@ def devkit_revision() -> Optional[str]:
     return done.stdout.strip() if done.returncode == 0 else None
 
 
-def create(name: str, directory: Path, title: Optional[str], card_id: Optional[str], mun_os: Path) -> Path:
+def create(name: str, directory: Path, title: Optional[str], card_id: Optional[str], mun_os: Path,
+           engine: str = "c") -> Path:
     """Make the project `name` in `directory` (which must not exist or be empty)."""
     validate = osrepo.mun_card(mun_os).validate
+    if engine not in ENGINES:
+        raise MdkError("E-NEW-ENGINE", f"{engine!r} is not a kind of project mdk can start.",
+                       "One of: " + ", ".join(ENGINES) + ".")
     if not NAME.fullmatch(name):
         raise MdkError("E-NEW-NAME", f"{name!r} cannot be a project name.",
                        "Use 2 to 40 lowercase letters, digits or '-', starting with a letter: star-well.")
@@ -72,7 +241,7 @@ def create(name: str, directory: Path, title: Optional[str], card_id: Optional[s
         raise MdkError("E-CARD-TITLE", "The title is empty, too long, or has a quote, backslash or line break.")
     destination = Path(directory)
     try:
-        return _publish(destination, lambda staged: _fill(staged, destination, name, title, card_id, mun_os))
+        return _publish(destination, lambda staged: _fill(staged, destination, (name, title, card_id), mun_os, engine))
     except OSError as exc:
         raise _not_written(destination, exc, "Check that the folder and the one that holds it can be written to and "
                            "have room, then give the same command again: nothing of this attempt was left behind.")
@@ -168,23 +337,53 @@ def mdk_from(directory: Path) -> str:
     return shlex.quote(os.path.join(relative if near else str(osrepo.DEVKIT_ROOT), "mdk"))
 
 
-def next_steps(made: Path, here: Path) -> List[str]:
-    """What to type after `mdk new`, from `here`: each line works as printed,
+def commands(found: project.Project, engine: str, mdk: str) -> List[Tuple[str, str]]:
+    """The project's first commands, typed in its folder with `mdk` as the
+    devkit's tool from there, and what each is for. Each works as written,
     with no mdk on the PATH and whatever the folders are called."""
-    mdk = mdk_from(made)
+    kind = ENGINES[engine]
+    lines = []
+    if kind.make_engine and kind.engine and not kind.engine().is_file():
+        script = shlex.quote(os.path.join(os.path.dirname(shlex.split(mdk)[0]), kind.make_engine))
+        lines.append((script, "once: the engine, built for MUN (it takes a while)"))
+    lines += [(f"{mdk} build", "for a console, inside the SDK environment"),
+              (f"{mdk} check", "the build against its runtime profile"),
+              (f"{mdk} sim --container --fresh {kind.options}{FIRST_SESSION}", "a first session: no save yet, and it saves"),
+              (f"{mdk} sim --container {kind.options}{NEXT_SESSION}", "every session after: it keeps the save and restores it")]
+    if found.profile["stage"] == "accepted":
+        lines.append((f"{mdk} pack", f"build/{found.name}.img"))
+    return lines
+
+
+def notes(found: project.Project) -> List[str]:
+    """What a person should know before the first command: today, that a
+    profile not accepted yet cannot be packed, and what its simulation shows."""
+    if found.profile["stage"] == "accepted":
+        return []
+    return [f"The profile {found.profile['profile']} is a beta ({found.profile['status']}): this project can be "
+            "built, checked and simulated, and `mdk pack` refuses it until a released MUN OS has the profile.",
+            "The simulator draws with software: it shows that the game runs, never how fast a console runs it."]
+
+
+def next_steps(made: Path, here: Path, mun_os: Path) -> List[str]:
+    """What to type after `mdk new`, from `here`: each line works as printed."""
+    listed = commands(project.load(made, mun_os), engine_of(made), mdk_from(made))
     # Both as the system names them: a folder reached through a link is still the one a terminal stands in.
-    return [f"cd {shlex.quote(os.path.relpath(Path(made).resolve(), Path(here).resolve()))}",
-            f"{mdk} build",
-            f'{mdk} sim --container --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up up save wait quit"',
-            f"{mdk} pack"]
+    return [f"cd {shlex.quote(os.path.relpath(Path(made).resolve(), Path(here).resolve()))}"] + [line for line, _ in listed]
 
 
-def _fill(directory: Path, destination: Path, name: str, title: str, card_id: str, mun_os: Path) -> None:
+def _fill(directory: Path, destination: Path, card: Tuple[str, str, str], mun_os: Path, engine: str) -> None:
     """Write the project into `directory`, as it will stand at `destination`."""
-    for item in COPIED:
-        source = TEMPLATE / item
+    name, title, card_id = card
+    kind = ENGINES[engine]
+    for item in kind.copied:
+        source = kind.sample() / item
         if source.is_dir():
-            shutil.copytree(source, directory / item)
+            # Links followed: a sample's adapter is a link into the devkit, a project's is its own copy.
+            # What an editor left in the sample on this computer (its import cache, and with it the
+            # credentials of an export) is not part of the sample: it stays behind, by its exact place.
+            # A resource's own import settings and identifiers (*.import, *.uid) are files of the game.
+            shutil.copytree(source, directory / item, ignore=functools.partial(_local_state, kind, kind.sample()))
         else:
             shutil.copy(source, directory / item)
     relative = os.path.relpath(osrepo.DEVKIT_ROOT, destination.resolve())
@@ -203,18 +402,21 @@ def _fill(directory: Path, destination: Path, name: str, title: str, card_id: st
             text = text.replace(old, new)
         target.write_text(text, encoding="utf-8")
 
-    rewrite("mun-project.toml", [
-        ('name = "hello-mun"', f'name = "{name}"'), ('id = "mun.hello"', f'id = "{card_id}"'),
-        ('title = "MUN Hello"', f'title = "{title}"'), ('entry = "build/hello-mun"', f'entry = "build/{name}"'),
-        ('run = "make"', f'run = "make NAME={name}"')],
-        wording=[("# MUN Hello: the devkit's native sample. `mdk build`, `mdk check`, `mdk pack`\n"
-                  "# and `mdk sim` read this file.", "# `mdk build`, `mdk check`, `mdk pack` and `mdk sim` read this file.")])
-    rewrite("Makefile", [("MUN_DEVKIT ?= ../..", f"MUN_DEVKIT ?= {relative}"), ("NAME       ?= hello-mun", f"NAME       ?= {name}")])
-    rewrite("content/hello.cfg", [("title = MUN HELLO", f"title = {title.upper()}")])
-    (directory / "README.md").write_text(
-        README.format(title=title, name=name, devkit=relative, mdk=mdk_from(destination)), encoding="utf-8")
-    (directory / ".gitignore").write_text("build/\n", encoding="utf-8")
+    kind.rewrite(rewrite, name, title, card_id, relative)
+    (directory / ".gitignore").write_text("".join(f"{path}/\n" for path in ("build", *kind.local)), encoding="utf-8")
+    found = project.load(directory, mun_os)
     lock = {"_comment": "The MUN Devkit revision this project was started from or last checked with.",
             "repository": "https://github.com/Play-MUN/mun-devkit", "commit": devkit_revision() or "unknown",
-            "mdk": __version__, "profile": project.load(directory, mun_os).card["profile"]}
+            "mdk": __version__, "engine": engine, "profile": found.card["profile"]}
     (directory / "mun-devkit.lock.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
+    # The same commands `mdk new` prints, as they are typed where the project will stand.
+    listed = commands(found, engine, mdk_from(destination))
+    if engine == "c":
+        listed.append(("make test", "the game's own logic, on this computer"))
+    width = max(len(line) for line, _ in listed)
+    (directory / "README.md").write_text(
+        README.format(title=title, summary="\n\n".join([kind.summary, *notes(found)]), devkit=relative,
+                      mdk=mdk_from(destination), files=kind.files,
+                      own=" `make test` needs a C compiler on this computer." if engine == "c" else "",
+                      commands="\n".join(f"{line:<{width}}   # {why}" for line, why in listed)),
+        encoding="utf-8")

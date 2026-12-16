@@ -664,7 +664,9 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
         environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         if launch.console_env:
             environment.update(session_of["environment"])
-        environment.update(launch.extra_env or {})
+        for name, value in _silent_sound(dest, record).items():
+            environment.setdefault(name, value)             # what the console's session says stays
+        environment.update(launch.extra_env or {})          # last: what the run asks for wins
         if launch.libraries:
             environment.update(loaded.environment(dest))
         if session_of["display"] == "wayland":
@@ -762,6 +764,36 @@ def _end(process) -> bool:
         process.kill()
         process.wait()
         return True
+
+
+SOUND_CARDS = Path("/proc/asound/cards")
+SILENT_SOUND = "pcm.!default { type null }\nctl.!default { type null }\n"
+
+
+def _silent_sound(dest: Path, record: Dict[str, Any]) -> Dict[str, str]:
+    """Where there is no sound card (the SDK environment, most build
+    machines) a game that opens the default ALSA device gets a page of
+    errors that say nothing about the game. The session is then given a
+    default device that takes the sound and plays nothing, and the record
+    says so. Where there is a card nothing is changed.
+
+    Two more things keep that session quiet. OpenAL Soft is asked for ALSA,
+    as the console asks it, so it goes to that device and does not first try
+    sound servers that are not there. And the session gets a runtime folder
+    of its own, for it alone: sound libraries look for one before anything
+    else and complain of its absence. A session with a display server has
+    that server's folder instead (the caller sets it afterwards)."""
+    try:
+        cards = SOUND_CARDS.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        cards = ""
+    if cards.strip() and "no soundcards" not in cards:
+        return {}
+    (dest / "asound.conf").write_text(SILENT_SOUND, encoding="utf-8")
+    runtime = dest / "run"
+    runtime.mkdir(mode=0o700)
+    record["sound"] = {"device": "silent", "reason": "no sound card on this computer"}
+    return {"ALSA_CONFIG_PATH": str(dest / "asound.conf"), "ALSOFT_DRIVERS": "alsa", "XDG_RUNTIME_DIR": str(runtime)}
 
 
 def _lose(server: "display_server.Compositor", taken: Dict[str, Any]) -> None:
@@ -863,6 +895,8 @@ def describe(record: Dict[str, Any]) -> str:
     if asked and not asked["triggered"]:
         lines.append("  E-SIM-NOT-DONE the simulator could not trigger the requested display loss before the "
                      "game or its display server stopped")
+    if record.get("sound"):
+        lines.append("  sound: no sound card here, so the session had a silent device: nothing was played")
     picture = (shown or {}).get("screenshot")
     if picture:
         lines.append(f"  screenshot: {picture['file']}" if picture["taken"] else

@@ -79,6 +79,10 @@ documentos dicen que solo se han medido en máquinas virtuales.
 
 ## De nada a una partida guardada
 
+¿Es tu primera vez con MUN? [Tu primer juego para MUN](docs/first-game.es.md)
+es una sola página, de una carpeta vacía a un juego que guarda y recupera,
+en C, con Godot 3 o con Godot 4. En breve, para un juego en C:
+
 ```sh
 ./mdk doctor                    # qué tiene este ordenador y qué le falta
 ./mdk os fetch                  # una vez: las herramientas de MUN OS en la revisión fijada
@@ -95,7 +99,8 @@ cd star-well
            --env "MUN_HELLO_SCRIPT=up save wait quit"           # la siguiente restaura
 ```
 
-`mdk new` copia el ejemplo nativo con el nombre del proyecto; desde
+`mdk new` copia el ejemplo nativo con el nombre del proyecto (`--engine
+godot3` o `--engine godot4` copian el ejemplo de ese motor); desde
 entonces el proyecto es suyo. `tests/test_journey.py` ejecuta exactamente
 estos pasos y exige cada resultado. `make sample`, en la raíz, compila y
 empaqueta el propio ejemplo; `make check` ejecuta las pruebas que este
@@ -233,6 +238,12 @@ mdk sim --container --libraries          # lo que el juego carga al ejecutarse, 
 mdk sim --container --screenshot build/screen.png --stop-when ready   # un perfil con servidor de pantalla: su propia imagen de la pantalla
 mdk sim --fresh                          # empezar con una tarjeta sin partida
 ```
+
+Sin `--fresh`, la tarjeta simulada conserva su partida de una sesión a la
+siguiente: esa es la orden de cada día, y `--fresh` la manera de empezar de
+nuevo. En un ordenador sin tarjeta de sonido (el entorno de compilación lo
+es) la sesión recibe un dispositivo de sonido silencioso, y el resumen lo
+dice.
 
 No reproduce el sandbox (usuario, dispositivos, sistema de solo lectura,
 contenido no ejecutable, límites de memoria y de tareas), la pantalla, el

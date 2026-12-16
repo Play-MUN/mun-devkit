@@ -91,6 +91,10 @@ options; what leaving those functions out costs in speed was not measured.
 
 ## A game
 
+To start one of your own, `./mdk new NAME --engine godot3` copies the sample
+below under your name, with the adapter as the project's own copy;
+[Your first MUN game](../../docs/first-game.md) walks through it.
+
 [`samples/hello-mun-godot3`](../../samples/hello-mun-godot3) is the model:
 the Godot project in `game/`, and beside it a `mun-project.toml` whose
 entry is the engine and whose content holds the pack.
@@ -103,10 +107,47 @@ cd samples/hello-mun-godot3
     --env "MUN_HELLO_SCRIPT=up up save wait quit"
 ```
 
-For your own game, export the pack with the Godot editor (Project > Export
-> Export PCK/Zip) and put it at `build/content/game.pck`; this was not
-tried here with a real game. The sample's resources are text, so it uses
-`template/pack.py`, which packs a folder as it is and imports nothing.
+The sample's resources are text, so its pack is written by
+`template/pack.py`, which packs `game/` as it is and imports nothing. A
+game with imported resources (pictures, sounds, fonts) needs the pack the
+Godot editor exports. `build/` is output: every build writes
+`build/content/game.pck` again, so a pack put there by hand is replaced by
+the next build. The order is:
+
+1. Export the pack with the editor (Project > Export > Export PCK/Zip) to a
+   file outside `build/`, for example `export/game.pck`.
+2. Name it in `mun-project.toml`: `run = "make PCK=export/game.pck"`.
+3. `mdk build` copies it to `build/content/game.pck`; `mdk check`, `mdk sim`
+   and `mdk pack` then use that copy. The exported file is read, never
+   written.
+4. After a change to the game, export again and build again.
+
+A file that is not a pack the engine would open is refused, by the build
+and again by `mdk check` and `mdk pack` on the copy in `build/content/`
+(`E-GODOT-PACK`): an empty file, another kind of file, one cut short, one
+exported by Godot 4 or by a Godot 3 newer than this engine, or one without
+the project's settings. The same question from a terminal is
+`python3 engines/godot3/template/pack.py --check FILE.pck`. It looks at
+the pack's header and index as the engine does when it opens one, and reads
+no resource: a pack that passes can still lack a scene the game loads.
+
+When each look happens: the build looks at the file `PCK=` names, every
+time it copies it. `mdk check` and `mdk pack` look at
+`build/content/game.pck` when the project's `mun-devkit.lock.json` says
+`"engine": "godot3"`, which is what `mdk new --engine godot3` writes. A
+project without that file, or without `engine` in it, is taken for a
+program in C and its data is its own business: a Godot 3 project made
+another way gets the second look by adding that line. A lock that is
+damaged or names an unknown engine is an error (`E-DEVKIT-LOCK`), not a
+program in C.
+
+This order is tested with a pack made by the devkit's packer standing in
+for the editor's; an export of imported resources by a real Godot 3 editor
+was not tried here.
+
+The editor keeps its own state in `game/.import/`. It belongs to one
+computer: the sample and a project made by `mdk new` leave it out of Git,
+and `mdk new` does not copy it.
 
 The engine is others' work under their own licences. The sample puts their
 texts on the card, in `content/licenses/`; a game that ships the engine

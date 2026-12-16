@@ -86,8 +86,14 @@ class Licensing(unittest.TestCase):
 
     def test_a_new_project_s_files_are_the_developer_s_to_use(self):
         from mdk import new
-        for item in new.COPIED:
-            self.assertEqual(expected(f"samples/hello-mun/{item}"), "MIT-0")
+        for engine, kind in new.ENGINES.items():
+            sample = kind.sample().relative_to(ROOT)
+            for item in kind.copied:
+                self.assertEqual(expected(f"{sample}/{item}"), "MIT-0", engine)
+            # A Godot sample's adapter is a link into the devkit, and the project gets what it leads to.
+            adapter = kind.sample() / "game" / "addons" / "mun"
+            if adapter.exists():
+                self.assertEqual(expected(str(adapter.resolve().relative_to(ROOT.resolve()))), "MIT-0", engine)
 
 
 if __name__ == "__main__":

@@ -78,6 +78,10 @@ runs.
 
 ## A game
 
+To start one of your own, `./mdk new NAME --engine godot4` copies the sample
+below under your name, with the adapter as the project's own copy;
+[Your first MUN game](../../docs/first-game.md) walks through it.
+
 [`samples/hello-mun-godot`](../../samples/hello-mun-godot) is the model:
 the Godot project in `game/` with one export preset, and beside it a
 `mun-project.toml` whose entry is the engine and whose content is the pack.
@@ -95,6 +99,12 @@ cd samples/hello-mun-godot
 The simulator gives the session a display server of its own, as a console
 would, and the second line leaves the server's picture of the screen in
 `build/screen.png`.
+
+The editor keeps its own state in `game/.godot/` (its caches, and after an
+export the export's credentials). It belongs to one computer: the sample
+and a project made by `mdk new` leave it out of Git, and `mdk new` does not
+copy it. The identifiers it writes beside scripts (`*.uid`) are files of the
+game.
 
 ## Not settled
 
