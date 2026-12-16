@@ -57,13 +57,13 @@ func _restore() -> void:
 				and typeof(data.get("saves")) == TYPE_FLOAT:
 			count = clampi(int(data["count"]), 0, COUNT_MAX)
 			saves = maxi(int(data["saves"]), 0)
-			text = "RESTORED THE PREVIOUS SAVE" if loaded["recovered"] else "RESTORED FROM THE CARD"
+			text = "RESTORED THE PREVIOUS SAVE" if loaded["recovered"] else "PROGRESS RESTORED"
 		else:
 			text = "SAVE OF SCHEMA %d NOT UNDERSTOOD" % loaded["schema"]
 	elif status == Mun.Status.UNAVAILABLE:
 		text = "NOT IN A MUN SESSION"
 	elif status != Mun.Status.NO_SAVE:
-		text = "THE CARD'S SAVE IS DAMAGED"
+		text = "THE SAVED PROGRESS IS DAMAGED"
 	_save_label.text = text
 	print("hello-mun-godot: restore: ", Mun.status_name(status), " (count ", count, ", saves ", saves, ")")
 
@@ -91,7 +91,7 @@ func _save() -> void:
 	if result["status"] == Mun.Status.OK:
 		saves += 1
 		dirty = count != saved_count   # the player may have moved on meanwhile
-		_save_label.text = "SAVED ON THE CARD (%d BYTES)" % result["bytes"]
+		_save_label.text = "PROGRESS SAVED (%d BYTES)" % result["bytes"]
 		print("hello-mun-godot: save confirmed: ", result["bytes"], " bytes")
 	else:
 		var why: String = result.get("code", Mun.status_name(result["status"]))
@@ -176,12 +176,14 @@ func _play_script() -> void:
 
 func _label(text: String, size: int, y: float, colour: Color) -> Label:
 	var label := Label.new()
-	label.text = text
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", colour)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Anchored before it has text: anchored after, its offsets keep the width of that text and it is
+	# drawn off centre.
 	label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	label.position.y = y
+	label.text = text
 	add_child(label)
 	return label
 
@@ -203,7 +205,7 @@ func _build_screen() -> void:
 	_save_label = _label("", 48, 700, ink)
 	_label("UP/DOWN: CHANGE    ENTER OR A: SAVE    ESC OR B: QUIT", 32, 880, ink)
 	_facts_label = _label("", 24, 960, ink.darkened(0.4))
-	_facts_label.text = "CARD %s  VERSION %s  PROFILE %s  DISPLAY %s  GODOT %s" % [
+	_facts_label.text = "GAME %s  VERSION %s  PROFILE %s  DISPLAY %s  GODOT %s" % [
 			Mun.card_id if Mun.card_id else "-", Mun.content_version if Mun.content_version else "-",
 			Mun.runtime_profile if Mun.runtime_profile else "-", Mun.display_mode if Mun.display_mode else "-",
 			Engine.get_version_info()["string"]]

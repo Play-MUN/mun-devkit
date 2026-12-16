@@ -53,6 +53,12 @@ the README's [status](README.md#status).
 
 ### Cards
 
+- The devkit's pages, the samples' screens and the client's header no
+  longer say "Game Card" or "MUN Disk": a game is called by its title, its
+  file by what it is (with this MUN OS, the image `mdk pack` writes), and
+  the samples say "PROGRESS SAVED" and "PROGRESS RESTORED". The technical
+  names stay: `[card]`, `MUN_CARD_ID`, `mun-card`, `NAME.card.json` and the
+  error codes.
 - The record carries the card's edition when the MUN OS in use gives one.
 - A project's directory saves and its Shape package go on the card. The
   Shape package is the copy that was checked, compared byte for byte on the
@@ -64,6 +70,11 @@ the README's [status](README.md#status).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
 - `mdk pack` makes no disk for a beta profile (`E-PROFILE-BETA`).
+- `mdk pack` reads the image back as a console would, and refuses one that
+  is not the game it asked for: another kind than a game, not runnable,
+  another identity, version or profile, or an entry that is not the
+  checked build, byte for byte (`E-CARD-INVALID`). The last image and its
+  record stay as they were.
 
 ### Simulator
 

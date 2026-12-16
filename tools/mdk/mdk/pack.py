@@ -192,6 +192,7 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
         raise MdkError("E-CARD-INVALID", "The card changed while MUN OS's card tool was reading it back, so what it "
                        "read is not known to be what the card holds.", "Run `mdk pack` again, with nothing else "
                        "writing in the build folder.")
+    _is_the_game_asked_for(project, seen["card"], _files_on(tool, image), report["entry"]["sha256"])
     tool_line = next((line.strip() for line in created.stdout.splitlines() if line.strip().startswith("mke2fs:")), "")
     record = {
         "format": "mdk-card-record/1",
@@ -223,6 +224,40 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
         _holds_as_checked(osrepo.mun_card(mun_os), image, seen["card"]["root"], snapshot)
         record["shape"] = on_card
     return record
+
+
+def _files_on(tool, image: Path) -> Dict[str, str]:
+    """Every regular file on the image by its path, with its SHA-256, as
+    MUN OS's card tool reads them (`hash --files`)."""
+    listed = subprocess.run(  # nosec B603: this Python and the pinned checkout's card tool, no shell, on the image just made
+        tool + ["hash", str(image), "--files"], capture_output=True, text=True, check=False)
+    if listed.returncode != 0:
+        raise MdkError("E-CARD-TOOL", "MUN OS's card tool could not list the files of the image it made.",
+                       "Nothing was put in place. Run `mdk pack` again; if it says so again, please report it.",
+                       (listed.stderr or listed.stdout).strip())
+    return {path: digest for digest, _, path in (line.partition("  ") for line in listed.stdout.splitlines()) if path}
+
+
+def _is_the_game_asked_for(project: Project, card: Dict[str, Any], files: Dict[str, str], entry_sha256: str) -> None:
+    """The image as a console reads it, against what the card tool was asked
+    to make: a game (`kind` "game", runnable) with the project's identity,
+    version and exact profile, whose entry is the build that was checked,
+    byte for byte. Where the tool puts the entry is its own rule; that the
+    file there is this build is the devkit's to check. A tool that made
+    something else (a test card, which a console describes and never runs)
+    still made a valid image, which no other check here refuses: it is
+    refused before anything is put in place."""
+    wanted = {"kind": "game", "runnable": True, "id": project.card["id"], "title": project.card["title"],
+              "version": project.card["version"], "profile": project.profile["profile"]}
+    differ = [f"{key} is {card.get(key)!r}, not {value!r}" for key, value in wanted.items() if card.get(key) != value]
+    entry = card.get("entry")
+    if not isinstance(entry, str) or files.get(entry) != entry_sha256:
+        differ.append(f"its entry ({entry!r}) is not the build that was checked")
+    if differ:
+        raise MdkError("E-CARD-INVALID", "The image was made, and a console would read it as something other than "
+                       "the game asked for: " + "; ".join(differ) + ".",
+                       "Nothing was put in place: the last image and its record are as they were. The MUN OS tools "
+                       "in use made it (`mdk doctor` names their revision): please report it.")
 
 
 def _holds_as_checked(tools, image: Path, root: str, snapshot: Path) -> None:

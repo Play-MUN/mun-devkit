@@ -129,7 +129,7 @@ static void save_poll(struct app *app)
     if (app->job.status == MUN_OK) {
         game_saved(&app->game, app->job.payload, app->job.length);
         app->save = SAVE_DONE;
-        snprintf(app->save_text, sizeof app->save_text, "SAVED ON THE CARD (%llu BYTES)",
+        snprintf(app->save_text, sizeof app->save_text, "PROGRESS SAVED (%llu BYTES)",
                  (unsigned long long)app->job.result.bytes);
         sound_play(SOUND_SAVED);
         fprintf(stderr, "hello-mun: save confirmed: %llu bytes\n", (unsigned long long)app->job.result.bytes);
@@ -154,7 +154,7 @@ static void restore(struct app *app)
         if (game_restore(&app->game, payload, length, info.schema) == 0) {
             app->save = info.recovered ? SAVE_RECOVERED : SAVE_RESTORED;
             snprintf(app->save_text, sizeof app->save_text,
-                     info.recovered ? "RESTORED THE PREVIOUS SAVE" : "RESTORED FROM THE CARD");
+                     info.recovered ? "RESTORED THE PREVIOUS SAVE" : "PROGRESS RESTORED");
         } else {
             app->save = SAVE_INCOMPATIBLE;
             snprintf(app->save_text, sizeof app->save_text, "SAVE OF SCHEMA %u NOT UNDERSTOOD", (unsigned)info.schema);
@@ -170,7 +170,7 @@ static void restore(struct app *app)
         break;
     default:
         app->save = SAVE_DAMAGED;
-        snprintf(app->save_text, sizeof app->save_text, "THE CARD'S SAVE IS DAMAGED");
+        snprintf(app->save_text, sizeof app->save_text, "THE SAVED PROGRESS IS DAMAGED");
         break;
     }
     fprintf(stderr, "hello-mun: restore: %s (count %lld, saves %lld)\n", mun_status_name(status),
@@ -381,7 +381,7 @@ static void draw_frame(const struct app *app, int width, int height, const char 
 
     /* Three lamps: content read, sound device, controller. */
     float lamps_y = unit * 41;
-    lamp(margin, lamps_y, unit, app->content_ok, app->content_ok ? "CONTENT FROM THE CARD" : "NO CONTENT", app);
+    lamp(margin, lamps_y, unit, app->content_ok, app->content_ok ? "CONTENT LOADED" : "NO CONTENT", app);
     lamp(margin + (float)width * 0.36f, lamps_y, unit, app->sound_ok, app->sound_ok ? "SOUND" : "NO SOUND DEVICE", app);
     snprintf(line, sizeof line, "%.24s", app->controller ? app->controller_name : "NO CONTROLLER");
     lamp(margin + (float)width * 0.60f, lamps_y, unit, app->controller != NULL, line, app);
@@ -421,7 +421,7 @@ int main(void)
             mun_in_session(session) ? "in a MUN session" : "not in a MUN session", card ? card : "-",
             version ? version : "-", profile ? profile : "-",
             mun_get(session, MUN_FACT_SESSION) ? mun_get(session, MUN_FACT_SESSION) : "-", mode ? mode : "-");
-    snprintf(facts, sizeof facts, "CARD %s  VERSION %s  PROFILE %s  DISPLAY %s", card ? card : "-",
+    snprintf(facts, sizeof facts, "GAME %s  VERSION %s  PROFILE %s  DISPLAY %s", card ? card : "-",
              version ? version : "-", profile ? profile : "-", mode ? mode : "-");
 
     /* The card's content: the configuration, then the sound it names. */

@@ -64,13 +64,13 @@ func _restore() -> void:
 				and typeof(data.get("saves")) == TYPE_REAL:
 			count = int(clamp(data["count"], 0, COUNT_MAX))
 			saves = int(max(data["saves"], 0))
-			text = "RESTORED THE PREVIOUS SAVE" if loaded["recovered"] else "RESTORED FROM THE CARD"
+			text = "RESTORED THE PREVIOUS SAVE" if loaded["recovered"] else "PROGRESS RESTORED"
 		else:
 			text = "SAVE OF SCHEMA %d NOT UNDERSTOOD" % loaded["schema"]
 	elif status == Mun.Status.UNAVAILABLE:
 		text = "NOT IN A MUN SESSION"
 	elif status != Mun.Status.NO_SAVE:
-		text = "THE CARD'S SAVE IS DAMAGED"
+		text = "THE SAVED PROGRESS IS DAMAGED"
 	_save_label.text = text
 	print("hello-mun-godot3: restore: ", Mun.status_name(status), " (count ", count, ", saves ", saves, ")")
 
@@ -99,7 +99,7 @@ func _save() -> void:
 	if result["status"] == Mun.Status.OK:
 		saves += 1
 		dirty = count != saved_count   # the player may have moved on meanwhile
-		_save_label.text = "SAVED ON THE CARD (%d BYTES)" % result["bytes"]
+		_save_label.text = "PROGRESS SAVED (%d BYTES)" % result["bytes"]
 		print("hello-mun-godot3: save confirmed: ", result["bytes"], " bytes")
 	else:
 		var why: String = result.get("code", Mun.status_name(result["status"]))
@@ -220,7 +220,7 @@ func _build_screen() -> void:
 	_count_label = _label("0", 22, 250, accent)
 	_save_label = _label("", 3.5, 700, ink)
 	_label("UP/DOWN: CHANGE    ENTER OR A: SAVE    ESC OR B: QUIT", 2.5, 880, ink)
-	_label("CARD %s  VERSION %s  PROFILE %s  DISPLAY %s  GODOT %s" % [
+	_label("GAME %s  VERSION %s  PROFILE %s  DISPLAY %s  GODOT %s" % [
 			Mun.card_id if Mun.card_id else "-", Mun.content_version if Mun.content_version else "-",
 			Mun.runtime_profile if Mun.runtime_profile else "-", Mun.display_mode if Mun.display_mode else "-",
 			Engine.get_version_info()["string"]], 2, 960, ink.darkened(0.4))

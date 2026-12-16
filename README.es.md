@@ -8,21 +8,22 @@
 Herramientas para hacer y portar juegos para MUN™: una herramienta de
 ordenador (`mdk`), un pequeño cliente estático en C para lo que una consola
 da a un juego, un simulador de sesión, y un ejemplo que va del código
-fuente a la imagen de una Game Card.
+fuente a la imagen que ejecuta una consola.
 
 Un juego de MUN es un programa corriente de Linux para AArch64 que sigue
-unos pocos contratos de [MUN OS](https://github.com/Play-MUN/mun-os): una
-tarjeta con un manifiesto, un perfil de ejecución, datos en el entorno y
-partidas que la consola escribe en la tarjeta. El devkit no sustituye ni
-envuelve esos contratos. Reutiliza la herramienta de tarjetas y el
-validador del propio MUN OS, de modo que una tarjeta que hace `mdk` es una
-tarjeta que el código de la consola ya ha leído.
+unos pocos contratos de [MUN OS](https://github.com/Play-MUN/mun-os): un
+manifiesto que lo describe, un perfil de ejecución, datos en el entorno y
+partidas que la consola le guarda. El devkit no sustituye ni envuelve esos
+contratos. Reutiliza la herramienta y el validador del propio MUN OS para la
+imagen del juego, de modo que una imagen que hace `mdk` es una que el código
+de la consola ya ha leído.
 
-**MUN Disk** y **Game Card** son una sola cosa: MUN Disk es el nombre del
-soporte de la consola, el producto que un jugador tiene en la mano; Game
-Card es como lo llaman su formato y sus herramientas, y también estas
-páginas cuando hablan de la imagen, del manifiesto o de la herramienta de
-tarjetas.
+Estas páginas llaman a un juego por su título, y al archivo con el que llega
+a una consola por lo que es: con el MUN OS contra el que se comprueba este
+devkit, la imagen de disco que escribe `mdk pack`, `build/NAME.img`. El
+formato conserva sus nombres técnicos tal como los escribe MUN OS: la tabla
+`[card]` de un manifiesto, `MUN_CARD_ID`, la herramienta `mun-card` y el
+registro `NAME.card.json`.
 
 ## El proyecto
 
@@ -32,10 +33,10 @@ dos repositorios abiertos:
 
 | | |
 | --- | --- |
-| [MUN OS](https://github.com/Play-MUN/mun-os/blob/main/README.es.md) | El sistema operativo abierto de la consola. Funciona en tu ordenador con QEMU, y una tarjeta hecha con el devkit entra en él |
+| [MUN OS](https://github.com/Play-MUN/mun-os/blob/main/README.es.md) | El sistema operativo abierto de la consola. Funciona en tu ordenador con QEMU, y un juego empaquetado con el devkit se ejecuta en él |
 | [Running a game](https://github.com/Play-MUN/mun-os/blob/main/docs/runtime.md) | La sesión que recibe un juego: su perfil de ejecución, su entorno, cómo termina (en inglés) |
 | [Saves](https://github.com/Play-MUN/mun-os/blob/main/docs/saves.md) | Qué es una partida guardada, el servicio que la escribe y cada código con que responde (en inglés) |
-| [Game Cards](https://github.com/Play-MUN/mun-os/blob/main/docs/game-cards.md) | El formato de la tarjeta, su manifiesto y la herramienta de tarjetas (en inglés) |
+| [La imagen del juego](https://github.com/Play-MUN/mun-os/blob/main/docs/game-cards.md) | Su formato, su manifiesto y la herramienta que la hace (`mun-card`) (en inglés) |
 | [Llevar un juego a MUN](https://github.com/Play-MUN/mun-os/blob/main/docs/es/guides/port-a-game.md) | La guía del propio MUN OS para portar un juego, paso a paso |
 
 Esas páginas son los contratos; este repositorio los sigue y dice contra
@@ -522,8 +523,9 @@ Tres licencias, según dónde acaba cada parte
   bajo [MIT No Attribution](LICENSES/MIT-0.txt): tuyos para usarlos como
   quieras.
 
-El devkit es libre para hacer, probar y distribuir juegos. Publicar en un
-MUN Disk oficial es un servicio aparte, con su propio acuerdo, y los
+El devkit es libre para hacer, probar y distribuir juegos. Publicar un
+juego como lanzamiento oficial de MUN es un servicio aparte, con su propio
+acuerdo, y los
 nombres y logotipos de MUN y Play MUN no se licencian
 ([NAME-AND-LOGO.txt](NAME-AND-LOGO.txt)).
 [docs/third-party.md](docs/third-party.md) enumera lo que usa el devkit.
