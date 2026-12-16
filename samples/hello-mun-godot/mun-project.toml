@@ -1,0 +1,26 @@
+# Copyright 2026 Iván Moreno Mendoza
+# SPDX-License-Identifier: MIT-0
+# MUN Hello for Godot 4: the devkit's Godot 4 sample. `mdk build`,
+# `mdk check` and `mdk sim` read this file.
+
+[project]
+name = "hello-mun-godot"
+
+[card]
+id = "mun.hellogodot"
+title = "MUN Hello (Godot)"
+version = "0.1.0"
+# A Godot 4 game draws through a display server. The profile that gives it
+# one is a beta: MUN OS has proposed it and not accepted it yet.
+profile = "linux-arm64-wayland-v0"
+size_mib = 64
+accent = "#E39A63"
+background = "#16202B"
+
+[build]
+run = "make"
+# The entry is the MUN build of the engine, the same file for every game;
+# the game itself is the pack in the content.
+entry = "build/mun-godot4"
+content = "build/content"
+hardening = "required"

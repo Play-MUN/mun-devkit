@@ -83,6 +83,13 @@ class Sample(unittest.TestCase):
         self.assertIn("asked to stop", log)
         self.assertIn("exit 0", log)
 
+    def test_what_it_loads_while_it_runs_is_all_among_what_its_profile_promises(self):
+        record, _ = self.session("quit", "--libraries")
+        account = record["libraries"]
+        self.assertTrue(account["judged"])
+        self.assertIn("libSDL2-2.0.so.0", account["loaded"])
+        self.assertEqual(account["outside_profile"], [])
+
     def test_stop_after_asks_the_game_to_stop(self):
         # The option a person uses. At once: whether the game had installed
         # its handler yet is not this test's matter, only that it was asked.
@@ -131,6 +138,18 @@ class Sample(unittest.TestCase):
         self.assertEqual((record["result"], record["exit_code"]), ("failed", 3))
         record, _ = self.session("up crash")
         self.assertEqual((record["result"], record["signal"]), ("crashed", "SIGABRT"))
+
+    def test_it_has_no_display_server_to_lose_and_the_run_is_refused(self):
+        # Its profile gives it no display server: the loss cannot be tried, so no session is run for it.
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(SAMPLE), "--container", "--json",
+                   "--timeout", "120", "--env", "MUN_HELLO_HEADLESS=1", "--env", "MUN_HELLO_SCRIPT=up quit",
+                   "--lose-display"]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=600)
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("E-SIM-DISPLAY", done.stderr)
+        self.assertNotIn("hello-mun:", done.stderr)  # the game never ran
+        self.assertEqual(done.stdout, "")  # and there is no session record
 
     def test_a_damaged_save_is_reported_and_not_overwritten_unasked(self):
         SAVE.mkdir(parents=True)

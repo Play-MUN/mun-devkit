@@ -14,6 +14,7 @@ Skipped, with the reason, without the environment or the engine
 (`engines/godot/fetch.sh`)."""
 
 import json
+import re
 import shutil
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
@@ -21,6 +22,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from godot3 import fingerprint
+from pictures import pixel, read_png
 from support import ROOT, isolate_git, needs
 
 from mdk import container
@@ -40,7 +43,7 @@ run = "true"
 entry = "run.sh"
 """
 RUN = f"""#!/bin/sh
-cp -rL /opt/mun-devkit/samples/hello-mun-godot "$HOME/project"
+cp -rL /opt/mun-devkit/samples/hello-mun-godot/game "$HOME/project"
 exec /opt/mun-devkit/.local/godot/{VERSION}/{ENGINE.name} --headless --path "$HOME/project"
 """
 
@@ -74,12 +77,11 @@ class GodotProbe(unittest.TestCase):
                    "--timeout", "240", "--env", f"MUN_HELLO_SCRIPT={script}", *options]
         done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
             command, capture_output=True, text=True, timeout=900)
-        # The engine prints to standard output, before the record.
-        start = done.stdout.rfind("\n{\n")
+        # With --json, standard output is the record alone; the engine's words are on standard error.
         try:
-            return json.loads(done.stdout[start:]), done.stdout[:start] + done.stderr
+            return json.loads(done.stdout), done.stderr
         except ValueError:
-            self.fail(f"no session record:\n{done.stdout}\n{done.stderr}")
+            self.fail(f"standard output is not one JSON value:\n{done.stdout}\n{done.stderr}")
 
     def test_the_engine_build_is_the_pinned_one_and_saves_from_gdscript(self):
         record, log = self.session("up up up save wait quit")
@@ -138,6 +140,233 @@ class GodotProbe(unittest.TestCase):
         record, _ = self.session("up save wait idle:100000", "--stop-when", "saved")
         self.assertEqual((record["result"], record.get("signal")), ("crashed", "SIGTERM"))
         self.assertFalse(record["stop"]["killed"])
+
+
+MUN_BUILD = ROOT / ".local" / "godot" / VERSION / "mun" / "mun-godot4"
+CARD_PROJECT = """[project]
+name = "hello-mun-godot"
+[card]
+id = "mun.hellogodot"
+title = "MUN Hello (Godot)"
+version = "0.1.0"
+profile = "linux-arm64-wayland-v0"
+[build]
+run = "sh /opt/mun-devkit/engines/godot/template/export-pack.sh game build/content/game.pck"
+entry = "build/mun-godot4"
+content = "build/content"
+hardening = "required"
+"""
+
+
+def built() -> str:
+    if not MUN_BUILD.is_file():
+        return "the MUN build of Godot 4 is not there (run engines/godot/template/build.sh)"
+    return ready()
+
+
+@needs(built())
+class GodotCard(unittest.TestCase):
+    """The MUN build of the engine (engines/godot/template) as a game's
+    entry: no arguments, the game's pack in the card's content. The session
+    simulator has no display server, so the sample is exported here with the
+    engine's headless display and no sound device; what is under test is the
+    start from the content, saving, and the console's stop."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.project = Path(tempfile.mkdtemp(prefix="godot-card-", dir=str(ROOT / ".local")))
+        cls.addClassCleanup(shutil.rmtree, cls.project, True)
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", cls.project / "game", symlinks=False)
+        settings = cls.project / "game" / "project.godot"
+        text = settings.read_text(encoding="utf-8")
+        assert 'driver.linuxbsd="wayland"' in text, "the sample's display setting moved"   # nosec B101: a test's own guard
+        settings.write_text(text.replace('driver.linuxbsd="wayland"', 'driver.linuxbsd="headless"')
+                            + '\n[audio]\n\ndriver/driver="Dummy"\n', encoding="utf-8")
+        (cls.project / "mun-project.toml").write_text(CARD_PROJECT)
+        (cls.project / "build").mkdir()
+        shutil.copyfile(MUN_BUILD, cls.project / "build" / "mun-godot4")
+        (cls.project / "build" / "mun-godot4").chmod(0o755)
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
+            [sys.executable, str(ROOT / "mdk"), "build", "--project", str(cls.project)],
+            capture_output=True, text=True, timeout=900)
+        cls.built = done.stdout + done.stderr
+        if done.returncode != 0:
+            raise AssertionError(cls.built)
+
+    def setUp(self):
+        isolate_git(self)
+        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+        shutil.rmtree(self.save, True)
+
+    def session(self, script, *options):
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--timeout", "240", "--env", f"MUN_HELLO_SCRIPT={script}", *options]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        try:
+            return json.loads(done.stdout), done.stderr
+        except ValueError:
+            self.fail(f"standard output is not one JSON value:\n{done.stdout}\n{done.stderr}")
+
+    def test_the_engine_is_hardened_and_the_beta_profile_is_said_once(self):
+        self.assertIn("branch protection: yes", self.built)
+        self.assertIn("W-PROFILE-BETA", self.built)
+        self.assertNotRegex(self.built, r"(?m)^E-[A-Z]")            # no error line
+        self.assertIn("check: passed", self.built)
+
+    def test_it_starts_the_pack_in_the_content_and_saves_and_restores(self):
+        record, log = self.session("up up up save wait quit", "--fresh")
+        self.assertIn("in a MUN session; card mun.hellogodot", log)
+        self.assertEqual(record["result"], "exited")
+        self.assertEqual(record["saves"], [{"ok": True, "bytes": (self.save / "save.json").stat().st_size}])
+        self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 3, "saves": 1})
+        record, log = self.session("up save wait quit")
+        self.assertIn("restore: ok (count 3, saves 1)", log)
+        self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 4, "saves": 2})
+
+    def test_a_console_s_stop_is_the_engine_s_own_quit(self):
+        # The stock engine dies by the signal (GodotProbe above). With the
+        # module the tree is asked to quit and the process exits by itself.
+        record, _ = self.session("up save wait idle:100000", "--fresh", "--stop-when", "saved")
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
+        self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 1, "saves": 1})
+
+    def test_a_stop_during_a_save_still_ends_in_time(self):
+        record, _ = self.session("up up save idle:100000", "--fresh", "--hold-saves", "--stop-when", "saving")
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
+
+    def test_no_disk_is_made_for_a_beta_profile(self):
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
+            [sys.executable, str(ROOT / "mdk"), "pack", "--project", str(self.project)],
+            capture_output=True, text=True, timeout=300)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("E-PROFILE-BETA", done.stdout + done.stderr)
+        self.assertEqual(list((self.project / "build").glob("*.img")), [])
+
+
+@needs(built())
+class GodotWayland(unittest.TestCase):
+    """The sample as it is, its project untouched: it asks for a Wayland
+    display, and the simulator gives the session one. The renderer is the
+    engine's Vulkan one on Mesa's software device: what is under test is
+    that the game draws and is shown, not a console's GPU."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.project = Path(tempfile.mkdtemp(prefix="godot-wayland-", dir=str(ROOT / ".local"))) / "hello-mun-godot"
+        cls.addClassCleanup(shutil.rmtree, cls.project.parent, True)
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot", cls.project, symlinks=True,
+                        ignore=shutil.ignore_patterns("build"))
+        cls.game = fingerprint(cls.project / "game")
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
+            [sys.executable, str(ROOT / "mdk"), "build", "--project", str(cls.project)],
+            capture_output=True, text=True, timeout=900)
+        if done.returncode != 0:
+            raise AssertionError(done.stdout + done.stderr)
+
+    def setUp(self):
+        isolate_git(self)
+        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+
+    def session(self, script, *options):
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--timeout", "240", "--env", f"MUN_HELLO_SCRIPT={script}", *options]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        try:
+            return json.loads(done.stdout), done.stderr
+        except ValueError:
+            self.fail(f"standard output is not one JSON value:\n{done.stdout}\n{done.stderr}")
+
+    def test_the_project_under_test_is_the_sample_s_own(self):
+        self.assertEqual(self.game, fingerprint(ROOT / "samples" / "hello-mun-godot" / "game"))
+        self.assertIn('driver.linuxbsd="wayland"', (self.project / "game" / "project.godot").read_text(encoding="utf-8"))
+
+    def test_it_draws_through_the_session_s_display_server_and_is_shown(self):
+        record, log = self.session("up up idle:20 ready idle:100000", "--fresh", "--stop-when", "ready",
+                                   "--screenshot", "build/screen.png")
+        said = re.search(r"Vulkan (\d+)\.(\d+)\.\d+ - Forward Mobile - Using Device #0: (.+)", log)
+        self.assertIsNotNone(said, log)
+        self.assertGreaterEqual((int(said.group(1)), int(said.group(2))), (1, 3))
+        self.assertIn("video Wayland", log)
+        self.assertEqual((record["display"]["lost"], record["display"]["screenshot"]),
+                         (False, {"file": "/work/build/screen.png", "taken": True}))
+        # The display server's own picture: the sample's bar along the top, its background, and text.
+        width, height, rows = read_png(self.project / "build" / "screen.png")
+        self.assertEqual((width, height), (1920, 1080))
+        self.assertEqual(pixel(rows, 960, 5), (227, 154, 99))           # the accent bar, #E39A63
+        self.assertEqual(pixel(rows, 10, 500), (22, 32, 43))            # the background, #16202B
+        self.assertGreater(len({pixel(rows, x, y) for y in range(0, height, 37) for x in range(0, width, 41)}), 2)
+        # Stopped while drawing under the display server: the engine's own quit, in time.
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False))
+
+    def test_a_picture_asked_for_and_not_taken_fails_the_run_and_keeps_the_earlier_file(self):
+        # The game quits without ever saying it is ready: its own result is good, the request is not met.
+        earlier = self.project / "build" / "earlier.png"
+        earlier.write_bytes(b"an earlier picture")
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--fresh", "--timeout", "240", "--env", "MUN_HELLO_SCRIPT=up quit", "--screenshot", "build/earlier.png"]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        record = json.loads(done.stdout)                                   # still one JSON value
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual(record["display"]["screenshot"]["taken"], False)
+        self.assertIn("before it said it was ready", record["display"]["screenshot"]["reason"])
+        self.assertEqual(done.returncode, 4)
+        self.assertEqual(earlier.read_bytes(), b"an earlier picture")
+
+    def test_its_display_lost_while_it_draws_ends_the_session_and_is_not_a_success(self):
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--fresh", "--timeout", "240", "--env", "MUN_HELLO_SCRIPT=up ready idle:100000", "--lose-display"]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        record = json.loads(done.stdout)
+        self.assertTrue(record["display"]["lost"])
+        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": True})
+        # What the engine does without its display is its own (it may end by a signal): never a success.
+        self.assertEqual(done.returncode, 3 if record["result"] != "exited" or record["stop"].get("killed") else 4)
+
+    def test_a_loss_asked_for_that_it_quits_before_fails_the_run_and_the_same_quit_alone_does_not(self):
+        # The game quits by itself before it says it is ready: nothing was taken from it.
+        for options, status in ((["--lose-display"], 4), ([], 0)):
+            with self.subTest(options=options):
+                command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container",
+                           "--json", "--fresh", "--timeout", "240", "--env", "MUN_HELLO_SCRIPT=up quit", *options]
+                done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+                    command, capture_output=True, text=True, timeout=900)
+                record = json.loads(done.stdout)
+                self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))  # the game's own, kept
+                self.assertEqual((record["stop"]["requested"], record["display"]["lost"]), (False, False))
+                self.assertEqual(record["display"].get("loss"),
+                                 {"requested": True, "triggered": False} if options else None)
+                self.assertEqual(done.returncode, status)
+
+    def test_it_saves_and_restores_while_it_draws(self):
+        record, log = self.session("up up up save wait quit", "--fresh")
+        self.assertEqual(record["result"], "exited")
+        self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 3, "saves": 1})
+        record, log = self.session("up save wait quit")
+        self.assertIn("restore: ok (count 3, saves 1)", log)
+
+    def test_stopped_again_and_again_while_drawing_it_ends_cleanly_each_time(self):
+        # The engine's exit under Wayland could wait for ever (the fix in template/patches).
+        for attempt in range(4):
+            with self.subTest(attempt=attempt):
+                record, _ = self.session("up ready idle:100000", "--fresh", "--stop-when", "ready")
+                self.assertEqual((record["result"], record["exit_code"], record["stop"]["killed"]), ("exited", 0, False))
+
+    def test_its_own_quit_while_drawing_ends_cleanly_each_time(self):
+        for attempt in range(4):
+            with self.subTest(attempt=attempt):
+                record, _ = self.session("up idle:10 quit", "--fresh")
+                self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+                self.assertFalse(record["stop"]["requested"])
 
 
 if __name__ == "__main__":

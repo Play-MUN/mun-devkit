@@ -79,6 +79,14 @@ def cmd_os(args) -> int:
     if args.action == "fetch":
         root = osrepo.fetch(args.source)
         print(f"fetched  {root}")
+    elif args.action == "reference":
+        root = osrepo.find(args.mun_os)
+        made = osrepo.write_reference(root)
+        print(f"reference  {osrepo.REFERENCE_FILE}\n"
+              f"           {made['release']} ({made['commit'][:12]}), from {root}\n"
+              f"next       run mdk with {osrepo.REFERENCE_VARIABLE}={osrepo.DEVELOPMENT} to check against it; "
+              "without it the published pin is used, as always")
+        return 0
     else:
         root = osrepo.find(args.mun_os)
     found = osrepo.identity(root)
@@ -92,7 +100,8 @@ def cmd_new(args) -> int:
     mun_os = osrepo.require(args.mun_os)
     made = new.create(args.name, Path(args.directory or args.name), args.title, args.card_id, mun_os)
     print(f"created  {made}")
-    print("next     cd there, then: mdk build && mdk pack && mdk sim --container")
+    for count, line in enumerate(new.next_steps(made, Path.cwd())):
+        print(("next     " if count == 0 else "         ") + line)
     return 0
 
 
@@ -153,7 +162,7 @@ def cmd_pack(args) -> int:
 def _sim_arguments(args) -> List[str]:
     """The simulator's own options, to repeat inside the environment."""
     passed: List[str] = []
-    for name in ("stop_after", "stop_when", "timeout", "save_delay", "display"):
+    for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot"):
         value = getattr(args, name)
         if value is not None:
             passed += ["--" + name.replace("_", "-"), str(value)]
@@ -161,7 +170,7 @@ def _sim_arguments(args) -> List[str]:
         passed += ["--fail", value]
     for value in args.env or []:
         passed += ["--env", value]
-    for flag in ("console_env", "json", "fresh", "hold_saves"):
+    for flag in ("console_env", "json", "fresh", "hold_saves", "libraries", "lose_display"):
         if getattr(args, flag):
             passed.append("--" + flag.replace("_", "-"))
     return passed
@@ -173,11 +182,8 @@ def cmd_sim(args) -> int:
         done = container.run(["python3", "/opt/mun-devkit/mdk", "sim", "--project", "/work", *_sim_arguments(args)],
                              found.directory, mun_os)
         return done.returncode
-    card_dir = found.output / "sim-card"
-    if args.fresh and card_dir.exists():
-        shutil.rmtree(card_dir)
     saves = osrepo.mun_card(mun_os).saves
-    card = sim.SimCard(card_dir, found.card["id"], found.card["version"], saves)
+    card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], saves)
     extra = {}
     for item in args.env or []:
         name, separator, value = item.partition("=")
@@ -185,13 +191,19 @@ def cmd_sim(args) -> int:
             raise MdkError("E-ARGUMENT", f"--env needs NAME=VALUE, not {item!r}.")
         extra[name] = value
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
-    record = sim.run_session(found.entry, card, found.card["profile"], content=found.content,
-                             display=args.display, extra_env=extra, console_env=args.console_env,
-                             stop_after=args.stop_after, timeout=args.timeout, fail=sim.parse_fail(args.fail),
-                             save_delay=args.save_delay or 0.0, log=log, stop_when=args.stop_when,
-                             hold_saves=args.hold_saves)
+    launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=args.display,
+                        extra_env=extra, console_env=args.console_env, libraries=args.libraries,
+                        # With --json, standard output is the record and nothing else: what the game
+                        # prints goes with the rest of what is said to a person, on standard error.
+                        game_output=sys.stderr if args.json else None,
+                        screenshot=(found.directory / args.screenshot) if args.screenshot else None,
+                        lose_display=args.lose_display)
+    policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
+    faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
+    # --fresh is the simulator's to carry out, once nothing else can refuse the session.
+    record = sim.simulate(card, launch, policy, faults, log, fresh=args.fresh)
     print(json.dumps(record, indent=2) if args.json else sim.describe(record))
-    return 0 if record["result"] == "exited" and not record["stop"].get("killed") else 3
+    return sim.status(record)
 
 
 def parser() -> argparse.ArgumentParser:
@@ -208,7 +220,10 @@ def parser() -> argparse.ArgumentParser:
 
     command("doctor", cmd_doctor, "what this computer has and lacks")
     p = command("os", cmd_os, "the MUN OS revision the devkit works with")
-    p.add_argument("action", choices=("fetch", "info"))
+    p.add_argument("action", choices=("fetch", "info", "reference"),
+                   help="fetch the pinned revision; say which revision is in use (information only: status 2 when "
+                        "the tools mdk reads differ, never a gate on the commit; `mdk check` with MDK_STRICT_PIN=1 is "
+                        "that gate); or record the checkout named by --mun-os as this computer's development reference")
     p.add_argument("--from", dest="source", metavar="PATH_OR_URL",
                    help="fetch from this repository instead of the one the lock names (a local clone avoids the network)")
     p = command("new", cmd_new, "start a project from the native sample")
@@ -223,13 +238,19 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--json", action="store_true")
     command("pack", cmd_pack, "make the card image and record it")
     p = command("sim", cmd_sim, "run the game in the session simulator")
+    p.epilog = ("exit status: 0 the game exited with 0 and everything asked of the simulator was done; "
+                "1 no session was run (an error, on standard error); "
+                "3 the game failed, crashed or had to be killed; "
+                "4 the game ended well but its display server was lost, or a picture or a loss of the display "
+                "that was asked for was not done (docs/errors.md)")
     p.add_argument("--container", action="store_true",
                    help="run inside the SDK environment (for an AArch64 Linux build on another host)")
     p.add_argument("--stop-after", type=float, metavar="SECONDS",
                    help="end the session as the console does: SIGTERM, then SIGKILL after 3 s")
     p.add_argument("--stop-when", choices=[state for state in sim.STOP_STATES if state], metavar="STATE",
                    help="end it the same way once a save is in the card, unanswered (saving), "
-                        "or once the card holds a save of this session (saved)")
+                        "once the card holds a save of this session (saved), or once the game has "
+                        f"created the file named in its {sim.READY_VARIABLE} (ready)")
     p.add_argument("--timeout", type=float, metavar="SECONDS", help="the simulator's own bound for the run")
     p.add_argument("--fail", action="append", metavar="CODE[:N]",
                    help="answer saves with this code (every save, or the next N): " + ", ".join(sorted(sim.FAULTS)))
@@ -239,10 +260,20 @@ def parser() -> argparse.ArgumentParser:
                         "the save is written when the session ends")
     p.add_argument("--display", default="1920x1080", metavar="WxH", help="MUN_DISPLAY_MODE for a GL-profile game")
     p.add_argument("--env", action="append", metavar="NAME=VALUE", help="add a variable to the game's environment")
+    p.add_argument("--screenshot", metavar="FILE",
+                   help="for a profile with a display server: write the server's own picture of the screen to FILE "
+                        "(a PNG, in the project's folder) once the game says it is ready; a picture not taken leaves "
+                        "FILE as it was and ends the run with status 4")
+    p.add_argument("--lose-display", action="store_true",
+                   help="for a profile with a display server: stop the server once the game says it is ready, to see "
+                        "what the game does. Never status 0: 3 if the game then fails or must be killed, 4 if it "
+                        "ends well, including when the game or display server ended before the test ran")
+    p.add_argument("--libraries", action="store_true",
+                   help="list what the game loads while it runs, and say which of it the profile does not promise")
     p.add_argument("--console-env", action="store_true",
                    help="also set the profile's device hints as a console does (KMS, ALSA)")
-    p.add_argument("--fresh", action="store_true", help="start from a card with no save")
-    p.add_argument("--json", action="store_true", help="print the session record as JSON")
+    p.add_argument("--fresh", action="store_true", help="start from a card with no save; the earlier save is given up once the game has started")
+    p.add_argument("--json", action="store_true", help="print the session record as JSON: the one value on standard output")
     return top
 
 

@@ -32,6 +32,7 @@ the connection without an answer. `no_space` here is an injected answer, not
 a full file system."""
 
 import errno
+import functools
 import json
 import os
 import selectors
@@ -43,10 +44,14 @@ import tempfile
 import threading
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from . import display as display_server
+from . import loaded
 from .errors import MdkError
+from .project import profile_record
 
 SAVE_MAX_BYTES = 64 * 1024               # a game's payload, measured as compact JSON in UTF-8 (docs/saves.md)
 # The request line the console accepts: the payload may spell every
@@ -57,10 +62,6 @@ SAVE_REQUEST_TIMEOUT = 10.0              # a connection that asks nothing for th
 SAVE_CLIENTS_MAX = 8                     # connections held at once
 STOP_GRACE = 3.0                         # seconds between SIGTERM and SIGKILL (docs/runtime.md)
 SAVE_FORMATS = {"earlier": "neptune-save/1", "mun": "mun-save/1"}
-PROFILE_ENVIRONMENT = {
-    "linux-arm64-v0": {},
-    "linux-arm64-gl-v0": {"SDL_VIDEODRIVER": "kmsdrm", "SDL_AUDIODRIVER": "alsa", "ALSOFT_DRIVERS": "alsa"},
-}
 # The console's sentence for each code a card answers a save with.
 CARD_FAULTS = {
     "no_space": "No hay espacio en la Game Card para guardar la partida",
@@ -93,6 +94,25 @@ class SimCard:
         self.rules = saves_rules            # mun_card.saves, from the MUN OS checkout
         self.insertion = uuid.uuid4().hex[:16]
         self.directory = self.root / "saves" / card_id
+
+    # -- starting from no save --------------------------------------------
+    def set_aside(self, tag: str) -> Optional[Path]:
+        """Leave the card with no save, keeping what it held beside it under
+        a name of this session's; gives that place, or None when the card
+        held nothing. One rename: the card is whole or empty, never half."""
+        aside = self.root.with_name(f"{self.root.name}.before-{tag}")
+        try:
+            os.rename(self.root, aside)
+        except FileNotFoundError:
+            return None
+        return aside
+
+    def put_back(self, aside: Path) -> None:
+        """Undo `set_aside`, for a session that never began: nothing can have
+        saved since, so the card's folder is at most an empty one."""
+        if self.root.exists():
+            self.root.rmdir()
+        os.rename(aside, self.root)
 
     # -- reading ---------------------------------------------------------
     def _read(self, name: str) -> Optional[bytes]:
@@ -502,11 +522,19 @@ class SaveGate:
 
 
 # What a session can be stopped at (`mdk sim --stop-when`): a state of its
-# saves, read from the service.
-STOP_STATES: Dict[Optional[str], Callable[[SaveGate], bool]] = {
-    None: lambda gate: False,
-    "saving": lambda gate: gate.saving,
-    "saved": lambda gate: gate.confirmed > 0,
+# saves, read from the service, or the game's own word that it is ready: it
+# creates the file whose path the simulator gives it in READY_VARIABLE. The
+# path is the session's own and outside the game's working directory, so no
+# file of the game's can be taken for it, and only a regular file counts. A
+# console sets no such variable: this is the simulator's, so that a game
+# that does not save can be stopped at a known moment and not after a guess
+# of how long it takes to start.
+READY_VARIABLE = "MUN_SIM_READY_FILE"
+STOP_STATES: Dict[Optional[str], Callable[[SaveGate, Path], bool]] = {
+    None: lambda gate, ready: False,
+    "saving": lambda gate, ready: gate.saving,
+    "saved": lambda gate, ready: gate.confirmed > 0,
+    "ready": lambda gate, ready: ready.is_file() and not ready.is_symlink(),
 }
 
 
@@ -523,6 +551,36 @@ def _result_of(returncode: int) -> Dict[str, Any]:
     return {"result": "crashed", "signal": name}
 
 
+@dataclass(frozen=True)
+class Launch:
+    entry: Path
+    profile: str
+    content: Optional[Path] = None
+    display: Optional[str] = "1920x1080"
+    extra_env: Optional[Dict[str, str]] = None
+    console_env: bool = False
+    root: Optional[Path] = None
+    libraries: bool = False        # ask the loader what the game loads (loaded.py)
+    game_output: Optional[Any] = None   # where the game's standard output goes; None: this process's own
+    screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
+    lose_display: bool = False          # stop the display server once the game says it is ready: what does the game do?
+
+
+@dataclass(frozen=True)
+class StopPolicy:
+    """Relative times in seconds. A requested stop takes precedence over a simultaneous timeout."""
+    after: Optional[float] = None
+    timeout: Optional[float] = None
+    when: Optional[str] = None
+
+
+@dataclass(frozen=True)
+class SaveFaults:
+    fail: Optional[Dict[str, int]] = None
+    delay: float = 0.0
+    hold: bool = False
+
+
 def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path] = None,
                 display: Optional[str] = "1920x1080", extra_env: Optional[Dict[str, str]] = None,
                 console_env: bool = False, stop_after: Optional[float] = None, timeout: Optional[float] = None,
@@ -534,89 +592,225 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
     The game is ended as the console ends it (SIGTERM, then SIGKILL after
     the grace period) `stop_after` seconds from its start, or when what
     `stop_when` names has happened: "saving" (a save is in the card,
-    unanswered) or "saved" (the card holds a save of this session).
+    unanswered), "saved" (the card holds a save of this session) or "ready"
+    (the game has created the file named in its READY_VARIABLE).
     `hold_saves` makes the card keep each save unanswered while the session
     lasts. `timeout` is the simulator's own bound for a run nobody stops,
     after which the game is ended the same way and the record says so."""
+    launch = Launch(entry, profile, content=content, display=display, extra_env=extra_env,
+                    console_env=console_env, root=root)
+    return simulate(card, launch, StopPolicy(after=stop_after, timeout=timeout, when=stop_when),
+                    SaveFaults(fail=fail, delay=save_delay, hold=hold_saves), log)
+
+
+def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
+             faults: SaveFaults = SaveFaults(), log: Callable[[str], None] = print,
+             fresh: bool = False) -> Dict[str, Any]:
+    """Run one session, draining pending writes before returning the record.
+
+    `fresh` starts it from a card with no save. What the card held is given
+    up only once the game has been started: a session that is refused, or
+    whose game or display server cannot start, leaves the card as it was."""
+    profile, stop_when = launch.profile, policy.when
     if stop_when not in STOP_STATES:
         raise MdkError("E-ARGUMENT", f"Unknown state to stop at: {stop_when!r}.",
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
-    if profile not in PROFILE_ENVIRONMENT:
-        raise MdkError("E-PROFILE", f"Unknown runtime profile {profile!r}.",
-                       "The console knows: " + ", ".join(PROFILE_ENVIRONMENT) + ".")
-    entry = Path(entry)
+    record_of = profile_record(profile)
+    session_of = record_of["session"]
+    entry = Path(launch.entry)
     if not entry.is_file():
         raise MdkError("E-ENTRY", f"The entry {entry} does not exist.", "Build the project first (`mdk build`).")
+    if launch.lose_display and session_of["display"] != "wayland":
+        raise MdkError("E-SIM-DISPLAY", f"The profile {profile} has no display server to lose.",
+                       "--lose-display is for a profile whose games draw through one.")
+    if launch.screenshot is not None:
+        if session_of["display"] != "wayland":
+            raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
+                           "--screenshot is for a profile whose games draw through one.")
+        display_server.screenshot_target(Path(launch.screenshot))
     # A short path: a UNIX socket's name is limited to about 100 bytes.
-    holder = tempfile.mkdtemp(prefix="mun-", dir=str(root) if root else None)
+    holder = tempfile.mkdtemp(prefix="mun-", dir=str(launch.root) if launch.root else None)
     session = "s" + uuid.uuid4().hex[:10]
     dest = Path(holder) / session
     work = dest / "work"
     work.mkdir(parents=True)
     record: Dict[str, Any] = {"session": session, "profile": profile, "card": card.info["id"]}
     gate = None
+    compositor = None
+    process = None
+    earlier = None                                  # what the card held, while it can still be given back
     try:
         game = dest / "game"
         shutil.copyfile(entry, game)
         os.chmod(game, 0o500)                       # the console's copy is read-only; here, the user's alone
+        if fresh:
+            try:
+                earlier = card.set_aside(session)
+            except OSError as exc:
+                raise MdkError("E-SIM-FRESH", f"The save in {card.root} could not be set aside to start from none: "
+                               f"{exc.strerror or exc}.", "It was left as it was. Check that the folder that holds "
+                               "it can be written to, or run without --fresh to go on from that save.")
         record["restore"] = card.restore(work / "save.json")
         facts = {"CARD_ID": card.info["id"], "CONTENT_VERSION": card.info["version"], "SESSION": session,
                  "RUNTIME_PROFILE": profile, "SAVE_FILE": str(work / "save.json"), "SAVE_SOCKET": str(dest / "save.sock")}
-        if content is not None:
-            facts["CONTENT_DIR"] = str(Path(content).resolve())
-        if display and profile == "linux-arm64-gl-v0":
-            facts["DISPLAY_MODE"] = display
+        if launch.content is not None:
+            facts["CONTENT_DIR"] = str(Path(launch.content).resolve())
+        if launch.display and session_of["display_mode"]:
+            facts["DISPLAY_MODE"] = launch.display
         environment = {"MUN_" + name: value for name, value in facts.items()}
         environment["HOME"] = str(work)
+        ready = dest / "ready"
+        environment[READY_VARIABLE] = str(ready)
         environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
-        if console_env:
-            environment.update(PROFILE_ENVIRONMENT[profile])
-        environment.update(extra_env or {})
-        gate = SaveGate(dest / "save.sock", card, session, fail=fail, save_delay=save_delay, hold=hold_saves,
+        if launch.console_env:
+            environment.update(session_of["environment"])
+        environment.update(launch.extra_env or {})
+        if launch.libraries:
+            environment.update(loaded.environment(dest))
+        if session_of["display"] == "wayland":
+            # The console gives such a game a display server of its own; so does the simulator.
+            compositor = display_server.start(dest / "runtime", launch.display or "1920x1080")
+            environment.update(compositor.environment())
+            environment["XDG_CACHE_HOME"] = str(work / ".cache")
+        gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
+                        hold=faults.hold,
                         log=lambda line: log(f"session {session}: {line}"))
-        reached = STOP_STATES[stop_when]
         started = time.monotonic()
         try:
             process = subprocess.Popen(  # nosec B603: the developer's own entry, no arguments, no shell: running it is what a session is
-                [str(game)], cwd=str(work), env=environment, stdin=subprocess.DEVNULL)
+                [str(game)], cwd=str(work), env=environment, stdin=subprocess.DEVNULL, stdout=launch.game_output)
         except OSError as exc:
             if exc.errno == errno.ENOEXEC:
                 raise MdkError("E-HOST-ARCH", f"{entry} cannot run on this computer.",
                                "A MUN game is an AArch64 Linux program; run it in the SDK's environment "
                                "with `mdk sim --container`.", str(exc))
             raise MdkError("E-START", f"The game could not be started: {exc}.")
-        stop: Dict[str, Any] = {"requested": False}
-        deadline = None if stop_after is None else started + stop_after
-        limit = None if timeout is None else started + timeout
-        while process.poll() is None:
-            now = time.monotonic()
-            reason = "stop" if (deadline is not None and now >= deadline) or reached(gate) else \
-                     "timeout" if limit is not None and now >= limit else None
-            if reason is None:
-                time.sleep(0.02)
-                continue
-            stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
-            asked = time.monotonic()
-            process.send_signal(signal.SIGTERM)
-            try:
-                process.wait(timeout=STOP_GRACE)
-                stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
-                stop["killed"] = False
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-                stop["killed"] = True
+        if earlier is not None:                     # the session has begun: the earlier save is given up
+            shutil.rmtree(earlier, ignore_errors=True)
+        taken: Dict[str, Any] = {}
+        shot: Optional[Callable[[], Any]] = None
+        if compositor is not None and launch.screenshot is not None:
+            shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), taken)
+        if compositor is not None and launch.lose_display:
+            shot = functools.partial(_then, shot, functools.partial(_lose, compositor, taken))
+        stop = _wait_for_exit(process, started, policy, gate, ready, shot, compositor)
         gate.end_session()
         record.update(_result_of(process.returncode))
         record["seconds"] = round(time.monotonic() - started, 3)
         record["stop"] = stop
         gate.wait_idle()                            # a write under way finishes, as the console accounts for it
         record["saves"] = list(gate.saves)
+        if launch.libraries:
+            record["libraries"] = loaded.judge(loaded.read(dest), record_of)
+        if compositor is not None:
+            # Lost: gone while the game ran (the session was then ended), or found gone at its end.
+            record["display"] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
+                                 "lost": stop.get("reason") == "display_lost" or not compositor.alive()}
+            if launch.lose_display:
+                # Asked for and done are two things: a game that ends before it
+                # says it is ready leaves the loss asked for and never tried.
+                record["display"]["loss"] = {"requested": True, "triggered": bool(taken.get("lost_on_request"))}
+            if launch.screenshot is not None:
+                # Asked for by name: it is there, whole and new, or the record says why it is not.
+                failed = taken["failed"] if taken.get("asked") else "the game ended before it said it was ready"
+                record["display"]["screenshot"] = {"file": str(launch.screenshot), "taken": failed is None,
+                                                   **({} if failed is None else {"reason": failed})}
     finally:
+        # Whatever ended this function (an error, an interruption), no game is
+        # left running, no display server, no socket and no folder.
+        if process is not None and process.poll() is None:
+            _end(process)
+        if compositor is not None:
+            compositor.stop()
         if gate is not None:
             gate.close()
+        if earlier is not None and process is None:
+            try:
+                card.put_back(earlier)
+            except OSError as exc:                  # said, and never in the place of what ended the session
+                log(f"session {session}: the save the card held could not be put back ({exc}); it is in {earlier}")
         shutil.rmtree(holder, ignore_errors=True)
     return record
+
+
+def status(record: Dict[str, Any]) -> int:
+    """The exit status of `mdk sim` for a session's record: 0 when the game
+    exited with 0 by itself or on a stop, and the simulator's own parts held;
+    3 when the game failed, crashed or had to be killed; 4 when the game's
+    own result is good and the session is still not one to trust: its display
+    server was lost under it (asked for with --lose-display or not), or
+    something the run asked of the simulator was not done: a picture not
+    taken, a loss of the display never tried. The record has each apart."""
+    if record["result"] != "exited" or record["stop"].get("killed"):
+        return 3
+    shown = record.get("display", {})
+    unmet = (not shown.get("screenshot", {"taken": True})["taken"]         # a picture asked for and not taken
+             or not shown.get("loss", {"triggered": True})["triggered"])   # a loss asked for and never tried
+    if shown.get("lost") or unmet:
+        return 4
+    return 0
+
+
+def _end(process) -> bool:
+    """End a game as a console does: SIGTERM, then SIGKILL after the grace
+    period. Returns whether it had to be killed. The process is waited for."""
+    process.send_signal(signal.SIGTERM)
+    try:
+        process.wait(timeout=STOP_GRACE)
+        return False
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+        return True
+
+
+def _lose(server: "display_server.Compositor", taken: Dict[str, Any]) -> None:
+    """Stop the display server because the run asked for it, and say so."""
+    taken["lost_on_request"] = server.stop()
+
+
+def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None:
+    if first is not None:
+        first()
+    second()
+
+
+def _take_picture(server: "display_server.Compositor", target: Path, taken: Dict[str, Any]) -> None:
+    taken["asked"], taken["failed"] = True, server.screenshot(target)
+
+
+def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, ready: Path,
+                   when_ready: Optional[Callable[[], Any]] = None,
+                   compositor: Optional["display_server.Compositor"] = None) -> Dict[str, Any]:
+    """Wait for the game to end, stopping it as `policy` says. `when_ready`
+    is called once, when the game has said it is ready and before any stop:
+    the moment a picture of its screen means something.
+
+    A session's display server is watched while the game runs. If it is
+    lost, the session is over whatever the game goes on doing: the game is
+    ended as on any stop, with the reason "display_lost", and never waited
+    for longer than the grace period."""
+    reached = STOP_STATES[policy.when]
+    stop: Dict[str, Any] = {"requested": False}
+    deadline = None if policy.after is None else started + policy.after
+    limit = None if policy.timeout is None else started + policy.timeout
+    while process.poll() is None:
+        now = time.monotonic()
+        if when_ready is not None and STOP_STATES["ready"](gate, ready):
+            when_ready()
+            when_ready = None
+        reason = "display_lost" if compositor is not None and not compositor.alive() else \
+                 "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
+                 "timeout" if limit is not None and now >= limit else None
+        if reason is None:
+            time.sleep(0.02)
+            continue
+        stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
+        asked = time.monotonic()
+        stop["killed"] = _end(process)
+        if not stop["killed"]:
+            stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
+    return stop
 
 
 def parse_fail(values: Optional[List[str]]) -> Dict[str, int]:
@@ -658,4 +852,22 @@ def describe(record: Dict[str, Any]) -> str:
     lines = [f"session {record['session']}: {restored}",
              f"  game {ending} after {record['seconds']} s",
              f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")]
+    shown = record.get("display")
+    asked = (shown or {}).get("loss")
+    if asked and asked["triggered"]:
+        lines.append("  display server: stopped once the game was ready, as asked (--lose-display); what the game did "
+                     "then is above")
+    elif shown and shown["lost"]:
+        lines.append("  E-SIM-DISPLAY-LOST the session's display server was lost while the game ran, and the session "
+                     "was ended: this run says nothing good about the game, whatever its own exit")
+    if asked and not asked["triggered"]:
+        lines.append("  E-SIM-NOT-DONE the simulator could not trigger the requested display loss before the "
+                     "game or its display server stopped")
+    picture = (shown or {}).get("screenshot")
+    if picture:
+        lines.append(f"  screenshot: {picture['file']}" if picture["taken"] else
+                     f"  E-SIM-SCREENSHOT the picture asked for was not taken: {picture['reason']}; {picture['file']} "
+                     "is as it was")
+    if "libraries" in record:
+        lines += loaded.describe(record["libraries"], record["profile"])
     return "\n".join(lines)

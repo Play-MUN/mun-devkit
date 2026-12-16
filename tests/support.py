@@ -160,6 +160,11 @@ def compile_munc(directory: Path) -> Path:
             common + extra + ["-o", str(target)] + sources, capture_output=True, text=True)
         if done.returncode == 0:
             return target
+        if os.environ.get("MDK_REQUIRE_ALL") == "1":
+            # As a gate, the client is tested with the sanitizers or not at all:
+            # without them a read past a buffer passes unseen.
+            raise AssertionError("required, and not possible here: the client does not build with the address and "
+                                 "undefined-behaviour sanitizers:\n" + done.stderr)
     raise AssertionError("the client does not compile:\n" + done.stderr)
 
 
@@ -171,7 +176,8 @@ def munc(program: Path, arguments, environment=None, stdin: bytes = b"", timeout
     if done.returncode not in (0, 2) or done.stderr:
         raise AssertionError(f"munc {arguments} ended with {done.returncode}:\n{done.stderr.decode('utf-8', 'replace')}")
     fields = {}
-    for line in done.stdout.decode("utf-8").splitlines():
+    # Bytes that are not UTF-8 are kept as they are: a payload is the game's own bytes.
+    for line in done.stdout.decode("utf-8", "surrogateescape").splitlines():
         name, _, value = line.partition("=")
         fields[name] = value
     return fields

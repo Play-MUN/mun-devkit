@@ -8,8 +8,9 @@ is welcome.
 | Part | State |
 | --- | --- |
 | `addons/mun/mun.gd`: session facts, restored save, acknowledged saves, in GDScript | Tested with the pinned engine build against the session simulator |
-| `samples/hello-mun-godot`: the probe (count, sound, save, exit) | Runs headless with the engine's editor build; never drawn on a display yet |
-| An exported game for a console | **Not yet**: see below |
+| `samples/hello-mun-godot`: the sample (count, sound, save, exit) | Builds with `mdk build`: the engine as entry, the exported pack as content. In the simulator it draws through the session's display server with the engine's Vulkan renderer on a software device, and the server's own screenshot shows it; never on a real display |
+| `template/`: the MUN build of the engine | Built from the release's source archive in the SDK environment. In the simulator it starts the game's pack from the card's content with no arguments, saves, and ends cleanly on SIGTERM; `mdk check` finds it hardened |
+| A disk for a console | **Not yet**: a Godot 4 game needs a display server, and the profile that gives one is a beta MUN OS has not accepted. See below |
 
 ## The adapter
 
@@ -44,39 +45,74 @@ the editor and in desktop builds every call reports `UNAVAILABLE`.
 Numbers come back from a save as floating point, as JSON has one number
 type in the engine: convert with `int()` what was saved as an integer.
 
-## What an exported game still needs
+## The MUN build of the engine
 
-The engine's own behaviour, read from its 4.7.2 source and seen in the
-tests, leaves three things an export for a console must add. None is in
-this repository yet.
+```sh
+./mdk env build                    # the SDK environment, once
+engines/godot/template/build.sh    # the Vulkan renderers; `build.sh gl` for OpenGL without Vulkan
+```
 
-1. **A way to present.** Godot draws through Wayland or X11; it has no
-   direct KMS back end. MUN OS's runtime profiles give a game the display
-   directly and run no window system, so a Godot game has nowhere to open a
-   window until a profile provides one. The probe's project already selects
-   the Wayland driver.
-2. **Clean termination.** The engine installs no handler for SIGTERM: the
-   stock build ends by the signal instead of exiting 0
-   (`tests/test_godot.py` records it). A console stops a game with SIGTERM
-   and three seconds of grace, so the export template must be built with a
-   small module that turns the signal into the engine's normal quit. A
-   GDExtension cannot do it: a card's content is not executable, so a
-   library there cannot be loaded.
-3. **One executable of at most 64 MiB with the data beside it on the
-   card.** The stock release template is larger; a template built for size
-   with unused modules off fits. The game's pack then loads from the
-   content directory through a small boot scene embedded in the executable
-   (`ProjectSettings.load_resource_pack(Mun.content_path("game.pck"))`),
-   since a console starts the entry with no arguments.
+It leaves `mun-godot4` (or `mun-godot4-gl`) in `.local/godot/<version>/mun/`,
+with the engine's licence texts and a record of what was built. It is the
+release's own source archive, built for size without what a console game
+cannot use, with three things added:
 
-What the official 4.7.2 Linux ARM64 build links against is the C library
-only (glibc 2.28 or later). Everything else it opens at run time by name:
-`libwayland-client.so.0`, `libwayland-cursor.so.0`, `libwayland-egl.so.1`,
-`libxkbcommon.so.0`, `libdecor-0.so.0` (optional), `libvulkan.so.1` or
-`libEGL.so.1` with `libGLESv2.so.2` or `libGL.so.1`, `libasound.so.2` or
-`libpulse.so.0`, `libudev.so.1`, and optionally `libfontconfig.so.1`,
-`libdbus-1.so.3`, `libspeechd.so.2` and the X11 libraries. A runtime
-profile for Godot has to provide the ones in use.
+- **The game's pack taken from the card's content.** A console starts the
+  entry with no arguments. Started that way in a session, this build is
+  given `--main-pack $MUN_CONTENT_DIR/game.pck`, the engine's own option.
+  (`template/modules/mun`; the same as in the Godot 3 build.)
+- **A console's stop as the engine's own quit.** The stock engine installs
+  no handler for SIGTERM and dies by it. With the module the scene tree is
+  asked to quit with status 0, nodes get their notifications, and the
+  process exits by itself: 0.04 s in the simulator.
+- **A fix for an exit that never ends under Wayland**
+  (`template/patches/`): the engine's thread that waits on the display
+  could be left waiting for ever when the game closed. It follows the change
+  proposed to the engine (godotengine/godot#123946) and goes when a release
+  carries it. In the simulator, under its display server, the sample was
+  stopped four times and quit four times in a row, each ending with status 0.
+
+and the devkit's hardening options. The program links against `libm.so.6`
+and `libc.so.6` only; everything else the engine opens by name once it
+runs.
+
+## A game
+
+[`samples/hello-mun-godot`](../../samples/hello-mun-godot) is the model:
+the Godot project in `game/` with one export preset, and beside it a
+`mun-project.toml` whose entry is the engine and whose content is the pack.
+`mdk build` exports the pack with the pinned editor
+(`template/export-pack.sh`) and checks the result.
+
+```sh
+cd samples/hello-mun-godot
+../../mdk build
+../../mdk sim --container --env "MUN_HELLO_SCRIPT=up up save wait quit"
+../../mdk sim --container --stop-when ready --screenshot build/screen.png \
+    --env "MUN_HELLO_SCRIPT=up up idle:20 ready idle:100000"
+```
+
+The simulator gives the session a display server of its own, as a console
+would, and the second line leaves the server's picture of the screen in
+`build/screen.png`.
+
+## Not settled
+
+- **The profile.** A Godot 4 game draws through a display server, which
+  `linux-arm64-gl-v0` does not have. The sample names
+  `linux-arm64-wayland-v0`, a **beta**: MUN OS has proposed a profile with a
+  compositor and Vulkan 1.3 and has not accepted it; its name and what it
+  promises may change. `mdk check` says so (`W-PROFILE-BETA`) and
+  `mdk pack` makes no disk for it yet.
+- **What the engine opens when it runs.** With a real display it loads the
+  Wayland client libraries, `libxkbcommon.so.0`, `libvulkan.so.1` or
+  `libEGL.so.1` with `libGLESv2.so.2`, and a sound library.
+  `mdk sim --container --libraries` lists what a run did load and what of
+  it the profile does not promise. With the headless display used in the
+  simulator the list is short and says little about a console.
+- **A real display, a GPU, sound and a controller**: not tried here. The
+  simulator's display server has no screen and its Vulkan device is
+  software.
 
 ## Fetching the engine
 

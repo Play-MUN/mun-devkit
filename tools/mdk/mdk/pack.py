@@ -24,6 +24,10 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
     if not report["ok"]:
         raise MdkError("E-CHECK", "The card was not made: the build does not pass mdk's checks.",
                        "Fix the errors above and run `mdk pack` again.")
+    if project.profile["stage"] != "accepted":
+        raise MdkError("E-PROFILE-BETA", f"No disk can be made for the profile {project.profile['profile']} yet: "
+                       f"{project.profile['status']}.",
+                       "Build, check and simulate against it meanwhile; the disk comes when a released MUN OS has it.")
     project.output.mkdir(parents=True, exist_ok=True)
     tool = osrepo.card_tool(mun_os)
     card = project.card

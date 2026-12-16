@@ -53,7 +53,9 @@ ejecutado en el hardware de una consola.
 | Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | Probado contra el simulador y contra partidas guardadas tal como las escribe una consola |
 | Simulador de sesión | Reproduce la disposición de la sesión, el servicio de guardado y cómo termina una sesión; no el sandbox ni ningún dispositivo |
 | Ejemplo `samples/hello-mun` (SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | Compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa |
-| Adaptador para Godot (`engines/godot`): GDScript, sin código nativo | Escrito para Godot 4.7 y comprobado con una sola versión exacta, la oficial 4.7.2-stable para Linux ARM64, que `engines/godot/fetch.sh` descarga y verifica. Guarda y restaura contra el simulador; un juego exportado para una consola todavía no es posible ([por qué](engines/godot/README.md)). Otras versiones no se han probado: un informe de una que funcione, o que no, es bienvenido |
+| Godot 4 (`engines/godot`): un adaptador en GDScript y una compilación del motor para MUN | Para Godot 4.7, con una sola versión exacta: 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Todavía sin disco: un juego de Godot 4 necesita un servidor de pantalla, y el perfil que lo da es una beta que MUN OS no ha aceptado ([más](engines/godot/README.md)) |
+| Godot 3 (`engines/godot3`): un adaptador en GDScript y una compilación del motor para MUN | Experimental. Una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador; nada se ha probado en una consola ([más](engines/godot3/README.md)) |
+| Servidor de pantalla y Vulkan 1.3 (**beta**, desactivado salvo que un proyecto lo pida) | MUN OS ha propuesto, y no ha aceptado, un perfil en el que un juego dibuja a través de un servidor de pantalla y puede usar Vulkan 1.3. Un proyecto que nombra `linux-arm64-wayland-v0` puede compilarse y comprobarse contra la lectura que el devkit hace de él, y `mdk sim --container` da a su sesión un servidor de pantalla propio (Weston, sin pantalla detrás) y un dispositivo Vulkan por software: `samples/hello-vulkan` y el ejemplo de Godot 4 dibujan ahí, y la captura del propio servidor lo muestra. No se hace disco para él, y de esto no se sabe nada de la GPU de una consola. OpenGL y los perfiles que tiene un MUN OS publicado no cambian |
 | Otros motores | Nada todavía |
 
 Los perfiles de ejecución son de MUN OS y allí son provisionales: sus
@@ -113,6 +115,24 @@ MUN OS (`.local/mun-os` después de `mdk os fetch`): `./mun get`,
 `./mun dev run --window`, y después `./mun dev vm dev card-attach NAME` con
 la imagen copiada a su `.local/gamecards/NAME.img`
 (`docs/getting-started.md` de MUN OS).
+
+### Otra revisión de MUN OS
+
+`mun-os.lock.json` es la revisión de MUN OS con la que se comprobó este
+devkit. `mdk` distingue dos cosas del MUN OS que encuentra: si las
+herramientas que lee de él son las fijadas, y si es exactamente ese commit.
+Otras herramientas son un aviso; las mismas herramientas en otro commit se
+dicen sin aviso. Con `MDK_STRICT_PIN=1` solo pasa ese commit exacto. Para trabajar contra un MUN OS que todavía no se ha
+publicado, registra esa revisión exacta en tu ordenador y pídela por su
+nombre:
+
+```sh
+mdk os reference --mun-os ../mun-os      # su commit, el árbol de herramientas y las sumas, guardados en .local/
+MDK_OS_REFERENCE=development mdk check   # comprobado contra esa revisión, con el mismo rigor que contra el pin
+```
+
+Nada de ello se escribe en el devkit, y sin la variable se usa el pin
+publicado, como siempre.
 
 ### El entorno de compilación
 
@@ -208,6 +228,9 @@ mdk sim --container --stop-after 5       # SIGTERM a los 5 s, SIGKILL 3 s despu�
 mdk sim --container --save-delay 2       # una tarjeta lenta
 mdk sim --container --hold-saves --stop-when saving   # detenido con un guardado sin responder
 mdk sim --container --stop-when saved    # detenido cuando la tarjeta ya tiene una partida
+mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el archivo que nombra su MUN_SIM_READY_FILE
+mdk sim --container --libraries          # lo que el juego carga al ejecutarse, y qué parte no promete el perfil
+mdk sim --container --screenshot build/screen.png --stop-when ready   # un perfil con servidor de pantalla: su propia imagen de la pantalla
 mdk sim --fresh                          # empezar con una tarjeta sin partida
 ```
 
@@ -282,7 +305,10 @@ mk/hardening.mk        the options a console program is compiled with
 contracts/profiles/    what mdk checks a build against, per runtime profile
 samples/hello-mun/     the native sample
 samples/hello-mun-godot/   the same small game as a Godot project
+samples/hello-vulkan/      the smallest program that draws with Vulkan 1.3, with no engine (beta)
 engines/godot/         the Godot adapter, and how to fetch the pinned engine
+samples/hello-mun-godot3/  the same small game as a Godot 3 project
+engines/godot3/        the Godot 3 adapter, and the build of the engine for MUN
 tests/                 host tests; the sample's run in the environment
 mun-os.lock.json       the MUN OS revision the devkit was checked against
 LICENSE, LICENSES/     the licence texts; docs/licensing.md says which covers what

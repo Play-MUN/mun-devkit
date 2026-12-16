@@ -11,7 +11,10 @@ extends Control
 ##
 ## For automated checks, a variable the console never sets:
 ##   MUN_HELLO_SCRIPT="up up save wait quit"   one step a frame: up, down,
-##   save, wait (for the save's answer), idle:N, quit, fail (exit code 3).
+##   save, wait (for the save's answer), idle:N, quit, fail (exit code 3),
+##   ready (tell the simulator the game is drawing: `mdk sim --stop-when
+##   ready` and `--screenshot` act then), told (the same once a save has been
+##   answered and counted).
 
 const SAVE_SCHEMA := 1
 const COUNT_MAX := 9999
@@ -148,7 +151,7 @@ func _play_script() -> void:
 	if _script_steps.is_empty():
 		return
 	var step := _script_steps[0]
-	if step == "wait" and saving:
+	if (step == "wait" or step == "told") and saving:
 		return   # stay on this step until the save is answered
 	_script_steps.remove_at(0)
 	if step == "up":
@@ -161,6 +164,10 @@ func _play_script() -> void:
 		_quit()
 	elif step == "fail":
 		_quit(3)
+	elif step == "ready" or step == "told":
+		var mark := FileAccess.open(OS.get_environment("MUN_SIM_READY_FILE"), FileAccess.WRITE)
+		if mark != null:
+			mark.close()
 	elif step.begins_with("idle:"):
 		_script_idle = int(step.trim_prefix("idle:"))
 
