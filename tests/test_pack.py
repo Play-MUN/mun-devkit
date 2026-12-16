@@ -226,7 +226,7 @@ class Pack(Scratch):
             osrepo.card_tool(changed) + ["create", str(made), "--variant", "game-gl", "--game", str(ENTRY), "--force"],
             capture_output=True, text=True)
         self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
-        done = subprocess.run(  # nosec B603: as above
+        done = subprocess.run(  # nosec B603: this Python and the changed copy's card tool, no shell, on the image it made
             osrepo.card_tool(changed) + ["inspect", str(made), "--json"], capture_output=True, text=True)
         seen = json.loads(done.stdout)
         self.assertEqual((seen["valid"], seen["card"]["kind"], seen["card"]["runnable"]), (True, "test", False))
