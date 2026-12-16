@@ -18,7 +18,7 @@ simulator cannot tell you is said at the end.
   command (Docker Desktop, OrbStack, Colima, or Docker itself on Linux).
   The game is built for the console inside it, and on a computer that is not
   ARM64 Linux it runs there too.
-- For a disk image (step 6): e2fsprogs 1.47 or later (macOS: `brew install
+- To pack the game (step 6): e2fsprogs 1.47 or later (macOS: `brew install
   e2fsprogs`).
 - For a Godot game: `curl` (and `unzip` for Godot 4), and the Godot editor of
   that version to work on your game afterwards. The steps here do not open
@@ -146,15 +146,17 @@ That is the whole contract of a save: the game asks, the console writes it
 and confirms, and the next session reads it. The game's own lines start with
 the sample's name (`hello-mun`); the code is yours now, that name included.
 
-## 6. Make the disk
+## 6. Pack the game
 
 For a game in C or with Godot 3:
 
 ```sh
-../mdk pack         # build/star-well.img, and a record of what is in it
+../mdk pack         # build/star-well.mun (or .img), and a record of what is in it
 ```
 
-The image is made and read back by MUN OS's own tool. For a Godot 4 project
+It is made and read back by MUN OS's own tool, as the file the MUN OS in
+use reads: the game package `build/star-well.mun` where it reads them, and
+the disk image `build/star-well.img` with v0.1.0-dev.5. For a Godot 4 project
 `mdk pack` answers `E-PROFILE-BETA` and makes nothing: that is the beta's
 limit, not a fault of your game.
 
@@ -190,7 +192,7 @@ Export again whenever the game changes, then build.
 | --- | --- | --- | --- |
 | Builds for a console, passes `mdk check` | yes | yes | yes, with the beta warning |
 | Runs, saves and restores in the simulator | yes | yes | yes |
-| Disk image | yes | yes | not yet |
+| Game package (or disk image) | yes | yes | not yet |
 | On a console | not shown by this page | not shown by this page | not shown by this page |
 
 The simulator draws with software, and in these steps the C game runs with

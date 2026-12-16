@@ -24,6 +24,7 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from . import __version__, osrepo, placing, project
 from .errors import MdkError
+from .pack import output_file
 
 TEMPLATE = osrepo.DEVKIT_ROOT / "samples" / "hello-mun"
 NAME = re.compile(r"[a-z][a-z0-9-]{1,39}")
@@ -337,10 +338,11 @@ def mdk_from(directory: Path) -> str:
     return shlex.quote(os.path.join(relative if near else str(osrepo.DEVKIT_ROOT), "mdk"))
 
 
-def commands(found: project.Project, engine: str, mdk: str) -> List[Tuple[str, str]]:
+def commands(found: project.Project, engine: str, mdk: str, mun_os: Path) -> List[Tuple[str, str]]:
     """The project's first commands, typed in its folder with `mdk` as the
     devkit's tool from there, and what each is for. Each works as written,
-    with no mdk on the PATH and whatever the folders are called."""
+    with no mdk on the PATH and whatever the folders are called. What `mdk
+    pack` makes is what the MUN OS at `mun_os` reads (pack.output_file)."""
     kind = ENGINES[engine]
     lines = []
     if kind.make_engine and kind.engine and not kind.engine().is_file():
@@ -351,7 +353,7 @@ def commands(found: project.Project, engine: str, mdk: str) -> List[Tuple[str, s
               (f"{mdk} sim --container --fresh {kind.options}{FIRST_SESSION}", "a first session: no save yet, and it saves"),
               (f"{mdk} sim --container {kind.options}{NEXT_SESSION}", "every session after: it keeps the save and restores it")]
     if found.profile["stage"] == "accepted":
-        lines.append((f"{mdk} pack", f"build/{found.name}.img"))
+        lines.append((f"{mdk} pack", f"build/{output_file(found, mun_os).name}"))
     return lines
 
 
@@ -367,7 +369,7 @@ def notes(found: project.Project) -> List[str]:
 
 def next_steps(made: Path, here: Path, mun_os: Path) -> List[str]:
     """What to type after `mdk new`, from `here`: each line works as printed."""
-    listed = commands(project.load(made, mun_os), engine_of(made), mdk_from(made))
+    listed = commands(project.load(made, mun_os), engine_of(made), mdk_from(made), mun_os)
     # Both as the system names them: a folder reached through a link is still the one a terminal stands in.
     return [f"cd {shlex.quote(os.path.relpath(Path(made).resolve(), Path(here).resolve()))}"] + [line for line, _ in listed]
 
@@ -410,7 +412,7 @@ def _fill(directory: Path, destination: Path, card: Tuple[str, str, str], mun_os
             "mdk": __version__, "engine": engine, "profile": found.card["profile"]}
     (directory / "mun-devkit.lock.json").write_text(json.dumps(lock, indent=2) + "\n", encoding="utf-8")
     # The same commands `mdk new` prints, as they are typed where the project will stand.
-    listed = commands(found, engine, mdk_from(destination))
+    listed = commands(found, engine, mdk_from(destination), mun_os)
     if engine == "c":
         listed.append(("make test", "the game's own logic, on this computer"))
     width = max(len(line) for line, _ in listed)

@@ -70,6 +70,13 @@ the README's [status](README.md#status).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
 - `mdk pack` makes no disk for a beta profile (`E-PROFILE-BETA`).
+- With a MUN OS whose card tool writes game packages, `mdk pack` makes
+  `build/NAME.mun`, the file a console reads from its library, and the
+  record names it. A project name the console's rule refuses is refused
+  before anything is written, with one that would do (`E-PACKAGE-NAME`).
+  With v0.1.0-dev.5 it makes the disk image `build/NAME.img`, the same bytes
+  as before. `mdk new` prints, and writes in the project's README, the file
+  of the MUN OS in use.
 - `mdk pack` reads the image back as a console would, and refuses one that
   is not the game it asked for: another kind than a game, not runnable,
   another identity, version or profile, or an entry that is not the

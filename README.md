@@ -17,8 +17,9 @@ OS's own tool and validator for the game's image, so an image `mdk` makes is
 one the console's code has already read.
 
 These pages call a game by its title, and the file it reaches a console in
-by what it is: with the MUN OS this devkit is checked against, the disk
-image `mdk pack` writes, `build/NAME.img`. The format keeps its technical
+by what it is: the game package `build/NAME.mun` that `mdk pack` writes
+with a MUN OS that reads them, and with v0.1.0-dev.5, the revision this
+devkit is checked against, the disk image `build/NAME.img`. The format keeps its technical
 names as MUN OS spells them: a manifest's `[card]` table, `MUN_CARD_ID`, the
 `mun-card` tool and the record `NAME.card.json`.
 
@@ -96,12 +97,20 @@ Godot 4. In short, for a game in C:
 cd star-well
 ../mdk build                    # compile inside the environment
 ../mdk check                    # the build against its runtime profile
-../mdk pack                     # build/star-well.img, and a record of what is in it
+../mdk pack                     # build/star-well.mun (or .img), and a record of what is in it
 ../mdk sim --container --fresh --env MUN_HELLO_HEADLESS=1 \
            --env "MUN_HELLO_SCRIPT=up up up save wait quit"     # a session that saves
 ../mdk sim --container --env MUN_HELLO_HEADLESS=1 \
            --env "MUN_HELLO_SCRIPT=up save wait quit"           # the next one restores
 ```
+
+`mdk pack` makes what the MUN OS in use reads. With one whose card tool
+writes game packages, that is `build/NAME.mun`, the file a console takes
+from its library (MUN OS's `docs/library.md`); its name must follow the
+console's rule, which `mdk pack` asks of that tool before writing anything
+(`E-PACKAGE-NAME`). With v0.1.0-dev.5 it is the disk image `build/NAME.img`.
+The record, `build/NAME.card.json`, names the file it describes and its
+SHA-256.
 
 `mdk new` copies the native sample under the project's name (`--engine
 godot3` or `--engine godot4` copies that engine's sample instead); from then
@@ -118,10 +127,13 @@ it is not a defect, marked on its own line with the rule and the reason
 sources are compiled with the compiler's analyser in the build environment
 and give no warning.
 
-To see the card in MUN OS's virtual console, from the MUN OS checkout
-(`.local/mun-os` after `mdk os fetch`): `./mun get`, `./mun dev run
---window`, then `./mun dev vm dev card-attach NAME` with the image copied to
-its `.local/gamecards/NAME.img` (MUN OS's `docs/getting-started.md`).
+To try the game on a console that reads game packages, copy `NAME.mun`
+into a folder named `MUN` at the root of an exFAT microSD and open
+**Games** (MUN OS's `docs/library.md`). With v0.1.0-dev.5, in MUN OS's
+virtual console, from the MUN OS checkout (`.local/mun-os` after `mdk os
+fetch`): `./mun get`, `./mun dev run --window`, then `./mun dev vm dev
+card-attach NAME` with the image copied to its `.local/gamecards/NAME.img`
+(MUN OS's `docs/getting-started.md`).
 
 ### Another revision of MUN OS
 

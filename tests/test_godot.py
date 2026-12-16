@@ -299,7 +299,7 @@ class GodotCard(unittest.TestCase):
             capture_output=True, text=True, timeout=300)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("E-PROFILE-BETA", done.stdout + done.stderr)
-        self.assertEqual(list((self.project / "build").glob("*.img")), [])
+        self.assertEqual([*(self.project / "build").glob("*.img"), *(self.project / "build").glob("*.mun")], [])
 
 
 @needs(built())

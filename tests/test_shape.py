@@ -22,7 +22,7 @@ import unittest
 from pathlib import Path, PurePosixPath
 from unittest import mock
 
-from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
+from support import MUN_OS, ROOT, SAMPLE, Scratch, needs, packed_as
 from test_pack import ENTRY, e2fsprogs
 
 from mdk import checks, osrepo, pack, project
@@ -31,6 +31,7 @@ from mdk.errors import MdkError
 TOOLS = osrepo.mun_card(MUN_OS)
 SHAPETOOLS = importlib.import_module("mun_card.shapetools")     # the module behind `mun-card shape`
 SEA = MUN_OS / "examples" / "shape" / "sea"
+HELLO = packed_as("hello-mun")      # the package or the disk image, by the MUN OS in use
 
 
 def fixture(dropping: bool) -> str:
@@ -180,7 +181,7 @@ class Pack(Scratch):
         SHAPETOOLS.init_package(target / "shape", example=SEA)
         done = self.mdk_pack(target)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        image = target / "build" / "hello-mun.img"
+        image = target / "build" / HELLO
         record = json.loads((target / "build" / "hello-mun.card.json").read_text())
         seen = json.loads(self.card_tool("inspect", str(image), "--json").stdout)
         self.assertEqual((record["shape"], record["shape"]["state"]), (seen["shape"], "ready"))
@@ -195,7 +196,7 @@ class Pack(Scratch):
         name = fixture(dropping=True)
         target = self.project_copy('shape = "shape"\n')
         shutil.copytree(SHAPETOOLS.write_fixture(self.scratch / "fixtures", name), target / "shape")
-        image = target / "build" / "hello-mun.img"
+        image = target / "build" / HELLO
         refused = self.mdk_pack(target)
         self.assertNotEqual(refused.returncode, 0)
         self.assertIn("E-SHAPE", refused.stdout + refused.stderr)
@@ -236,7 +237,7 @@ class Pack(Scratch):
         """What the build folder holds of a pack, by SHA-256: the disk, its record, and any folder a pack
         worked in."""
         return {path.name: hashlib.sha256(path.read_bytes()).hexdigest() for path in (target / "build").iterdir()
-                if path.name in ("hello-mun.img", "hello-mun.card.json")} | \
+                if path.name in (HELLO, "hello-mun.card.json")} | \
             {path.name: None for path in (target / "build").iterdir() if path.name.startswith(".mdk-pack-")}
 
     def test_a_card_that_does_not_read_back_as_checked_is_refused(self):
@@ -268,7 +269,7 @@ class Pack(Scratch):
 
         with mock.patch.object(checks, "check_project", side_effect=then_edited):
             pack.pack(project.load(target, MUN_OS), MUN_OS)
-        image = target / "build" / "hello-mun.img"
+        image = target / "build" / HELLO
         self.assertEqual(self.on_card(image, "shape.json"), checked)
         self.assertEqual(self.mdk_pack(target).returncode, 0)
         self.assertEqual(json.loads(self.on_card(image, "shape.json")), edited)
@@ -340,7 +341,7 @@ class Pack(Scratch):
     def test_a_folder_at_the_disk_path_and_its_contents_stay_in_place(self):
         target = self.project_copy('shape = "shape"\n')
         SHAPETOOLS.init_package(target / "shape", example=SEA)
-        disk = target / "build" / "hello-mun.img"
+        disk = target / "build" / HELLO
         disk.mkdir()
         note = disk / "project.txt"
         note.write_text("keep")
@@ -358,7 +359,7 @@ class Pack(Scratch):
         target = self.project_copy('shape = "shape"\n')
         SHAPETOOLS.init_package(target / "shape", example=SEA)
         earlier = self.packed(target)
-        image = target / "build" / "hello-mun.img"
+        image = target / "build" / HELLO
         with self.failing_replace(image), self.assertRaises(MdkError) as refused:
             pack.pack(project.load(target, MUN_OS), MUN_OS)
         self.assertEqual(refused.exception.code, "E-CARD-WRITE")
@@ -380,7 +381,7 @@ class Pack(Scratch):
                 elif kind == "a folder":
                     named.mkdir()
                     (named / "project.txt").write_text("keep")
-                disk = target / "build" / "hello-mun.img"
+                disk = target / "build" / HELLO
                 disk.symlink_to(named)
                 record = disk.with_name("hello-mun.card.json")
                 record.write_bytes(b"prior")
@@ -406,17 +407,17 @@ class Pack(Scratch):
         done = self.mdk_pack(target)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         now = self.outputs(target)
-        self.assertEqual(set(now), {"hello-mun.img", "hello-mun.card.json"})     # no folder of a pack is left
-        self.assertNotEqual(now["hello-mun.img"], earlier["hello-mun.img"])
-        image = target / "build" / "hello-mun.img"
+        self.assertEqual(set(now), {HELLO, "hello-mun.card.json"})     # no folder of a pack is left
+        self.assertNotEqual(now[HELLO], earlier[HELLO])
+        image = target / "build" / HELLO
         self.assertTrue(image.is_file() and not image.is_symlink())
         record = json.loads(image.with_name("hello-mun.card.json").read_text())
-        self.assertEqual(record["image_sha256"], now["hello-mun.img"])
+        self.assertEqual(record["image_sha256"], now[HELLO])
 
     def test_a_cleanup_error_keeps_the_new_pair_and_names_the_earlier_image(self):
         target = self.project_copy()
         earlier = self.packed(target)
-        image = target / "build" / "hello-mun.img"
+        image = target / "build" / HELLO
         record = image.with_suffix(".card.json")
         left = []
         unlink = Path.unlink
@@ -455,7 +456,7 @@ class Pack(Scratch):
         SHAPETOOLS.init_package(target / "shape", example=SEA)
         earlier = self.packed(target)
         record = Path(os.path.realpath(target / "build" / "hello-mun.card.json"))
-        image = Path(os.path.realpath(target / "build" / "hello-mun.img"))
+        image = Path(os.path.realpath(target / "build" / HELLO))
         aside = []
         replace = type(image).replace
 
@@ -475,7 +476,7 @@ class Pack(Scratch):
         self.assertEqual(len(aside), 1)
         self.assertIn(str(aside[0]), refused.exception.message)
         digest = {path: hashlib.sha256(path.read_bytes()).hexdigest() for path in (aside[0], record)}
-        self.assertEqual(digest[aside[0]], earlier["hello-mun.img"])          # where the error says it is
+        self.assertEqual(digest[aside[0]], earlier[HELLO])          # where the error says it is
         self.assertEqual(digest[record], earlier["hello-mun.card.json"])
 
 

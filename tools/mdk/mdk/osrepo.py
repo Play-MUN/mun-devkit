@@ -266,3 +266,25 @@ def mun_card(root: Path):
 
 def card_tool(root: Path) -> List[str]:
     return [sys.executable, str(root / "tools" / "mun-card" / "mun-card")]
+
+
+def package_name(root: Path, file_name: str) -> Optional[Dict[str, Any]]:
+    """What the card tool at `root` says of `file_name` as the name of a game
+    package, by the rule the console's library reads (`mun-card package-name
+    --json`): whether it is valid, why not, and a name that would do. None
+    when the tool has no such command, as up to v0.1.0-dev.5: that MUN OS
+    reads no game packages, and a pack of it stays a disk image."""
+    done = subprocess.run(  # nosec B603: this Python and the checkout's card tool, no shell; the name follows `--`
+        card_tool(root) + ["package-name", "--json", "--", file_name], capture_output=True, text=True, check=False)
+    if done.returncode == 2 and not done.stdout and "invalid choice" in done.stderr and "package-name" in done.stderr:
+        return None
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        answer = None
+    # The command's contract: exit 0 for a valid name and 1 for one it refuses, with its answer either way.
+    if not isinstance(answer, dict) or done.returncode not in (0, 1) or answer.get("valid") is not (done.returncode == 0):
+        raise MdkError("E-CARD-TOOL", "MUN OS's card tool gave no answer mdk can read about a game package's name.",
+                       "Run `mdk doctor` to see which MUN OS is in use; if it is a released one, please report it.",
+                       (done.stderr or done.stdout).strip())
+    return answer

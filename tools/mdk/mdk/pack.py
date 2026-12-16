@@ -1,17 +1,20 @@
 # Copyright 2026 Iván Moreno Mendoza
 # SPDX-License-Identifier: Apache-2.0
 
-"""Make a card image of a project with MUN OS's own card tool, and record
-what went into it.
+"""Make a project's game package, or its disk image, with MUN OS's own card
+tool, and record what went into it.
 
 mdk does not write a manifest or build a file system: `mun-card create` does,
 with the validator the console runs, and `mun-card inspect` reads the result
 back the way a console would. mdk adds the checks before, and a record after.
 
-The disk is made and read back in a folder of its own beside the place it
-goes (`build/.mdk-pack-*`, on the same file system), and put there, with its
-record, only once it is the card that was checked: a pack that is refused or
-fails leaves the last disk and its record as they were."""
+What it makes is the one the MUN OS in use reads: the game package
+`build/NAME.mun` when its card tool writes them, the disk image
+`build/NAME.img` otherwise (up to v0.1.0-dev.5). Either is made and read
+back in a folder of its own beside the place it goes (`build/.mdk-pack-*`,
+on the same file system), and put there, with its record
+(`build/NAME.card.json`), only once it is the card that was checked: a pack
+that is refused or fails leaves the last one and its record as they were."""
 
 import hashlib
 import json
@@ -47,22 +50,23 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
         raise MdkError("E-PROFILE-BETA", f"No disk can be made for the profile {project.profile['profile']} yet: "
                        f"{project.profile['status']}.",
                        "Build, check and simulate against it meanwhile; the disk comes when a released MUN OS has it.")
+    target = output_file(project, mun_os)
     project.output.mkdir(parents=True, exist_ok=True)
     record_path = project.output / f"{project.name}.card.json"
     work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output)))
     aside = work / "earlier"
     try:
-        made = work / project.image.name
+        made = work / target.name
         record = _create(project, mun_os, report, made, snapshot)
         written = work / record_path.name
         written.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        _put_in_place(made, written, project.image, record_path, aside)
+        _put_in_place(made, written, target, record_path, aside)
     finally:
         # Gone with the pack, unless it holds the earlier disk: one that could not be put back (the error
         # says so) or not removed once the new pair was in place (the W-CARD-CLEANUP remark says so).
         if not os.path.lexists(aside):
             shutil.rmtree(work, ignore_errors=True)
-    print(f"card     {project.image}")
+    print(f"{'package' if target.suffix == '.mun' else 'card':<8} {target}")
     print(f"         sha256 {record['image_sha256']}")
     print(f"         a console reads it as: {record['card']['title']} ({record['card']['id']}) "
           f"v{record['card']['version']}, {record['card']['profile']}, entry {record['card']['entry']}")
@@ -72,6 +76,24 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
         print(f"         Shape {record['shape'].get('format')}, {record['shape']['state']}")
     print(f"record   {record_path}")
     return record
+
+
+def output_file(project: Project, mun_os: Path) -> Path:
+    """What `mdk pack` makes of `project` with the MUN OS at `mun_os`: the
+    game package `build/NAME.mun` when that MUN OS's card tool writes them,
+    which it shows by judging the name under the rule the console's library
+    reads; otherwise the disk image `build/NAME.img`. A name the rule
+    refuses is refused here, with one that would do, before anything is
+    written."""
+    judged = osrepo.package_name(mun_os, f"{project.name}.mun")
+    if judged is None:
+        return project.image
+    if not judged["valid"]:
+        suggested = judged.get("suggested")
+        raise MdkError("E-PACKAGE-NAME", f"The game package of this project cannot be called {judged['name']}: "
+                       f"{judged['problem']}.", "Rename the project (`name` under [project] in mun-project.toml) to one "
+                       "the console reads" + (f"; for instance {Path(suggested).stem}." if suggested else "."))
+    return project.output / judged["name"]
 
 
 def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: Path) -> None:
@@ -196,7 +218,7 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
     tool_line = next((line.strip() for line in created.stdout.splitlines() if line.strip().startswith("mke2fs:")), "")
     record = {
         "format": "mdk-card-record/1",
-        "image": project.image.name,
+        "image": image.name,
         "image_sha256": seen["sha256"],
         "image_bytes": image.stat().st_size,
         "card": {key: seen["card"].get(key) for key in ("id", "title", "version", "kind", "arch", "profile", "entry",

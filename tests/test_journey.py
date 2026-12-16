@@ -25,10 +25,12 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import MUN_OS, ROOT, isolate_git, needs
+from support import MUN_OS, ROOT, isolate_git, needs, packed_as
 
 from mdk import checks, container, elf, new, osrepo
 from mdk.errors import MdkError
+
+STAR_WELL = packed_as("star-well")      # the package or the disk image, by the MUN OS in use
 
 
 def ready() -> str:
@@ -131,7 +133,7 @@ class Journey(unittest.TestCase):
             timeout=900)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         self.assertIn("saves: 1 written", done.stdout)
-        self.assertTrue((place / "star-well" / "build" / "star-well.img").is_file())
+        self.assertTrue((place / "star-well" / "build" / STAR_WELL).is_file())
         readme = (place / "star-well" / "README.md").read_text(encoding="utf-8")
         block = readme.split("```sh\n", 1)[1].split("```", 1)[0].splitlines()
         check = next(line.split("#")[0].strip() for line in block if " check" in line)
@@ -239,7 +241,7 @@ class Godot3Journey(EngineJourney, unittest.TestCase):
         self.assertEqual(self.printed[-1].split()[-1], "pack")
         self.assertNotIn("note     ", self.made.stdout)
         self.walk()
-        self.assertTrue((self.project / "build" / "star-well.img").is_file())
+        self.assertTrue((self.project / "build" / STAR_WELL).is_file())
 
 
     def test_a_pack_exported_outside_the_build_is_the_card_s_pack_and_is_never_written_to(self):
@@ -280,7 +282,7 @@ class Godot3Journey(EngineJourney, unittest.TestCase):
         self.assertIn("check: passed", step("check"))
         self.assertIn("from-the-editor: restore:", step('sim --container --fresh --env "MUN_HELLO_SCRIPT=up quit"'))
         step("pack")
-        self.assertTrue((self.project / "build" / "star-well.img").is_file())
+        self.assertTrue((self.project / "build" / STAR_WELL).is_file())
         self.assertEqual(exported.read_bytes(), original)     # the studio's file, as it was left
 
         # A pack that was never exported (a name that never existed: the environment's view of a file just
@@ -294,7 +296,7 @@ class Godot3Journey(EngineJourney, unittest.TestCase):
         tool = self.printed[1].rsplit(" ", 1)[0]
         settings = self.project / "mun-project.toml"
         text = settings.read_text(encoding="utf-8")
-        image = self.project / "build" / "star-well.img"
+        image = self.project / "build" / STAR_WELL
         offered = {"empty.pck": b"", "settings.pck": (self.project / "game" / "project.godot").read_bytes()}
         (self.project / "export").mkdir()
         for name, data in offered.items():
@@ -351,7 +353,7 @@ class Godot4Journey(EngineJourney, unittest.TestCase):
         refused = self.shell(packing, self.project)
         self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
         self.assertIn("E-PROFILE-BETA", refused.stderr)
-        self.assertEqual(list((self.project / "build").glob("*.img")), [])
+        self.assertEqual([*(self.project / "build").glob("*.img"), *(self.project / "build").glob("*.mun")], [])
 
 
 class NewEngineProject(unittest.TestCase):

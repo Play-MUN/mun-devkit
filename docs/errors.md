@@ -71,6 +71,7 @@ fails if `mdk` can say a code that is not here.
 | `W-CARD-SIZE` | The entry and content nearly fill the disk's size |
 | `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no released MUN OS can read a disk made for it |
 | `E-CHECK` | `mdk pack` did not make the disk because the checks do not pass |
+| `E-PACKAGE-NAME` | `mdk pack`, with a MUN OS that writes game packages: the project's name, as `NAME.mun`, is not a name the console's library reads. The rule is MUN OS's, asked of its card tool; the message says why, and gives a name that would do. Nothing is written |
 | `E-CARD-TOOL` | MUN OS's own tool refused to make the disk; its reason is printed |
 | `E-CARD-INVALID` | The disk was made and a console would refuse it, or would read it as something other than the game asked for (another kind than a game, not runnable, another identity, version or profile, or an entry that is not the checked build), or it changed while MUN OS's card tool was reading it back. The first two are a defect of the MUN OS tools in use or of the devkit: please report it. The last disk and its record are left as they were |
 | `E-CARD-WRITE` | The disk was made and checked, and it or its record could not be put in place in `build/`. The earlier disk is brought back; if even that fails, the message says where the earlier disk, or the new one, is. A disk path held by something other than a file (a folder, a link) is refused before anything moves, and left as it is |

@@ -19,9 +19,10 @@ imagen del juego, de modo que una imagen que hace `mdk` es una que el código
 de la consola ya ha leído.
 
 Estas páginas llaman a un juego por su título, y al archivo con el que llega
-a una consola por lo que es: con el MUN OS contra el que se comprueba este
-devkit, la imagen de disco que escribe `mdk pack`, `build/NAME.img`. El
-formato conserva sus nombres técnicos tal como los escribe MUN OS: la tabla
+a una consola por lo que es: el paquete del juego `build/NAME.mun` que
+escribe `mdk pack` con un MUN OS que los lee, y con v0.1.0-dev.5, la
+revisión contra la que se comprueba este devkit, la imagen de disco
+`build/NAME.img`. El formato conserva sus nombres técnicos tal como los escribe MUN OS: la tabla
 `[card]` de un manifiesto, `MUN_CARD_ID`, la herramienta `mun-card` y el
 registro `NAME.card.json`.
 
@@ -102,12 +103,20 @@ en C, con Godot 3 o con Godot 4. En breve, para un juego en C:
 cd star-well
 ../mdk build                    # compilar dentro del entorno
 ../mdk check                    # la compilación contra su perfil de ejecución
-../mdk pack                     # build/star-well.img, y un registro de lo que contiene
+../mdk pack                     # build/star-well.mun (o .img), y un registro de lo que contiene
 ../mdk sim --container --fresh --env MUN_HELLO_HEADLESS=1 \
            --env "MUN_HELLO_SCRIPT=up up up save wait quit"     # una sesión que guarda
 ../mdk sim --container --env MUN_HELLO_HEADLESS=1 \
            --env "MUN_HELLO_SCRIPT=up save wait quit"           # la siguiente restaura
 ```
+
+`mdk pack` hace lo que lee el MUN OS en uso. Con uno cuya herramienta de
+tarjetas escribe paquetes de juego, es `build/NAME.mun`, el archivo que una
+consola toma de su biblioteca (`docs/library.md` de MUN OS); su nombre debe
+seguir la regla de la consola, que `mdk pack` pregunta a esa herramienta
+antes de escribir nada (`E-PACKAGE-NAME`). Con v0.1.0-dev.5 es la imagen de
+disco `build/NAME.img`. El registro, `build/NAME.card.json`, nombra el
+archivo que describe y su SHA-256.
 
 `mdk new` copia el ejemplo nativo con el nombre del proyecto (`--engine
 godot3` o `--engine godot4` copian el ejemplo de ese motor); desde
@@ -125,11 +134,13 @@ se marca en su propia línea con la regla y el motivo
 C se compila con el analizador del compilador en el entorno de compilación
 y no da ningún aviso.
 
-Para ver la tarjeta en la consola virtual de MUN OS, desde la copia de
-MUN OS (`.local/mun-os` después de `mdk os fetch`): `./mun get`,
-`./mun dev run --window`, y después `./mun dev vm dev card-attach NAME` con
-la imagen copiada a su `.local/gamecards/NAME.img`
-(`docs/getting-started.md` de MUN OS).
+Para probar el juego en una consola que lee paquetes de juego, copia
+`NAME.mun` en una carpeta llamada `MUN` en la raíz de una microSD exFAT y
+abre **Games** (`docs/library.md` de MUN OS). Con v0.1.0-dev.5, en la
+consola virtual de MUN OS, desde la copia de MUN OS (`.local/mun-os`
+después de `mdk os fetch`): `./mun get`, `./mun dev run --window`, y después
+`./mun dev vm dev card-attach NAME` con la imagen copiada a su
+`.local/gamecards/NAME.img` (`docs/getting-started.md` de MUN OS).
 
 ### Otra revisión de MUN OS
 
