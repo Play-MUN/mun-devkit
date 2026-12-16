@@ -68,6 +68,17 @@ class Loaded(unittest.TestCase):
                 ["/lib/aarch64-linux-gnu/libc.so.6", "/game/My Game/libextra.so", "/lib/ld-linux-aarch64.so.1"],
             )
 
+    def test_a_relative_library_name_cannot_establish_package_ownership(self):
+        # A suffix search could find the system library instead of a game's copy.
+        relative = "aarch64-linux-gnu/libc.so.6"
+        with mock.patch.object(loaded, "_query", side_effect=database) as query:
+            self.assertIsNone(loaded.package_of(relative))
+            query.assert_not_called()
+            self.assertEqual(loaded.package_of(LIB + "libc.so.6"), "libc6")
+            account = loaded.judge([relative], PROFILE)
+        self.assertEqual(account["unplaced"], ["libc.so.6"])
+        self.assertIn("W-LIB-UNPLACED", "\n".join(loaded.describe(account, "p")))
+
     def test_each_library_is_placed_among_what_the_profile_s_packages_bring(self):
         paths = [
             "/lib/aarch64-linux-gnu/libc.so.6",

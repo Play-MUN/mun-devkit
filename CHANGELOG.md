@@ -71,6 +71,9 @@ the README's [status](README.md#status).
   named in `MUN_SIM_READY_FILE`.
 - `--libraries` reports what the game loads while it runs, and what of it
   the profile does not promise (`W-LIB-LOADED`).
+- A library the loader names by a relative path is no longer matched to a
+  system package by its name: its owner cannot be verified, and
+  `--libraries` says so (`W-LIB-UNPLACED`).
 - A profile with a display server gets one (Weston, with no screen), and
   `--screenshot FILE` writes the server's own picture once the game says it
   is ready.
