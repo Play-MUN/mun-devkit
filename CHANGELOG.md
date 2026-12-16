@@ -1,0 +1,110 @@
+# Changelog
+
+What changed in the devkit, newest first. The devkit has no numbered
+release yet: an entry is what reached `dev`, and through it `main`. What
+state each part is in (available, beta, not yet seen on a console) is in
+the README's [status](README.md#status).
+
+## Unreleased
+
+### Engines
+
+- **Godot 3** (`engines/godot3`): a GDScript adapter that gives a game
+  the session's facts, the save the console restored and acknowledged
+  saves, and the MUN build of the engine: the FRT release that
+  `engine.pin` names, built from its pinned sources with a stream for UNIX
+  sockets, the game's pack taken from the card's content and the devkit's
+  hardening.
+  `samples/hello-mun-godot3` builds, passes the checks, packs into a card,
+  and saves and restores in the simulator.
+- **Godot 4.7.2, beta** (`engines/godot`): the MUN build of the engine,
+  from the release's own source archive, with the game's pack taken from
+  the card's content, SIGTERM as the engine's own quit, a fix for an exit
+  that never ended under Wayland, and the devkit's hardening. The sample is
+  a project with an export preset, and `mdk build` exports its pack with the
+  pinned editor. A Godot 4 game needs a display server, so the sample names
+  the beta profile below and no disk is made for it.
+- `samples/hello-vulkan`, beta: the smallest program that draws with
+  Vulkan 1.3, with no engine.
+
+### Starting a project
+
+- `mdk new NAME --engine c|godot3|godot4` copies that engine's sample under
+  the project's name. What it prints next is the whole first run, each
+  command working as printed. It never replaces what is already in the
+  folder, and a creation that failed can be run again.
+- [Your first MUN game](docs/first-game.md), also in Spanish: one page from
+  an empty folder to a game that saves and restores, in C, with Godot 3 or
+  with Godot 4.
+
+### Checks
+
+- Directory saves (`[saves]`, `E-SAVES`) and a MUN Shape package
+  (`card.shape`, `E-SHAPE`, `W-SHAPE-PARTIAL`) are judged by MUN OS's own
+  rules.
+- A card version longer than the MUN OS in use allows fails the check.
+- A damaged project lock is refused, not taken for a program in C.
+- Every code `mdk` can say is listed in [docs/errors.md](docs/errors.md).
+- A runtime profile is one record in `contracts/profiles/`, which also says
+  its stage, the packages it promises and the environment of a session.
+- A beta profile, `linux-arm64-wayland-v0`: a display server and Vulkan
+  1.3, as MUN OS has proposed it and not accepted it. A project can be
+  built and checked against it (`W-PROFILE-BETA`).
+
+### Cards
+
+- The record carries the card's edition when the MUN OS in use gives one.
+- A project's directory saves and its Shape package go on the card. The
+  Shape package is the copy that was checked, compared byte for byte on the
+  image.
+- A pack that is refused or fails leaves the last disk and its record as
+  they were (`E-CARD-WRITE` when the record cannot follow the disk). A
+  disk path held by a folder or a link is refused before anything moves,
+  and left as it is (`E-CARD-WRITE`).
+- If cleanup fails after the new image and its record are in place,
+  `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
+- `mdk pack` makes no disk for a beta profile (`E-PROFILE-BETA`).
+
+### Simulator
+
+- `--stop-when ready` stops a session once the game has created the file
+  named in `MUN_SIM_READY_FILE`.
+- `--libraries` reports what the game loads while it runs, and what of it
+  the profile does not promise (`W-LIB-LOADED`).
+- A profile with a display server gets one (Weston, with no screen), and
+  `--screenshot FILE` writes the server's own picture once the game says it
+  is ready.
+- A computer with no sound card gives the session a silent sound device.
+- Directory saves: the card's save is checked and written into the game's
+  directory before it starts, and the directory is copied to the card once,
+  when every process of the game has ended.
+- On Linux a session ends with every process of its game, and a Linux that
+  cannot follow them has the session refused before anything is touched. A
+  save asked for once the game has stopped is refused (`no_session`), and
+  the record's saves are read once the save service has stopped.
+- The record keeps apart the steps the simulator took (`stages`), the
+  game's own word that it is ready (`ready`) and the notes a console would
+  give of the saves (`notes`).
+- `--fresh` gives up the earlier save only once the game has started, and
+  says so when the save cannot be set aside.
+
+### C client
+
+- A save, a payload or an answer whose strings are not UTF-8 text is
+  refused, each with the client's own status (`client/c/mun.h`). The
+  functions and their types are unchanged; a game has the new behaviour
+  once it is built with the new `mun.c`.
+
+### MUN OS
+
+- `mdk os reference` records a revision of MUN OS that is not released, on
+  one computer, and `MDK_OS_REFERENCE=development` checks against it as
+  strictly as against the published pin. The pin is still v0.1.0-dev.5.
+
+### Development
+
+- ruff joins bandit and pyflakes, pinned by hash. The C client's tests need
+  the address and undefined-behaviour sanitizers.
+- The full check runs with both engines built from their verified sources
+  in the same run, each in a job of its own, so what it runs is what the
+  revision builds.

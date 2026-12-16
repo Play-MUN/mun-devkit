@@ -13,6 +13,9 @@ subset MUN OS reads a card's manifest with.
     version = "0.1.0"
     profile = "linux-arm64-gl-v0"
     size_mib = 64                  # optional; the card tool's default otherwise
+    shape = "shape"                # optional: a MUN Shape package folder (MUN OS's docs/shape.md),
+                                   # put on the card as the console finds it; checked by MUN OS's rule
+    shape_partial = true           # optional: make the card even if a console would drop part of it
 
     [build]
     run = "make"                   # run in the project directory, inside the SDK environment
@@ -20,6 +23,12 @@ subset MUN OS reads a card's manifest with.
     content = "build/content"      # optional: the data the game reads, mounted read-only
     hardening = "required"         # optional: "required" makes a missing hardening property
                                    # an error; "report" (the default) only says so
+
+    [saves]                        # optional: only for a game that writes its own save files
+    directory = ".mygame/save"     # (MUN OS's docs/saves.md, "Directory saves"). The four keys
+    units = ["*.sav"]              # are the card manifest's own, with its meanings, and go
+    checks = ["zlib"]              # together; MUN OS validates them. A game that saves through
+    max_bytes = 1048576            # the session (the client library) declares none of this.
 """
 
 import json
@@ -30,8 +39,10 @@ from . import osrepo
 from .errors import MdkError
 
 FILE_NAME = "mun-project.toml"
-TABLES = {"project": {"name"}, "card": {"id", "title", "version", "profile", "size_mib", "cover", "accent", "background"},
-          "build": {"run", "entry", "content", "hardening"}}
+TABLES = {"project": {"name"}, "card": {"id", "title", "version", "profile", "size_mib", "cover", "accent", "background",
+                                       "shape", "shape_partial"},
+          "build": {"run", "entry", "content", "hardening"},
+          "saves": {"directory", "units", "checks", "max_bytes"}}
 REQUIRED = {"project": ("name",), "card": ("id", "title", "version", "profile"), "build": ("run", "entry")}
 
 
@@ -50,6 +61,8 @@ class Project:
         self.name: str = data["project"]["name"]
         self.card: Dict[str, Any] = data["card"]
         self.build: Dict[str, Any] = data["build"]
+        # A declaration of directory saves as written, or None; what it must be is MUN OS's to say (checks.py).
+        self.saves: Optional[Dict[str, Any]] = data.get("saves") or None
         self.profile = profile_record(self.card["profile"])
 
     def path(self, relative: str) -> Path:
@@ -66,6 +79,11 @@ class Project:
     @property
     def content(self) -> Optional[Path]:
         return self.path(self.build["content"]) if self.build.get("content") else None
+
+    @property
+    def shape(self) -> Optional[Path]:
+        """The folder of the card's MUN Shape package, or None."""
+        return self.path(self.card["shape"]) if self.card.get("shape") else None
 
     @property
     def output(self) -> Path:
@@ -98,6 +116,11 @@ def load(directory: Path, mun_os: Path) -> Project:
         missing = [key for key in keys if not isinstance(data.get(table, {}).get(key), str) or not data[table][key]]
         if missing:
             raise MdkError("E-PROJECT", f"{FILE_NAME}: [{table}] needs {', '.join(missing)}.")
+    card = data["card"]
+    if "shape" in card and (not isinstance(card["shape"], str) or not card["shape"]):
+        raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape is the folder of a Shape package, as a path in the project.")
+    if "shape_partial" in card and (not isinstance(card["shape_partial"], bool) or "shape" not in card):
+        raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape_partial is true or false, and goes with card.shape.")
     if data["build"].get("hardening", "report") not in ("required", "report"):
         raise MdkError("E-PROJECT", f'{FILE_NAME}: build.hardening is "required" or "report".')
     name = data["project"]["name"]

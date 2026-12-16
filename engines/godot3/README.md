@@ -1,7 +1,8 @@
 # Godot 3
 
-For games made with Godot 3. Experimental: everything below was seen in
-the session simulator, and nothing yet on a console.
+For games made with Godot 3, a part of the devkit like the native sample:
+everything below was seen in the build environment and the session
+simulator, and nothing yet on a console.
 
 A Godot 3 game for MUN is two files. The entry is the engine, the same file
 for every game: the **MUN build** of

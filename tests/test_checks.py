@@ -14,7 +14,7 @@ from pathlib import Path
 
 from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
 
-from mdk import checks, elf, project
+from mdk import checks, elf, osrepo, project
 
 ENTRY = SAMPLE / "build" / "hello-mun"
 PROFILE = project.profile_record("linux-arm64-gl-v0")
@@ -174,6 +174,25 @@ class ProjectFile(Scratch):
         found = self.load(self.GOOD.replace("build/demo", "../elsewhere/demo"))
         with self.assertRaises(project.MdkError):
             found.entry
+
+    def test_card_version_follows_the_selected_os_length_rule(self):
+        (self.scratch / "build").mkdir()
+        (self.scratch / "build" / "demo").write_bytes(elf_header(183))
+        limit = getattr(osrepo.mun_card(MUN_OS).validate, "VERSION_MAX_CHARS", None)
+        edge = limit or 64
+        for length in (edge - 1, edge, edge + 1):
+            with self.subTest(length=length):
+                version = "7" * length
+                found = self.load(self.GOOD.replace("1.0.0", version))
+                errors = checks.check_project(found, MUN_OS)["errors"]
+                self.assertEqual(found.card["version"], version)
+                if limit is None or length <= limit:
+                    self.assertNotIn("E-CARD-VERSION", codes(errors))
+                else:
+                    self.assertEqual(codes(errors).count("E-CARD-VERSION"), 1)
+                    error = errors[codes(errors).index("E-CARD-VERSION")]
+                    self.assertIn(str(length), error.message)
+                    self.assertIn(str(limit), error.message)
 
     def test_card_fields_the_console_would_refuse(self):
         (self.scratch / "build").mkdir()

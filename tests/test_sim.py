@@ -395,6 +395,58 @@ class SaveRequests(Scratch):
         self.assertEqual(json.loads((card.directory / "save.json").read_bytes())["payload"], {"n": 1})
         self.assertEqual([save.get("code", "ok") for save in gate.saves], ["ok", "save_invalid"])
 
+    def test_a_session_ending_during_validation_cannot_admit_a_new_write(self):
+        card = self.card()
+        self.assertTrue(card.write("searlier", 1, {"n": 1})["ok"])
+        gate = self.gate(card)
+        validate = gate._take_fault
+
+        def end_during_validation(codes):
+            answer = validate(codes)
+            if codes is sim.LAUNCHER_FAULTS:
+                gate.end_session()
+            return answer
+
+        replies = []
+        with mock.patch.object(gate, "_take_fault", side_effect=end_during_validation):
+            gate.request({"type": "save", "schema": 1, "data": {"n": 2}}, replies.append)
+        self.assertTrue(gate.wait_idle(PATIENCE))
+        self.assertEqual(gate.saves, [{"ok": False, "code": "no_session"}])
+        self.assertEqual([reply["error"]["code"] for reply in replies], ["no_session"])
+        self.assertEqual(json.loads(card.offered()[1])["payload"], {"n": 1})
+
+    def test_the_session_records_a_request_refused_during_socket_shutdown(self):
+        game = self.scratch / "game"
+        game.write_text("#!/bin/sh\nexit 0\n")
+        close = sim.SaveGate.close
+
+        def close_with_pending_request(gate):
+            gate.request({"type": "save", "schema": 1, "data": {"n": 2}}, lambda reply: None)
+            close(gate)
+
+        with mock.patch.object(sim.SaveGate, "close", close_with_pending_request):
+            result = sim.simulate(self.card(), sim.Launch(game, "linux-arm64-v0", root=self.scratch),
+                                  sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
+        self.assertEqual(result["saves"], [{"ok": False, "code": "no_session"}])
+        self.assertEqual((result["save_service"], sim.status(result)), ({"stopped": True}, 0))
+
+    def test_a_save_service_not_seen_to_stop_leaves_a_run_not_to_trust(self):
+        # The thread that reads requests is held where it could still be answering one when the
+        # session closes it, and the bound it is given to stop is none: what it might still have
+        # recorded is not known, and the run says so.
+        game = self.scratch / "game"
+        game.write_text("#!/bin/sh\nexit 0\n")
+        reading = threading.Event()
+        self.addCleanup(reading.set)
+        with mock.patch.object(sim.SaveGate, "_serve", lambda gate: reading.wait()), \
+                mock.patch.object(sim, "SAVE_SERVICE_BOUND", 0.0):
+            record = sim.simulate(self.card(), sim.Launch(game, "linux-arm64-v0", root=self.scratch),
+                                  sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
+        self.assertEqual((record["result"], record["save_service"]), ("exited", {"stopped": False}))
+        self.assertEqual(sim.status(record), 4)
+        self.assertEqual(sim.status({**record, "result": "failed", "exit_code": 1}), 3)
+        self.assertIn("E-SIM-SAVE-SERVICE", sim.describe(record))
+
     def test_no_save_once_the_session_has_ended(self):
         card = self.card()
         gate = self.gate(card)
@@ -456,6 +508,55 @@ class Faults(Scratch):
         self.assertEqual((card.directory / "save.json").read_bytes(), before)
         self.assertTrue(ask(gate.path, save_line({"n": 3}))["ok"])          # ":1" failed one save only
 
+    def test_a_write_the_card_fails_leaves_the_card_as_it_was(self):
+        # The card fails at the rename that would keep the current save as the previous copy: the
+        # temporary link made for that rename is this write's own, and goes with it.
+        card = self.card()
+        self.assertTrue(card.write("s1", 1, {"n": 1})["ok"])
+        self.assertTrue(card.write("s2", 1, {"n": 2})["ok"])
+        held = {path.name: path.read_bytes() for path in card.directory.iterdir()}
+        self.assertEqual(sorted(held), ["save.json", "save.json.prev"])
+        with mock.patch.object(sim.os, "replace", side_effect=OSError(errno.EIO, "injected")):
+            written = card.write("s3", 1, {"n": 3})
+        self.assertEqual((written["ok"], written["error"]["code"]), (False, "sync_failed"))
+        self.assertEqual({path.name: path.read_bytes() for path in card.directory.iterdir()}, held)
+
+    def test_a_write_after_one_the_card_failed_holds_the_new_save_and_the_one_before(self):
+        # Saves 1 and 2 are on the card; write 3 fails at one rename; write 4 succeeds. Afterwards the
+        # card holds save 4 and, as its previous copy, the save that was current when 4 was written:
+        # 3 when nothing failed, otherwise 2 (3 never replaced it). Nothing else is left in the folder.
+        for fault, previous in ((None, 3), ("save.json.prev", 2), ("save.json", 2)):
+            with self.subTest(failed=fault):
+                card = sim.SimCard(self.scratch / f"card-{fault}", "mun.test", "1.0.0", SAVES)
+                for n in (1, 2):
+                    self.assertTrue(card.write(f"s{n}", 1, {"n": n})["ok"])
+
+                def replace(source, target, fault=fault, real=os.replace):
+                    if Path(target).name == fault:
+                        raise OSError(errno.EIO, "injected")
+                    return real(source, target)
+                with mock.patch.object(sim.os, "replace", replace):
+                    self.assertEqual(card.write("s3", 1, {"n": 3})["ok"], fault is None)
+                self.assertTrue(card.write("s4", 1, {"n": 4})["ok"])
+                self.assertEqual({path.name: json.loads(path.read_bytes())["payload"]["n"]
+                                  for path in card.directory.iterdir()},
+                                 {"save.json": 4, "save.json.prev": previous})
+
+    def test_a_writer_that_cannot_start_releases_the_slot_and_preserves_the_card(self):
+        card = self.card()
+        self.assertTrue(card.write("prior", 1, {"n": 1})["ok"])
+        gate = self.gate(card)
+        replies = []
+        with mock.patch.object(threading.Thread, "start", side_effect=RuntimeError("cannot start writer")):
+            gate.request({"type": "save", "schema": 1, "data": {"n": 2}}, replies.append)
+        self.assertTrue(gate.wait_idle(0))
+        self.assertEqual([reply["error"]["code"] for reply in replies], ["save_failed"])
+        self.assertEqual(gate.saves, [{"ok": False, "code": "save_failed"}])
+        self.assertEqual(json.loads(card.offered()[1])["payload"], {"n": 1})
+        self.assertTrue(ask(gate.path, save_line({"n": 3}))["ok"])
+        self.assertEqual(json.loads(card.offered()[1])["payload"], {"n": 3})
+        self.assertEqual(len(gate.saves), 2)
+
     def test_a_save_the_console_could_not_attend_leaves_the_next_one_free(self):
         card = self.card()
         gate = self.gate(card, fail={"save_failed": 1})
@@ -485,6 +586,17 @@ class Restore(Scratch):
     def envelope(self, payload, schema=1, format="mun-save/1", game="mun.test"):
         return (json.dumps({"format": format, "game": game, "content_version": "1.0.0", "schema": schema,
                             "payload": payload}) + "\n").encode("utf-8")
+
+    def test_a_save_nested_too_deep_to_read_is_handed_to_the_game_as_it_is(self):
+        # A single-object game is given a save that is not intact, and tells the player itself.
+        card = self.card()
+        card.directory.mkdir(parents=True)
+        deep = b"[" * 5000 + b"0" + b"]" * 5000
+        (card.directory / "save.json").write_bytes(deep)
+        (card.directory / "save.json.prev").write_bytes(self.envelope({"n": 4}))
+        restored = card.restore(self.scratch / "save.json")
+        self.assertEqual(restored, {"present": True, "copied": True, "recovered": False, "bytes": len(deep)})
+        self.assertEqual((self.scratch / "save.json").read_bytes(), deep)
 
     def test_no_save_on_the_card(self):
         self.assertEqual(self.card().restore(self.scratch / "save.json"), {"present": False})

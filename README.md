@@ -40,20 +40,28 @@ revision it was checked against (`mun-os.lock.json`).
 
 ## Status
 
-Early. What exists is what is listed here, and nothing in it has been run on
-a console's hardware.
+Early. Everything listed here has been seen on computers (the checks, the
+build environment, the session simulator) and nothing on a console's
+hardware: the last column says what each part still needs a console for.
+**Available** follows the contracts of a released MUN OS and is part of
+every pull request's checks. **Beta** follows a profile MUN OS has proposed
+and not accepted: it may change, and no disk is made for it.
 
-| Part | State |
-| --- | --- |
-| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | Work on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried |
-| MUN OS followed | v0.1.0-dev.5 (`mun-os.lock.json`); the checks also pass with v0.1.0-dev.4's tools |
-| Static C client (`client/c`): session facts, restore and acknowledged save | Tested against the simulator and against save files as a console writes them |
-| Session simulator | Reproduces the session layout, the save service and how a session ends; not the sandbox or any device |
-| Sample `samples/hello-mun` (SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | Builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer |
-| Godot 4 (`engines/godot`): a GDScript adapter and a build of the engine for MUN | For Godot 4.7, with exactly one build: 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. No disk yet: a Godot 4 game needs a display server, and the profile that gives one is a beta MUN OS has not accepted ([more](engines/godot/README.md)) |
-| Godot 3 (`engines/godot3`): a GDScript adapter and a build of the engine for MUN | Experimental. One engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator; nothing was tried on a console ([more](engines/godot3/README.md)) |
-| A display server and Vulkan 1.3 (**beta**, off unless a project asks for it) | MUN OS has proposed, and not accepted, a profile in which a game draws through a display server and may use Vulkan 1.3. A project that names `linux-arm64-wayland-v0` can be built and checked against the devkit's reading of it, and `mdk sim --container` gives its session a display server of its own (Weston, with no screen) and a software Vulkan device: `samples/hello-vulkan` and the Godot 4 sample draw there, and the display server's own screenshot shows it. No disk is made for it, and nothing about a console's GPU is known from this. OpenGL and the profiles a released MUN OS has are unchanged |
-| Other engines | Nothing yet |
+| Part | State | Not yet seen on a console |
+| --- | --- | --- |
+| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | A disk `mdk pack` made, started from a console's reader |
+| MUN OS followed | **Available**: v0.1.0-dev.5 (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
+| Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written to a real card |
+| Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS names them after v0.1.0-dev.5 ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a real card, the first picture on screen |
+| Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, put on the card, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or a card taken out |
+| A MUN Shape package (`card.shape`) | **Available**: judged by the checker a console reads it with; the copy that was checked is the one on the card ([more](#the-card)) | How a console draws it |
+| Sample `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | **Available**: builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer | A display, sound, a controller |
+| Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | A display, sound, a controller, a real card |
+| Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no disk is made for it ([more](engines/godot/README.md)) | Everything: no disk yet |
+| A display server and Vulkan 1.3 (profile `linux-arm64-wayland-v0`, off unless a project names it) | **Beta**: MUN OS has proposed, and not accepted, a profile in which a game draws through a display server and may use Vulkan 1.3. A project that names it can be built and checked against the devkit's reading of it, and `mdk sim --container` gives its session a display server of its own (Weston, with no screen) and a software Vulkan device: `samples/hello-vulkan` and the Godot 4 sample draw there, and the display server's own screenshot shows it. `mdk pack` refuses it (`E-PROFILE-BETA`). OpenGL and the profiles a released MUN OS has are unchanged | A console's GPU, its driver and its speed: nothing about them is known from this |
+| Other engines | Nothing yet | |
+
+What changed, and when, is in the [changelog](CHANGELOG.md).
 
 The runtime profiles are MUN OS's and are provisional there: its documents
 say they are measured in virtual machines only.
@@ -101,12 +109,13 @@ requires each result. `make sample` at the top builds and packs the sample
 itself; `make check` runs the tests this computer can run and names the ones
 it skipped, and `make check-full` fails on any it cannot run.
 
-`make dev-tools` installs the two Python analysers at pinned versions and
-hashes (`tools/dev-requirements.txt`) into `.local/venv`, and `make analyse`
-runs them. A warning is fixed, or, when it is not a defect, marked on its own
-line with the rule and the reason (`# nosec B603: ...`); never for a file or
-a rule as a whole. The C sources are compiled with the compiler's analyser
-in the build environment and give no warning.
+`make dev-tools` installs the three Python analysers (bandit, pyflakes and
+ruff) at pinned versions and hashes (`tools/dev-requirements.txt`) into
+`.local/venv`, and `make analyse` runs them. A warning is fixed, or, when
+it is not a defect, marked on its own line with the rule and the reason
+(`# nosec B603: ...`); never for a file or a rule as a whole. The C
+sources are compiled with the compiler's analyser in the build environment
+and give no warning.
 
 To see the card in MUN OS's virtual console, from the MUN OS checkout
 (`.local/mun-os` after `mdk os fetch`): `./mun get`, `./mun dev run
@@ -154,13 +163,10 @@ E-LIB     game needs libcurl.so.4, which the profile linux-arm64-gl-v0 does not 
           read-only data: a library placed there cannot be loaded.
 ```
 
-Each finding has a stable code, what is wrong and what to do. The codes:
-`E-ENTRY`, `E-NOT-ELF`, `E-ARCH`, `E-NOT-PROGRAM`, `E-SIZE`, `E-INTERP`,
-`E-LIB`, `E-GLIBC`, `E-CONTENT`, `E-CONTENT-LINK`, `E-CONTENT-ENTRY`,
-`E-CARD-ID`, `E-CARD-VERSION`, `E-CARD-TITLE`, `E-PROFILE`, `E-HARDEN`,
-`E-HARDEN-BUILD`, and the warnings `W-RUNPATH`, `W-CODE`, `W-CARD-SIZE`,
-`W-HARDEN`, `W-HARDEN-BUILD`. The card itself is validated by MUN OS's tool,
-whose own codes are in MUN OS's `docs/game-cards.md`.
+Each finding has a stable code, what is wrong and what to do. Every code
+`mdk` can say, in each of its commands, is listed in
+[docs/errors.md](docs/errors.md). The card itself is validated by MUN OS's
+tool, whose own codes are in MUN OS's `docs/game-cards.md`.
 
 ### Hardening
 
@@ -199,8 +205,66 @@ engine's or a library's objects are not the developer's to rebuild.
 
 `mdk pack` runs MUN OS's `mun-card create` and then `mun-card inspect`, and
 writes `build/<name>.card.json`: the image's SHA-256, what a console reads
-from it, the entry's hash and libraries, and the tool revisions. The same
+from it, the entry's hash and libraries, and the tool revisions; and the
+card's edition, MUN OS's name for the game's content wherever it is kept,
+when the MUN OS in use tells it (the releases up to v0.1.0-dev.5 do not). The same
 inputs and the same e2fsprogs give the same image, byte for byte.
+
+Both are made in a folder of the pack's own in `build/` and put in place
+only once the card reads back as it was checked: a pack that is refused or
+fails leaves the last disk and its record as they were. The disk goes
+first and its record after it; if the record cannot follow, the earlier
+disk is brought back (`E-CARD-WRITE`). A disk path held by something
+other than a file, such as a folder or a link, is refused before anything
+moves, and left as it is (`E-CARD-WRITE`). Two moves are not one: a computer
+that stops between them can leave the new disk beside the earlier record,
+which names another `image_sha256`, and two packs of the same project at
+once are not provided for.
+
+If `mdk pack` cannot remove the previous image after installing the new
+image and its record, the command still succeeds. The `W-CARD-CLEANUP`
+warning shows where to find the previous image.
+
+A game that writes its own save files, and does not save through the
+session, says which files they are in `mun-project.toml`, with the four
+keys of the card's manifest and their meanings (MUN OS's `docs/saves.md`,
+"Directory saves"):
+
+```toml
+[saves]
+directory = ".mygame/save"     # under the game's home
+units = ["*.sav"]              # which files there are saves
+checks = ["zlib"]              # how the console knows each is whole
+max_bytes = 1048576
+```
+
+`mdk check` judges the declaration by MUN OS's own rule (`E-SAVES`),
+`mdk pack` puts it on the card and the record repeats what a console reads
+there, and `mdk sim` runs the session a console gives such a game
+([below](#directory-saves-in-the-simulator)). A game made with the client
+library or an engine's adapter declares none of this.
+
+A card may also dress the console in the game's identity while it is in: a
+MUN Shape package, data that MUN OS draws with its own code (its
+`docs/shape.md`). The package's folder is named in `[card]`:
+
+```toml
+shape = "shape"                # the folder that holds shape.json
+```
+
+MUN OS's `mun-card shape init <folder>` writes a template, or a copy of one
+of its samples, to start from. `mdk check` judges the package with the
+checker a console reads it with, and says whether a console would use all
+of it, part of it or none of it; only a package used whole goes on the card
+(`E-SHAPE`). With `shape_partial = true` the card is made with what is
+used, and the check lists what is dropped (`W-SHAPE-PARTIAL`). `mdk pack`
+judges and packs one copy of the package, made by MUN OS's own staging
+(the files a card takes and no others), so an edit to the folder while it
+runs reaches the next pack and not this one. MUN OS's card tool puts that
+copy in the content as `mun-shape/`, a name the content itself cannot hold;
+the package on the card is then compared with the copy, file by file and
+byte by byte (`E-SHAPE`), and the record repeats what a console reads from
+the image (`shape`).
 
 ### The simulator
 
@@ -228,10 +292,103 @@ next: that is the everyday command, and `--fresh` the way to start again. On
 a computer with no sound card (the build environment is one) the session is
 given a silent sound device, and the summary says so.
 
+When the game's own process ends, whatever it left running is ended as a
+console ends it (SIGTERM, then SIGKILL after 3 s), and only then is the run
+over: a helper the game started cannot go on writing once `mdk sim` has
+returned. A save asked for once the game has stopped is refused
+(`no_session`), and one the card had already taken is written: each is
+decided once against the session's end, and counted once. The record's
+`saves` are read once the save service has stopped (`save_service`); if it
+was not seen to stop within 2 s, the count may be short, the run says so
+(`E-SIM-SAVE-SERVICE`) and its status is 4. The record
+says how many processes were left (`ended`); if they could not all be seen
+to end, the run says so (`E-SIM-PROCESSES`) and its status is 4. The
+session's display server is not the game's, and is left alone. This needs
+Linux, which `--container` gives on any computer; run natively elsewhere, a
+session follows the game's own process only. A Linux that does not allow it
+(the process table cannot be read, or the simulator may not be handed what
+the game leaves running) has the session refused before anything is
+touched, the save kept even with `--fresh` (`E-SIM-PROCESSES`).
+
+The record keeps apart what the simulator saw and what the game said.
+`stages` are the steps the simulator itself takes, in seconds from the
+session's start, named as a console's launch record names the same steps
+(MUN OS's `docs/runtime.md`): `staged` (the entry copied), `running` (the
+game started) and `result` (it ended). `ready` is when the simulator saw
+the game's own word, the file named in `MUN_SIM_READY_FILE` (it looks every
+20 ms while the game runs), or `null`: what the game says, not a sign that
+anything was on screen. No first picture is ever noted: `first_image.seen`
+is false, and `first_image.why` says why for the profile. After
+v0.1.0-dev.5, MUN OS's launcher tells a game's first picture where it can,
+from the buffer the display card shows, and ends a game that shows none
+(`no_image`); the simulator has nothing to tell it from, and a
+`--screenshot` is what the display server held when the game said it was
+ready. `notes` are the console's codes for what it would tell of the
+saves (MUN OS's `docs/saves.md`, "What the player is told"), decided by
+the last save the game asked for, in the order it asked: `saved`,
+`not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,
+`restored_previous` and `save_other_generation`, and for directory saves
+those of their capture. As on a console, a request answered `save_busy`,
+or `no_session` once the session is over, is in `saves` and decides no
+note, and one still being checked is no write sent. What the simulator does not do has no stage and no
+note: the launcher's checks before the dashboard stops (`no_display`,
+`too_hot`), the shell stopped and restored, a card taken out or a reader
+lost (`lost_after`, `not_delivered`), a launcher restarted (`not_watched`,
+`unchecked`, `not_finished`) and the system button.
+
 It does not reproduce the sandbox (user, devices, read-only system,
 non-executable content, memory and task limits), the display, sound or
 input devices, or a real card. A game that passes in it follows the
 contracts; whether it runs on a console is established on a console.
+
+#### Directory saves in the simulator
+
+A project that declares `[saves]` gets from the same `mdk sim` the session
+a console gives such a game, with nothing more to ask for:
+
+- no save file and no save socket (`MUN_SAVE_FILE` and `MUN_SAVE_SOCKET`
+  are not set);
+- before the game starts, the card's save is checked whole by MUN OS's own
+  rules (format, game, file names, sizes, hashes and each unit's check) and
+  its units are written into `directory`; a save that fails is refused
+  whole, and the previous copy is given back instead when it passes;
+- once every process of the game has ended, those it left running
+  included, which are ended as a console ends them (SIGTERM, then SIGKILL
+  after 3 s), the directory is copied once to the card. A unit that is
+  missing or incomplete keeps its last saved version, a new one that is
+  incomplete is left out, files that match no pattern, links and files
+  with a second name are not saved, nothing is written when nothing
+  changed, and an empty save is never made. Each of these is said. A
+  directory the game moved aside or replaced, itself or through a folder
+  that holds it, is not the one the session watched: nothing is copied
+  from it, and the card keeps what it had.
+
+The game's result is its own and the status says it as for any game; what
+became of its files is said apart. A capture that could not be taken or
+written (`E-SIM-NOT-SAVED`) leaves the card as it was. A save that was put
+in place on the card and then could not be confirmed (its folder could not
+be synced, or it did not read back) is said to be in doubt instead: the
+record has `capture.state` `unconfirmed` and the note `save_unconfirmed`,
+the card may hold it, and the next session shows which. Either way the
+status is 4 when the game itself ended well, and 3 when it did not.
+
+```sh
+mdk sim --container                      # play; the files are given back next time
+mdk sim --container --fresh              # start from a card with no save
+mdk sim --container --stop-when ready    # end it as a console does, then copy
+```
+
+What it shows, and what it does not: a console also copies the units
+during the session, at every moment it can show to be a save point. That
+is not simulated: a run says nothing about a power cut, a card taken out
+or a save point in the middle of play, and the simulator says so before
+the game starts and in the record (`directory_saves.limits`). Knowing that
+every process of the game has ended needs Linux, so on another computer it
+runs with `--container` (`E-SIM-SAVES` without it). What belongs to the
+save service of a game that saves through the session (`--stop-when
+saving` or `saved`, `--fail`, `--save-delay`, `--hold-saves`, and `--env`
+for `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET` or `HOME`) is refused for such a
+game before anything is touched.
 
 ## Saves from C
 

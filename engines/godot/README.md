@@ -1,7 +1,10 @@
 # Godot
 
-For Godot 4.7. Checked with exactly one build: 4.7.2-stable, the official
-Linux ARM64 editor, which `fetch.sh` downloads and verifies by its SHA-512.
+For Godot 4.7, in **beta**: a Godot 4 game needs a display server, which
+only a runtime profile MUN OS has proposed and not accepted gives, so what
+is here may change and no disk is made yet (see below). Checked with
+exactly one build: 4.7.2-stable, the official Linux ARM64 editor, which
+`fetch.sh` downloads and verifies by its SHA-512.
 No other version has been tried; a report of one that works, or does not,
 is welcome.
 
