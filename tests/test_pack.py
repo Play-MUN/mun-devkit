@@ -319,6 +319,40 @@ class Pack(Scratch):
                 self.assertIn("for instance", done.stderr)
                 self.assertEqual(self.files_in(target / "build"), before)
 
+    def test_a_pack_with_another_revision_removes_the_earlier_file_of_the_other_kind(self):
+        """A project packed with one MUN OS revision and then with another
+        (`.img` with v0.1.0-dev.5, `.mun` with one that writes packages, or
+        back) keeps one image and its record. The earlier file goes only
+        when it is what the earlier record names, with the bytes that record
+        gives: a file of the other kind with other bytes, or not named by
+        the record, is left as it is."""
+        other = "hello-mun.img" if HELLO.endswith(".mun") else "hello-mun.mun"
+        for case in ("named, as written", "named, changed since", "not named"):
+            with self.subTest(case=case):
+                shutil.rmtree(self.scratch / "hello", ignore_errors=True)     # one project per case
+                target = self.project_copy()
+                self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+                build = target / "build"
+                record = build / "hello-mun.card.json"
+                earlier = json.loads(record.read_text(encoding="utf-8"))
+                (build / HELLO).replace(build / other)          # as the other revision would have left it
+                if case != "not named":
+                    earlier["image"] = other
+                if case == "named, changed since":
+                    with open(build / other, "ab") as changed:
+                        changed.write(b"\0")
+                record.write_text(json.dumps(earlier), encoding="utf-8")
+                before = checks.sha256_file(build / other)
+                done = self.mdk("pack", "--project", str(target))
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                again = json.loads(record.read_text(encoding="utf-8"))
+                self.assertEqual((again["image"], again["image_sha256"]), (HELLO, checks.sha256_file(build / HELLO)))
+                if case == "named, as written":
+                    self.assertFalse((build / other).exists(), "the earlier file of the other kind stayed")
+                    self.assertIn(f"removed  {(build / other).resolve()}", done.stdout)
+                else:
+                    self.assertEqual(checks.sha256_file(build / other), before)
+
     def files_in(self, folder: Path):
         """Every entry of a build folder by name: a file by its SHA-256, anything else as such."""
         return {path.name: checks.sha256_file(path) if path.is_file() else "not a file" for path in folder.iterdir()}

@@ -55,6 +55,7 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
     record_path = project.output / f"{project.name}.card.json"
     work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output)))
     aside = work / "earlier"
+    superseded = _superseded(record_path, target)
     try:
         made = work / target.name
         record = _create(project, mun_os, report, made, snapshot)
@@ -66,6 +67,8 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
         # says so) or not removed once the new pair was in place (the W-CARD-CLEANUP remark says so).
         if not os.path.lexists(aside):
             shutil.rmtree(work, ignore_errors=True)
+    if superseded is not None:
+        _drop_superseded(superseded)
     print(f"{'package' if target.suffix == '.mun' else 'card':<8} {target}")
     print(f"         sha256 {record['image_sha256']}")
     print(f"         a console reads it as: {record['card']['title']} ({record['card']['id']}) "
@@ -94,6 +97,51 @@ def output_file(project: Project, mun_os: Path) -> Path:
                        f"{judged['problem']}.", "Rename the project (`name` under [project] in mun-project.toml) to one "
                        "the console reads" + (f"; for instance {Path(suggested).stem}." if suggested else "."))
     return project.output / judged["name"]
+
+
+def _superseded(record_path: Path, target: Path) -> Optional[Path]:
+    """The earlier pack's file when it is of the other kind than `target`:
+    the disk image `NAME.img` a MUN OS without game packages made, before a
+    `NAME.mun`, or back. Taken only as the earlier record names it, in the
+    same folder, a regular file with the bytes that record gives: anything
+    else (no record, another name, a link, a file changed since) is not
+    this pack's to remove, and is left as it is."""
+    try:
+        earlier = json.loads(record_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    name = earlier.get("image") if isinstance(earlier, dict) else None
+    if not isinstance(name, str) or name == target.name or Path(name).name != name:
+        return None
+    if Path(name).stem != target.stem or Path(name).suffix not in (".img", ".mun"):
+        return None
+    path = target.parent / name
+    try:
+        if not stat.S_ISREG(path.lstat().st_mode):
+            return None
+        if checks.sha256_file(path) != earlier.get("image_sha256"):
+            return None
+    except OSError:
+        return None
+    return path
+
+
+def _drop_superseded(path: Path) -> None:
+    """Remove the earlier pack's file of the other kind once the new image
+    and its record are in place, and say so. Cleanup only, as for the
+    earlier disk: a failure undoes nothing and is a warning
+    (W-CARD-CLEANUP)."""
+    try:
+        path.unlink()
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        print(MdkError("W-CARD-CLEANUP", f"The new image and its record are in place; the previous pack's {path.name} "
+                       f"could not be removed ({exc.strerror or exc}) and is at {path}.",
+                       "Delete it once you no longer need it: the record names the new image.").render(),
+              file=sys.stderr)
+        return
+    print(f"removed  {path} (the previous pack's, made with another MUN OS revision)")
 
 
 def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: Path) -> None:

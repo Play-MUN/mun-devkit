@@ -76,7 +76,9 @@ the README's [status](README.md#status).
   before anything is written, with one that would do (`E-PACKAGE-NAME`).
   With v0.1.0-dev.5 it makes the disk image `build/NAME.img`, the same bytes
   as before. `mdk new` prints, and writes in the project's README, the file
-  of the MUN OS in use.
+  of the MUN OS in use. A project packed with one revision and then with the
+  other keeps one image: the earlier file of the other kind is removed once
+  the new pair is in place, when it is still what the earlier record names.
 - `mdk pack` reads the image back as a console would, and refuses one that
   is not the game it asked for: another kind than a game, not runnable,
   another identity, version or profile, or an entry that is not the
