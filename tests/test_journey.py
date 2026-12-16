@@ -110,13 +110,39 @@ class Journey(unittest.TestCase):
         self.assertIn("save restored", second)
         self.assertEqual(json.loads(save.read_text())["payload"], {"count": 4, "saves": 2})
 
-        # The same sources give the same program and the same card.
+        # The same sources give the same program and the same package: the
+        # project, copied without its build into two clean folders, is built
+        # and packed in each. Each build log holds the compiler's command, so
+        # each folder was compiled, not found up to date. A third copy built
+        # with another optimisation level gives another program: the
+        # comparison is one that can fail.
         entry = (self.project / "build" / "star-well").read_bytes()
-        self.step("build")
-        self.assertEqual((self.project / "build" / "star-well").read_bytes(), entry)
-        self.step("pack")
-        again = json.loads((self.project / "build" / "star-well.card.json").read_text())
-        self.assertEqual(again["image_sha256"], record["image_sha256"])
+        first, second = self.built_apart("again-1"), self.built_apart("again-2")
+        self.assertEqual((first / "build" / "star-well").read_bytes(), entry)
+        self.assertEqual((second / "build" / "star-well").read_bytes(), entry)
+        for copy in (first, second):
+            done = mdk("pack", cwd=copy)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            again = json.loads((copy / "build" / "star-well.card.json").read_text())
+            self.assertEqual(again["image_sha256"], record["image_sha256"])
+        other = self.built_apart("control", ("CFLAGS     ?= -O2 -g0", "CFLAGS     ?= -O1 -g0"))
+        self.assertNotEqual((other / "build" / "star-well").read_bytes(), entry)
+
+    def built_apart(self, name, change=None):
+        """The project copied, without its build, beside it (so the way to the
+        devkit its Makefile names still holds), with `change` (old, new) made
+        to its Makefile, and built there."""
+        copy = self.holder / name
+        shutil.copytree(self.project, copy, ignore=shutil.ignore_patterns("build", "build-host"))
+        if change:
+            makefile = copy / "Makefile"
+            text = makefile.read_text(encoding="utf-8")
+            self.assertIn(change[0], text)
+            makefile.write_text(text.replace(change[0], change[1]), encoding="utf-8")
+        done = mdk("build", cwd=copy)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(checks.compiler_commands((copy / "build" / "build.log").read_text(encoding="utf-8")))
+        return copy
 
     def test_the_commands_new_prints_and_writes_work_as_they_are_from_a_folder_with_spaces(self):
         # No mdk on the PATH, and a space in the way there: each line is given

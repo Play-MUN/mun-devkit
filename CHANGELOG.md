@@ -157,6 +157,10 @@ the README's [status](README.md#status).
 
 - ruff joins bandit and pyflakes, pinned by hash. The C client's tests need
   the address and undefined-behaviour sanitizers.
+- The journey's check that the same sources give the same program and
+  the same package builds in two clean folders and compares them, with a
+  control that must differ. Before, it built again in the same folder,
+  where make found nothing to do.
 - The full check runs with both engines built from their verified sources
   in the same run, each in a job of its own, so what it runs is what the
   revision builds.
