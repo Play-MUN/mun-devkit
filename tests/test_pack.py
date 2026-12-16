@@ -14,7 +14,8 @@ from pathlib import Path
 
 from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
 
-from mdk import checks, osrepo
+from mdk import checks, osrepo, pack, project
+from mdk.errors import MdkError
 
 ENTRY = SAMPLE / "build" / "hello-mun"
 
@@ -176,6 +177,84 @@ class Pack(Scratch):
         self.assertIn("E-NOT-ELF", done.stdout)
         self.assertIn("E-CHECK", done.stderr)
         self.assertFalse((target / "build" / "hello-mun.img").exists())
+
+    def files_on(self, tool, image: Path):
+        listed = subprocess.run(  # nosec B603: this Python and a MUN OS card tool, no shell, on an image the test made
+            tool + ["hash", str(image), "--files"], capture_output=True, text=True)
+        self.assertEqual(listed.returncode, 0, listed.stderr)
+        return {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in listed.stdout.splitlines()}
+
+    def test_an_image_of_another_thing_than_the_game_is_refused_and_the_last_one_stays(self):
+        """MUN OS's card tool writes a game's manifest by rewriting the one
+        of its test card, finding the line it replaces by its text. One
+        comment changed on that line, in a copy of the tool, and the tool
+        makes a valid image of a test card, which a console describes and
+        never runs. Valid is not enough: the pack is refused and the last
+        image and its record stay as they were."""
+        target = self.project_copy()
+        first = self.mdk("pack", "--project", str(target))
+        self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
+        image, record = target / "build" / "hello-mun.img", target / "build" / "hello-mun.card.json"
+        before = (checks.sha256_file(image), record.read_bytes(), sorted(path.name for path in image.parent.iterdir()))
+
+        # The copy holds the card tool and the files the lock reads, without Git metadata: mdk says it
+        # cannot verify it against the pin, which strict mode allows.
+        changed = self.scratch / "mun-os"
+        shutil.copytree(MUN_OS / "tools" / "mun-card", changed / "tools" / "mun-card",
+                        ignore=shutil.ignore_patterns("__pycache__"))
+        for name in osrepo.lock()["files_sha256"]:
+            (changed / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(MUN_OS / name, changed / name)
+        source = changed / "tools" / "mun-card" / "mun_card" / "image.py"
+        text = source.read_text(encoding="utf-8")
+        template = '\nkind = "test"          # a test card:'       # the template's line, not the texts that find it
+        self.assertEqual(text.count(template), 1)
+        source.write_text(text.replace(template, '\nkind = "test"          # a test package:'), encoding="utf-8")
+
+        done = self.mdk("pack", "--project", str(target), "--mun-os", str(changed))
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("E-CARD-INVALID", done.stderr)
+        self.assertIn("kind is 'test', not 'game'", done.stderr)
+        self.assertIn("runnable is False, not True", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertEqual((checks.sha256_file(image), record.read_bytes(), sorted(p.name for p in image.parent.iterdir())),
+                         before)
+
+        # What that tool makes, asked directly: an image its own inspection calls valid, of a test card.
+        made = self.scratch / "made.img"
+        created = subprocess.run(  # nosec B603: this Python and the changed copy's card tool, no shell, into the scratch folder
+            osrepo.card_tool(changed) + ["create", str(made), "--variant", "game-gl", "--game", str(ENTRY), "--force"],
+            capture_output=True, text=True)
+        self.assertEqual(created.returncode, 0, created.stdout + created.stderr)
+        done = subprocess.run(  # nosec B603: as above
+            osrepo.card_tool(changed) + ["inspect", str(made), "--json"], capture_output=True, text=True)
+        seen = json.loads(done.stdout)
+        self.assertEqual((seen["valid"], seen["card"]["kind"], seen["card"]["runnable"]), (True, "test", False))
+
+    def test_the_read_back_names_each_way_the_image_differs_from_the_game(self):
+        """The read-back against what a console reads of a real pack: that
+        passes, and each field changed alone is refused and named."""
+        target = self.project_copy()
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        image = target / "build" / "hello-mun.img"
+        card = self.inspected(image)["card"]
+        files = self.files_on(osrepo.card_tool(MUN_OS), image)
+        found = project.load(target, MUN_OS)
+        digest = checks.sha256_file(ENTRY)
+        pack._is_the_game_asked_for(found, card, files, digest)                  # the control
+
+        other_file = next(path for path, sha in files.items() if sha != digest)
+        cases = {"kind": ({"kind": "test"}, files), "runnable": ({"runnable": False}, files),
+                 "id": ({"id": "mun.other"}, files), "title": ({"title": "Another"}, files),
+                 "version": ({"version": "0.1.1"}, files), "profile": ({"profile": "linux-arm64-v0"}, files),
+                 "its entry": ({"entry": None}, files)}
+        cases["its entry (another file)"] = ({"entry": other_file}, files)
+        cases["its entry (other bytes)"] = ({}, {**files, card["entry"]: "0" * 64})
+        for case, (fields, listed) in cases.items():
+            with self.subTest(case=case), self.assertRaises(MdkError) as refused:
+                pack._is_the_game_asked_for(found, {**card, **fields}, listed, digest)
+            self.assertEqual(refused.exception.code, "E-CARD-INVALID")
+            self.assertIn(case.split(" (")[0] + " ", refused.exception.message)
 
     def test_the_card_tool_s_refusal_is_passed_on(self):
         target = self.project_copy()

@@ -64,6 +64,11 @@ the README's [status](README.md#status).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
 - `mdk pack` makes no disk for a beta profile (`E-PROFILE-BETA`).
+- `mdk pack` reads the image back as a console would, and refuses one that
+  is not the game it asked for: another kind than a game, not runnable,
+  another identity, version or profile, or an entry that is not the
+  checked build, byte for byte (`E-CARD-INVALID`). The last image and its
+  record stay as they were.
 
 ### Simulator
 
