@@ -27,10 +27,10 @@ a crashed game; `lab_keys = 0` in `content/hello.cfg` removes them.
 
 ## On the screen
 
-The count, with a `*` while it differs from what the card holds; what the
-game knows about its save ("NEW GAME", "RESTORED FROM THE CARD", "SAVED ON
-THE CARD", "NOT SAVED: no_space"); three lamps for the content, the sound
-device and the controller; a bar along the bottom that moves every frame.
+The count, with a `*` while it differs from the last save; what the game
+knows about its save ("NEW GAME", "PROGRESS RESTORED", "PROGRESS SAVED",
+"NOT SAVED: no_space"); three lamps for the content, the sound device and
+the controller; a bar along the bottom that moves every frame.
 One sound plays at start, one on each change, one when a save is confirmed
 and another when it is not.
 
