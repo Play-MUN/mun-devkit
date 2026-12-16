@@ -79,7 +79,11 @@ the README's [status](README.md#status).
   as before. `mdk new` prints, and writes in the project's README, the file
   of the MUN OS in use. A project packed with one revision and then with the
   other keeps one image: the earlier file of the other kind is removed once
-  the new pair is in place, when it is still what the earlier record names.
+  the new pair is in place, only if it is still, as it is removed, the file
+  the earlier record names, with its bytes. One that changed meanwhile
+  stays, under its name or, when the name is taken again, in
+  `build/.mdk-previous-*` (`W-CARD-CLEANUP`); an earlier record that cannot
+  be read with certainty removes nothing.
 - `mdk pack` reads the image back as a console would, and refuses one that
   is not the game it asked for: another kind than a game, not runnable,
   another identity, version or profile, or an entry that is not the

@@ -127,8 +127,14 @@ disco `build/NAME.img`. El registro, `build/NAME.card.json`, nombra el
 archivo que describe, su SHA-256 y, cuando el MUN OS en uso la da, la
 edición del juego ([más abajo](#la-tarjeta)). Un proyecto empaquetado con
 una revisión y después con la otra conserva una sola imagen: cuando la
-nueva está en su sitio, se borra el archivo anterior del otro tipo si sigue
-siendo el que nombra el último registro.
+nueva está en su sitio, se borra el archivo anterior del otro tipo si,
+al borrarlo, sigue siendo el archivo que nombra el último registro, con sus
+bytes. Uno que haya cambiado, se haya sustituido o se haya convertido en un
+enlace entretanto se queda con su nombre; si ese nombre vuelve a estar
+ocupado, se conserva en `build/.mdk-previous-*/` y `W-CARD-CLEANUP` dice
+dónde. Un archivo que siga abierto para escritura en otro sitio (una imagen
+conectada a una consola virtual, por ejemplo) puede cambiar sin que se vea:
+desconéctalo antes de volver a empaquetar.
 
 `mdk new` copia el ejemplo nativo con el nombre del proyecto (`--engine
 godot3` o `--engine godot4` copian el ejemplo de ese motor); desde

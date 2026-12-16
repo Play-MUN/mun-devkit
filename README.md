@@ -121,7 +121,12 @@ The record, `build/NAME.card.json`, names the file it describes, its
 SHA-256 and, when the MUN OS in use gives it, the game's edition
 ([below](#the-card)). A project packed with one revision and then with the
 other keeps one image: once the new one is in place, the earlier file of
-the other kind is removed if it is still the one the last record names.
+the other kind is removed if it is still, as it is removed, the file the
+last record names, with its bytes. One changed, replaced or made a link
+meanwhile stays under its name; if that name has been taken again, it is
+kept in `build/.mdk-previous-*/` and `W-CARD-CLEANUP` says where. A file
+still open for writing elsewhere (an image attached to a virtual console,
+for instance) can change unseen: detach it before packing again.
 
 `mdk new` copies the native sample under the project's name (`--engine
 godot3` or `--engine godot4` copies that engine's sample instead); from then

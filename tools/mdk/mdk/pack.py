@@ -25,7 +25,7 @@ import subprocess  # nosec B404: runs MUN OS's card tool from the pinned checkou
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, NamedTuple, Optional
 
 from . import __version__, checks, osrepo
 from .errors import MdkError
@@ -55,8 +55,8 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
     record_path = project.output / f"{project.name}.card.json"
     work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output)))
     aside = work / "earlier"
-    superseded = _superseded(record_path, target)
     try:
+        superseded = _superseded(record_path, target)
         made = work / target.name
         record = _create(project, mun_os, report, made, snapshot)
         written = work / record_path.name
@@ -99,49 +99,131 @@ def output_file(project: Project, mun_os: Path) -> Path:
     return project.output / judged["name"]
 
 
-def _superseded(record_path: Path, target: Path) -> Optional[Path]:
+class _EarlierPack(NamedTuple):
+    """The earlier pack's file of the other kind, as it was found: where it
+    is, what the file system said of it then, and the SHA-256 its record
+    gives, which its bytes had."""
+    path: Path
+    info: os.stat_result
+    digest: str
+
+
+# A record is a few kilobytes; one longer than this is not one mdk wrote.
+_RECORD_MAX_BYTES = 1024 * 1024
+
+
+def _superseded(record_path: Path, target: Path) -> Optional[_EarlierPack]:
     """The earlier pack's file when it is of the other kind than `target`:
     the disk image `NAME.img` a MUN OS without game packages made, before a
-    `NAME.mun`, or back. Taken only as the earlier record names it, in the
-    same folder, a regular file with the bytes that record gives: anything
-    else (no record, another name, a link, a file changed since) is not
-    this pack's to remove, and is left as it is."""
+    `NAME.mun`, or back. Taken only when the earlier record, a regular file
+    read as it is (never followed through a link, never waited on as a
+    pipe), names it and gives the SHA-256 its bytes have, and when it is a
+    regular file. Evidence that cannot be read with certainty (no record,
+    one too long, not JSON, nested deeper than Python reads, naming another
+    file; a file that is a link or has other bytes) removes nothing."""
+    path = target.with_suffix(".img" if target.suffix == ".mun" else ".mun")
     try:
-        earlier = json.loads(record_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        return None
-    name = earlier.get("image") if isinstance(earlier, dict) else None
-    if not isinstance(name, str) or name == target.name or Path(name).name != name:
-        return None
-    if Path(name).stem != target.stem or Path(name).suffix not in (".img", ".mun"):
-        return None
-    path = target.parent / name
-    try:
-        if not stat.S_ISREG(path.lstat().st_mode):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
             return None
-        if checks.sha256_file(path) != earlier.get("image_sha256"):
+        descriptor = os.open(record_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return None
+            text = stream.read(_RECORD_MAX_BYTES + 1)
+        if len(text) > _RECORD_MAX_BYTES:
             return None
-    except OSError:
+        earlier = json.loads(text.decode("utf-8"))
+        if not isinstance(earlier, dict) or earlier.get("image") != path.name:
+            return None
+        digest = earlier.get("image_sha256")
+        if not isinstance(digest, str) or checks.sha256_file(path) != digest:
+            return None
+    except (OSError, ValueError, RecursionError):
         return None
-    return path
+    return _EarlierPack(path, info, digest)
 
 
-def _drop_superseded(path: Path) -> None:
+def _unchanged(earlier: _EarlierPack, now: os.stat_result) -> bool:
+    """Whether `now` describes the very file `earlier` was found as: a
+    regular file, the same one on the same file system, of the same size
+    and last written at the same time."""
+    return (stat.S_ISREG(now.st_mode) and os.path.samestat(earlier.info, now)
+            and earlier.info.st_size == now.st_size and earlier.info.st_mtime_ns == now.st_mtime_ns)
+
+
+def _drop_superseded(earlier: _EarlierPack) -> None:
     """Remove the earlier pack's file of the other kind once the new image
-    and its record are in place, and say so. Cleanup only, as for the
-    earlier disk: a failure undoes nothing and is a warning
-    (W-CARD-CLEANUP)."""
+    and its record are in place, only if it is still the file that was
+    found. Its name is never removed on the strength of an earlier look:
+    the file is first moved, under its own name, into a folder of its own
+    beside it (`build/.mdk-previous-*`, which no pack empties), and looked at
+    there again (the same file, size and time, and the SHA-256 its record
+    gives). Only then is it removed. A file that changed, was replaced or
+    became a link meanwhile is put back under its name, as a new link to it
+    that never replaces whatever has taken that name since; if that cannot
+    be done (the name is taken, or the file system has no such links), it
+    stays in that folder. Cleanup only: what it cannot finish is a warning
+    (W-CARD-CLEANUP) that says where the file is. Writes through a file
+    already open elsewhere are not seen: two writers at once are not
+    provided for."""
+    path = earlier.path
     try:
-        path.unlink()
+        if not _unchanged(earlier, path.lstat()):
+            return
+        folder = Path(tempfile.mkdtemp(prefix=".mdk-previous-", dir=str(path.parent)))
     except FileNotFoundError:
         return
     except OSError as exc:
-        print(MdkError("W-CARD-CLEANUP", f"The new image and its record are in place; the previous pack's {path.name} "
-                       f"could not be removed ({exc.strerror or exc}) and is at {path}.",
-                       "Delete it once you no longer need it: the record names the new image.").render(),
+        _not_removed(path, exc, path)
+        return
+    held = folder / path.name
+    try:
+        path.rename(held)
+    except OSError as exc:
+        _remove_empty(folder)
+        if not isinstance(exc, FileNotFoundError):
+            _not_removed(path, exc, path)
+        return
+    try:
+        same = (_unchanged(earlier, held.lstat()) and checks.sha256_file(held) == earlier.digest
+                and _unchanged(earlier, held.lstat()))
+    except OSError:
+        same = False
+    if same:
+        try:
+            held.unlink()
+        except OSError as exc:
+            _not_removed(path, exc, held)
+            return
+        _remove_empty(folder)
+        print(f"removed  {path} (the previous pack's, made with another MUN OS revision)")
+        return
+    try:
+        os.link(held, path, follow_symlinks=False)
+        held.unlink()
+    except (OSError, NotImplementedError) as exc:
+        print(MdkError("W-CARD-CLEANUP", f"The new image and its record are in place. The previous pack's {path.name} "
+                       f"changed while the pack ran, so it was kept, and it could not be put back at {path} "
+                       f"({getattr(exc, 'strerror', None) or exc}): it is at {held}.",
+                       "Look at it before you delete it or move it back: the record names the new image.").render(),
               file=sys.stderr)
         return
-    print(f"removed  {path} (the previous pack's, made with another MUN OS revision)")
+    _remove_empty(folder)
+
+
+def _not_removed(path: Path, exc: OSError, where: Path) -> None:
+    print(MdkError("W-CARD-CLEANUP", f"The new image and its record are in place; the previous pack's {path.name} "
+                   f"could not be removed ({exc.strerror or exc}) and is at {where}.",
+                   "Delete it once you no longer need it: the record names the new image.").render(),
+          file=sys.stderr)
+
+
+def _remove_empty(folder: Path) -> None:
+    try:
+        folder.rmdir()      # only ever an empty folder: anything in it stays, and so does the folder
+    except OSError:
+        pass
 
 
 def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: Path) -> None:

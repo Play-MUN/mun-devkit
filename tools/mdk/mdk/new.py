@@ -24,7 +24,6 @@ from typing import Callable, Dict, List, NamedTuple, Optional, Tuple, Union
 
 from . import __version__, osrepo, placing, project
 from .errors import MdkError
-from .pack import output_file
 
 TEMPLATE = osrepo.DEVKIT_ROOT / "samples" / "hello-mun"
 NAME = re.compile(r"[a-z][a-z0-9-]{1,39}")
@@ -353,6 +352,8 @@ def commands(found: project.Project, engine: str, mdk: str, mun_os: Path) -> Lis
               (f"{mdk} sim --container --fresh {kind.options}{FIRST_SESSION}", "a first session: no save yet, and it saves"),
               (f"{mdk} sim --container {kind.options}{NEXT_SESSION}", "every session after: it keeps the save and restores it")]
     if found.profile["stage"] == "accepted":
+        from .pack import output_file  # pack also uses checks, which asks this module for the engine
+
         lines.append((f"{mdk} pack", f"build/{output_file(found, mun_os).name}"))
     return lines
 
