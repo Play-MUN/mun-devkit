@@ -22,7 +22,7 @@ import unittest
 import zlib
 from unittest import mock
 
-from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, needs
+from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, needs, unavailable
 
 from mdk import container, dirsaves, ended, new, osrepo, project, sim
 from mdk.errors import MdkError
@@ -387,14 +387,17 @@ sys.exit(play.get("exit", 0))
 NATIVE = ended.unavailable() is None
 
 
-def environment() -> str:
-    """"" when a directory-save session can be run here, natively or in the SDK environment; else why not."""
-    if NATIVE:
-        return ""
+def sdk_environment() -> str:
+    """"" when a session can be run in the SDK environment here; else why not."""
     try:
         return "" if container.image_exists() else "the SDK environment is not built (run `./mdk env build`)"
     except MdkError as exc:
         return exc.message
+
+
+def environment() -> str:
+    """"" when a directory-save session can be run here, natively or in the SDK environment; else why not."""
+    return "" if NATIVE else sdk_environment()
 
 
 class Project(Scratch):
@@ -421,8 +424,9 @@ class Project(Scratch):
         record = json.loads(done.stdout) if done.stdout.strip() else None
         return done.returncode, record, (found[0] if found else None), done.stderr
 
-    def play(self, *options, **play):
-        return self.mdk_sim("--timeout", str(PATIENCE), "--env", "PLAY=" + json.dumps(play), *options)
+    def play(self, *options, contained=not NATIVE, **play):
+        return self.mdk_sim("--timeout", str(PATIENCE), "--env", "PLAY=" + json.dumps(play), *options,
+                            contained=contained)
 
     def holds(self):
         return {path.name: path.read_bytes() for path in self.folder.iterdir()} if self.folder.is_dir() else {}
@@ -580,13 +584,21 @@ class Sessions(Project):
 
     def test_a_session_with_a_display_server_keeps_it_while_the_games_processes_are_ended(self):
         # The display server runs before the game and is not the game's: the session's end leaves it
-        # alone, and the game drew through it (its socket was there for the game to find).
+        # alone, and the game drew through it (its socket was there for the game to find). A system with
+        # no display server of its own (no weston, as on a bare Linux) runs the session in the SDK
+        # environment, which has one, with that environment's interpreter for the game.
+        contained = not NATIVE or shutil.which("weston") is None
+        if contained:
+            missing = sdk_environment()
+            if missing:
+                unavailable(self, f"no display server on this system (weston), and {missing}")
+            self.entry.write_text(f"#!/usr/bin/env python3\n{GAME}")
         settings = self.project / "mun-project.toml"
         text = settings.read_text()
         settings.write_text(text.replace(f'profile = "{project.load(self.project, MUN_OS).card["profile"]}"',
                                          'profile = "linux-arm64-wayland-v0"'))
         self.assertNotEqual(settings.read_text(), text)
-        status, record, found, said = self.play(write={"b.sav": unit("B1").hex()}, display=True)
+        status, record, found, said = self.play(write={"b.sav": unit("B1").hex()}, display=True, contained=contained)
         self.assertEqual(status, 0, said)
         self.assertEqual(found["display"], True)
         self.assertEqual((record["display"]["lost"], record["ended"]),
