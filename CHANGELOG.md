@@ -36,6 +36,13 @@ the README's [status](README.md#status).
 - [Your first MUN game](docs/first-game.md), also in Spanish: one page from
   an empty folder to a game that saves and restores, in C, with Godot 3 or
   with Godot 4.
+- A C game's build for the developer's own computer, `make host` (and
+  `make test`), goes into `build-host/`, apart from `build/`, which holds
+  only what the console gets: neither program replaces the other, in
+  either order. Before, `make host` wrote the same `build/NAME` as the
+  console's build, so whichever came first could be kept by the other as
+  up to date. A project from `mdk new` has the line in its README and
+  `build-host/` in its `.gitignore`.
 
 ### Checks
 

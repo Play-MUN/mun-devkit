@@ -23,7 +23,9 @@ simulator cannot tell you is said at the end.
 - For a Godot game: `curl` (and `unzip` for Godot 4), and the Godot editor of
   that version to work on your game afterwards. The steps here do not open
   the editor.
-- Only for the C project's own `make test`: a C compiler on your computer.
+- Only for the C project's own `make test` and `make host`: a C compiler on
+  your computer, and for `make host` SDL2 and OpenAL too (macOS: `brew install
+  sdl2`; OpenAL comes with macOS).
 
 You install nothing of the devkit: `mdk` is a file in its folder, and every
 command below says where it is.
@@ -177,6 +179,18 @@ it leaves or you stop it (Ctrl-C), and in the build environment it has no
 window, so keep a list of steps while you work there. On a computer with no sound
 card, which is the case inside the build environment, the session gets a
 silent sound device and says so in one line.
+
+To see a C game in a window and hear it while you work, build it for your
+own computer, from the project's folder:
+
+```sh
+make host && MUN_HELLO_WINDOW=1280x720 build-host/star-well
+```
+
+That program runs outside a session: it can be played, not saved, and it
+says "NOT IN A MUN SESSION". It goes into `build-host/`, apart from
+`build/`, which holds only what the console gets: `../mdk build` and
+`make host` never replace each other's program, in either order.
 
 With Godot 3, once your game has pictures, sounds or fonts, its pack is
 exported by the Godot editor, not by the devkit: export it (Project > Export

@@ -539,10 +539,11 @@ class OwnComputer(unittest.TestCase):
         spaced = f"MUN_DEVKIT ?= {os.path.relpath(self.scratch / 'my sdk', made)}"
         self.assertIn(" ", spaced.split("?= ")[1])
         (made / "Makefile").write_text(makefile.replace(plain, spaced), encoding="utf-8")
-        shutil.rmtree(made / "build")
+        shutil.rmtree(made / "build-host")
         done = self.make_test(made)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertTrue((made / "build" / "test_game").is_file())
+        self.assertTrue((made / "build-host" / "test_game").is_file())
+        self.assertFalse((made / "build").exists())              # what the console gets is not touched
 
     def test_the_program_still_gets_every_hardening_option(self):
         # The sample's makefile takes the devkit's options from the devkit, wherever it is.
@@ -550,6 +551,75 @@ class OwnComputer(unittest.TestCase):
         self.assertIn("include $(DEVKIT)/mk/hardening.mk", makefile)
         self.assertIn("$(MUN_HARDEN_CFLAGS)", makefile)
         self.assertIn("$(MUN_HARDEN_LDFLAGS)", makefile)
+
+
+@needs("" if shutil.which("make") else "no make on this computer")
+class TwoBuilds(unittest.TestCase):
+    """A C game has two builds: the console's (`mdk build`, which runs the
+    project's `make` in the SDK environment) into `build/`, and this
+    computer's (`make host`) into `build-host/`. Neither program stands in
+    for the other, whichever was made last. The compilers here are stand-ins
+    that write which build they are into the file they are asked for: what
+    is tested is where each build writes and what make then thinks is up to
+    date, the same with any real compiler."""
+
+    def setUp(self):
+        self.scratch = Path(tempfile.mkdtemp(prefix="mdk two builds ")).resolve()
+        self.addCleanup(shutil.rmtree, self.scratch, True)
+        # A makefile's CC is a command, never quoted: its way has no space.
+        tools = Path(tempfile.mkdtemp(prefix="mdk-cc-")).resolve()
+        self.addCleanup(shutil.rmtree, tools, True)
+        self.compilers = {}
+        for build in ("console", "host"):
+            compiler = tools / f"cc-{build}"
+            compiler.write_text("#!/bin/sh\n"
+                                "out=\n"
+                                "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && { out=$2; shift; }; shift; done\n"
+                                f"[ -n \"$out\" ] && [ \"$out\" != /dev/null ] && echo {build} > \"$out\"\n"
+                                "exit 0\n", encoding="utf-8")
+            compiler.chmod(0o755)
+            self.compilers[build] = str(compiler)
+
+    def make(self, project: Path, build: str, *arguments: str):
+        done = subprocess.run(  # nosec B603, B607: make, with a stand-in compiler the test wrote
+            ["make", f"CC={self.compilers[build]}", "SDL_CFLAGS=", "SDL_LIBS=", "AL_LIBS=", *arguments],
+            cwd=str(project), capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def programs(self, project: Path, name: str):
+        console, host = project / "build" / name, project / "build-host" / name
+        return (console.read_text().strip() if console.exists() else None,
+                host.read_text().strip() if host.exists() else None)
+
+    def each_order(self, project: Path, name: str, *arguments: str):
+        # The console's build, this computer's, the console's again: nothing is rebuilt over the other.
+        self.make(project, "console", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", None))
+        self.make(project, "host", "host", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", "host"))
+        self.make(project, "console", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", "host"))
+        # The other way round, from nothing.
+        self.make(project, "console", "clean", *arguments)
+        self.assertEqual(self.programs(project, name), (None, None))
+        self.make(project, "host", "host", *arguments)
+        self.assertEqual(self.programs(project, name), (None, "host"))
+        self.make(project, "console", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", "host"))
+        self.make(project, "host", "host", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", "host"))
+
+    def test_the_sample_keeps_its_two_builds_apart(self):
+        copy = self.scratch / "hello-mun"
+        shutil.copytree(new.TEMPLATE, copy, ignore=shutil.ignore_patterns("build", "build-host"))
+        self.each_order(copy, "hello-mun", f"MUN_DEVKIT={ROOT.resolve()}")
+
+    def test_a_new_project_keeps_its_two_builds_apart_and_out_of_git(self):
+        made = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
+        self.each_order(made, "star-well")
+        self.assertEqual((made / ".gitignore").read_text(encoding="utf-8").splitlines(), ["build/", "build-host/"])
+        readme = (made / "README.md").read_text(encoding="utf-8")
+        self.assertIn("make host && MUN_HELLO_WINDOW=1280x720 build-host/star-well", readme)
 
 
 class NewProject(unittest.TestCase):

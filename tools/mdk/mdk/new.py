@@ -64,7 +64,7 @@ class Engine(NamedTuple):
     says: str                               # for the help
     sample: Callable[[], Path]
     copied: Tuple[str, ...]                 # build outputs and the sample's own README stay behind
-    local: Tuple[str, ...]                  # folders the engine's editor keeps on one computer, as paths in the project
+    local: Tuple[str, ...]                  # folders kept on one computer only (an editor's state, a build for it), as paths in the project
     summary: str
     files: str
     options: str                            # what `mdk sim` needs besides the session's steps
@@ -135,7 +135,7 @@ def _godot3_pack(content: Path) -> List[MdkError]:
 ENGINES: Dict[str, Engine] = {
     "c": Engine(
         "a program in C, with SDL and OpenGL ES", lambda: TEMPLATE,
-        ("Makefile", "mun-project.toml", "content", "src", "tests", "tools"), (),
+        ("Makefile", "mun-project.toml", "content", "src", "tests", "tools"), ("build-host",),
         "A MUN game, started from the MUN Devkit's native sample.",
         "`mun-project.toml` says what the card will say. `src/game.c` is the game;\n"
         "`src/main.c` holds the session, the save and the loop.",
@@ -416,10 +416,14 @@ def _fill(directory: Path, destination: Path, card: Tuple[str, str, str], mun_os
     listed = commands(found, engine, mdk_from(destination), mun_os)
     if engine == "c":
         listed.append(("make test", "the game's own logic, on this computer"))
+        listed.append((f"make host && MUN_HELLO_WINDOW=1280x720 build-host/{found.name}",
+                       "a look at it in a window, on this computer"))
     width = max(len(line) for line, _ in listed)
     (directory / "README.md").write_text(
         README.format(title=title, summary="\n\n".join([kind.summary, *notes(found)]), devkit=relative,
                       mdk=mdk_from(destination), files=kind.files,
-                      own=" `make test` needs a C compiler on this computer." if engine == "c" else "",
+                      own=" `make test` needs a C compiler on this computer, and `make host` SDL2 and\n"
+                          "OpenAL too. Both build into `build-host/`, apart from `build/`, which holds\n"
+                          "only what the console gets." if engine == "c" else "",
                       commands="\n".join(f"{line:<{width}}   # {why}" for line, why in listed)),
         encoding="utf-8")
