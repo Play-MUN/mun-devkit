@@ -25,8 +25,9 @@ names as MUN OS spells them: a manifest's `[card]` table, `MUN_CARD_ID`, the
 
 ## The project
 
-MUN is a console in development for physical games you own, made by Play
-MUN: [playmun.com](https://playmun.com). The devkit is one of its two open
+MUN is an independent video game console in development, built around
+playing offline and owning your games. Play MUN makes it:
+[playmun.com](https://playmun.com). The devkit is one of its two open
 repositories:
 
 | | |

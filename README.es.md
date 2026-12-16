@@ -28,9 +28,10 @@ registro `NAME.card.json`.
 
 ## El proyecto
 
-MUN es una consola en desarrollo para juegos físicos que son tuyos, hecha
-por Play MUN: [playmun.com](https://playmun.com). El devkit es uno de sus
-dos repositorios abiertos:
+MUN es una consola de videojuegos independiente en desarrollo, concebida
+para jugar sin conexión y ser dueño de tus juegos. La hace Play MUN:
+[playmun.com](https://playmun.com). El devkit es uno de sus dos
+repositorios abiertos:
 
 | | |
 | --- | --- |
