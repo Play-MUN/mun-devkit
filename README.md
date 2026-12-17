@@ -136,11 +136,12 @@ requires each result. `make sample` at the top builds and packs the sample
 itself; `make check` runs the tests this computer can run and names the ones
 it skipped, and `make check-full` fails on any it cannot run.
 
-`make dev-tools` installs the three Python analysers (bandit, pyflakes and
-ruff) at pinned versions and hashes (`tools/dev-requirements.txt`) into
+`make dev-tools` installs the four Python analysers (bandit, mypy, pyflakes
+and ruff) at pinned versions and hashes (`tools/dev-requirements.txt`) into
 `.local/venv`, and `make analyse` runs them. A warning is fixed, or, when
 it is not a defect, marked on its own line with the rule and the reason
-(`# nosec B603: ...`); never for a file or a rule as a whole. The C
+(`# nosec B603: ...`); never for a file or a rule as a whole. mypy checks
+`mdk` for Python 3.9 (`mypy.ini`) and must find nothing. The C
 sources are compiled with the compiler's analyser in the build environment
 and give no warning.
 

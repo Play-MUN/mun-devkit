@@ -8,8 +8,10 @@ The C a game is made of (the client, the sample, their tests) is compiled
 in the SDK environment with the compiler's own analyser (-fanalyzer) and
 must give no warning at all.
 
-pyflakes must find nothing. Bandit's warnings are each looked at; one that
-is not a defect is marked on its own line with the rule and the reason:
+pyflakes must find nothing, and neither must mypy, over mdk for Python 3.9
+(mypy.ini), with nothing it reads left out but MUN OS's own card package.
+Bandit's warnings are each looked at; one that is not a defect is marked on
+its own line with the rule and the reason:
 
     done = subprocess.run(command, check=False)  # nosec B603: no shell; the arguments are ...
 
@@ -95,6 +97,24 @@ class Analysers(unittest.TestCase):
         done = subprocess.run(  # nosec B603: the pinned analyser, by its full path, on fixed directories
             [str(BIN / "pyflakes"), *SOURCES], cwd=ROOT, capture_output=True, text=True)
         self.assertEqual((done.stdout.splitlines(), done.stderr), ([], ""))
+
+    def test_mypy_finds_nothing(self):
+        done = subprocess.run(  # nosec B603: the pinned analyser, by its full path, with the repository's own settings
+            [str(BIN / "mypy"), "--config-file", "mypy.ini"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(done.stdout.startswith("Success: no issues found"), done.stdout)
+
+    def test_the_type_checker_is_not_told_to_look_away(self):
+        # Nothing is marked or switched off: the one module it does not find is MUN OS's, loaded at run time.
+        settings = (ROOT / "mypy.ini").read_text(encoding="utf-8")
+        sections = re.findall(r"(?m)^\[(.+)\]$", settings)
+        self.assertEqual(sections, ["mypy", "mypy-mun_card.*"])
+        for weakening in ("ignore_errors", "disable_error_code", "follow_imports", "exclude"):
+            self.assertNotIn(weakening, settings)
+        marked = [f"{path.relative_to(ROOT)}:{number}" for path in sorted((ROOT / "tools" / "mdk").rglob("*.py"))
+                  for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1)
+                  if "type: ignore" in line]
+        self.assertEqual(marked, [])
 
     def test_bandit_finds_nothing_that_was_not_reviewed(self):
         report = self.bandit()

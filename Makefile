@@ -44,6 +44,7 @@ dev-tools:
 # that it knows no such rule: that log is shown only when the run fails.
 analyse:
 	$(VENV)/bin/pyflakes $(PYTHON_SOURCES)
+	$(VENV)/bin/mypy --config-file mypy.ini
 	$(VENV)/bin/ruff check -q $(PYTHON_SOURCES)
 	$(VENV)/bin/ruff format -q --check $(QUALITY_MODULES)
 	$(VENV)/bin/bandit -q -r $(PYTHON_SOURCES) 2>$(VENV)/bandit.log || { cat $(VENV)/bandit.log; exit 1; }
