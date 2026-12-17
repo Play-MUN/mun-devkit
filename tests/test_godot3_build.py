@@ -37,6 +37,16 @@ STREAM_PROBE = """#!/bin/sh
 cp -r /opt/mun-devkit/tests/godot3-stream "$HOME/project"
 exec /opt/mun-devkit/.local/godot3/{release}/mun/mun-godot3-debug --path "$HOME/project"
 """
+# The engine with its monotonic clock moved forward (tests/godot3-clock/shift.c,
+# built here in the environment, beside the engine it is loaded into).
+CLOCK_PROBE = """#!/bin/sh
+set -e
+cp -r /opt/mun-devkit/tests/godot3-clock "$HOME/project"
+cp -r /opt/mun-devkit/engines/godot3/addons "$HOME/project/addons"
+cc -shared -fPIC -o "$HOME/shift.so" /opt/mun-devkit/tests/godot3-clock/shift.c
+export CLOCK_SHIFT_USEC={shift} LD_PRELOAD="$HOME/shift.so"
+exec /opt/mun-devkit/.local/godot3/{release}/mun/mun-godot3-debug --path "$HOME/project"
+"""
 
 
 def setUpModule():
@@ -421,6 +431,50 @@ class SocketStream(Sessions):
         facts = self.facts("--hold-saves")
         self.assertEqual(facts[len(self.BEFORE):], ["get: ERR_TIMEOUT", "waited its limit: True", "then connected",
                                                     "after disconnecting: none"])
+
+
+
+@needs(built())
+class ClockWrap(Sessions):
+    """The engine's count of milliseconds has 32 bits: 2^32 ms after the
+    engine started (49.7 days) it starts again from 0. A limit computed from
+    it just before that moment never comes, or comes at once. Both waits
+    that have a limit, the module's blocking read and the adapter's save,
+    are started 600 ms before that moment with the console holding the save,
+    so each can only end at its limit, after the moment has passed. The
+    engine is the one games ship with; a library loaded for the test moves
+    its clock forward so that the moment comes seconds after the start."""
+
+    CROSSING = 2 ** 32 * 1000      # the moment, in the engine's microseconds: 4,294,967,296,000
+    LIMIT = 2000 * 1000            # each wait's limit: the module's BLOCK_LIMIT_MS, the adapter's timeout_ms
+    AHEAD = 8 * 1000 * 1000        # how long before the moment the clock is put at the start
+
+    def wait(self, probe):
+        (self.project / "mun-project.toml").write_text(PROJECT + 'entry = "run.sh"\n')
+        (self.project / "run.sh").write_text(CLOCK_PROBE.format(shift=self.CROSSING - self.AHEAD,
+                                                                release=PIN["frt"]))
+        (self.project / "run.sh").chmod(0o755)
+        # The console holds the save; the run's bound only ends a wait that never would.
+        record, log = self.simulate("--hold-saves", "--timeout", "90", "--env", f"CLOCK_PROBE={probe}")
+        self.assertFalse(record["stop"]["requested"], log)                          # it ended on its own
+        facts = dict(line[len("clock: "):].split(" ", 1) for line in log.splitlines() if line.startswith("clock: "))
+        start = int(facts["start"])
+        self.assertTrue(self.CROSSING - self.AHEAD <= start < self.CROSSING, log)    # the clock did move
+        self.assertIn(probe, facts, log)
+        name, _, before, _, after = facts[probe].split(" ")
+        before, after = int(before), int(after)
+        self.assertLess(before, self.CROSSING, log)
+        self.assertGreaterEqual(after, self.CROSSING, log)
+        self.assertGreaterEqual(after - before, self.LIMIT, log)
+        self.assertEqual(record["result"], "exited", log)
+        self.assertNotIn("ERROR:", log)
+        return name
+
+    def test_the_stream_s_blocking_read_waits_its_limit_across_the_moment(self):
+        self.assertEqual(self.wait("stream"), "ERR_TIMEOUT")
+
+    def test_the_adapter_s_save_waits_its_limit_across_the_moment(self):
+        self.assertEqual(self.wait("adapter"), "TIMEOUT")
 
 
 if __name__ == "__main__":
