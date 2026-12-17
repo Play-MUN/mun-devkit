@@ -710,6 +710,7 @@ class Launch:
     game_output: Optional[Any] = None   # where the game's standard output goes; None: this process's own
     screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
     lose_display: bool = False          # stop the display server once the game says it is ready: what does the game do?
+    menu_entry: Optional[str] = None    # the option of the game's menu chosen (menu.chosen); None: Play
 
 
 @dataclass(frozen=True)
@@ -786,7 +787,8 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     dest = Path(holder) / session
     work = dest / "work"
     work.mkdir(parents=True)
-    record: Dict[str, Any] = {"session": session, "profile": profile, "card": card.info["id"]}
+    record: Dict[str, Any] = {"session": session, "profile": profile, "card": card.info["id"],
+                              "menu_entry": launch.menu_entry}
     # The steps the simulator takes, in seconds from here, named as the console's launch record names
     # the same steps (docs/runtime.md). The game's word that it is ready is kept apart, and no first
     # picture is ever noted (FIRST_IMAGE_UNSEEN).
@@ -833,6 +835,8 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             facts["CONTENT_DIR"] = str(Path(launch.content).resolve())
         if launch.display and session_of["display_mode"]:
             facts["DISPLAY_MODE"] = launch.display
+        if launch.menu_entry is not None:           # Play sets no such variable, not even an empty one
+            facts["MENU_ENTRY"] = launch.menu_entry
         environment = {"MUN_" + name: value for name, value in facts.items()}
         environment["HOME"] = str(work)
         ready = dest / "ready"
@@ -1137,6 +1141,8 @@ def describe(record: Dict[str, Any]) -> str:
     refused = [save["code"] for save in saves if not save["ok"]]
     lines = [f"session {record['session']}: {restored}",
              f"  game {ending} after {record['seconds']} s"]
+    if record.get("menu_entry"):
+        lines.insert(1, f"  started from the menu's option {record['menu_entry']} (MUN_MENU_ENTRY), not Play")
     if record.get("ready") is not None:
         lines.append(f"  said it was ready at {record['ready']} s: the game's own word, not a sign that a picture "
                      "was on screen")

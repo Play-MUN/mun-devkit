@@ -62,7 +62,8 @@ not have yet: it may change, and no image of the game is made for it.
 | Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS names them after v0.1.0-dev.5 ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a console's storage, the first picture on screen |
 | Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, written into the game's manifest, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or storage taken out |
 | A MUN Shape package (`card.shape`) | **Available**: judged by the checker a console reads it with; the copy that was checked is the one on the card ([more](#the-card)) | How a console draws it |
-| A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`) and the front display (`[front_display]`, `MUN_DISPLAY_SOCKET`), from MUN OS v0.1.0-dev.6 | **Not yet**: `mdk` neither declares nor simulates them, and refuses those tables in `mun-project.toml`. A game made with it is offered Play alone and starts without either variable, as it does on a console | — |
+| A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`), from MUN OS v0.1.0-dev.6 | **Available**: judged by MUN OS's rule, written by its card tool into the game's manifest in the order declared, read back from the image, and simulated with the variable set for an option and absent for Play ([more](#the-card)). With v0.1.0-dev.5, which has no menu, a project that declares one is refused (`E-MENU`) | The row of options on a console, and an option chosen there |
+| The front display (`[front_display]`, `MUN_DISPLAY_SOCKET`), from MUN OS v0.1.0-dev.6 | **Not yet**: `mdk` neither declares nor simulates it, and refuses that table in `mun-project.toml`. A game made with it starts without the variable, as it does on a console | — |
 | Sample `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | **Available**: builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer | A display, sound, a controller |
 | Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | A display, sound, a controller, a console's storage |
 | Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no image of the game is made for it ([more](engines/godot/README.md)) | Everything: no image yet |
@@ -277,6 +278,36 @@ there, and `mdk sim` runs the session a console gives such a game
 ([below](#directory-saves-in-the-simulator)). A game made with the client
 library or an engine's adapter declares none of this.
 
+A game may offer options besides Play on its pre-screen: its own menu
+(MUN OS's `docs/game-cards.md`, "The game's menu"). Each option is a table
+in `mun-project.toml`, under the ID the game is started with, with the
+manifest's own keys:
+
+```toml
+[menu.gallery]
+label = "Gallery"
+icon = "gallery"               # optional: achievements, gallery or settings
+
+[menu.extras]
+label = "Extras: más niveles"  # a colon, accents: shown as written
+```
+
+The row shows Play, then the options in the order they are written.
+`mdk check` judges them by MUN OS's own rule (`E-MENU`: up to four, a
+label of 1 to 24 characters, neither `play` nor `eject` as an ID); a key in
+an option other than `label` and `icon` is refused (`E-PROJECT`), so that a
+misspelt one is never dropped unseen. `mdk pack` hands the options to the
+card tool in that order and reads them back from the image, and the record
+repeats them (`card.menu`). They are part of the manifest, and so of the
+game's edition: adding, removing, reordering or renaming one makes another
+edition. A project that declares no menu gives the same package as before.
+The MUN OS in use must have the menu: with v0.1.0-dev.5, which has none, a
+project that declares one is refused (`E-MENU`) rather than packed without
+its options. The console starts the game from an option with its ID in
+`MUN_MENU_ENTRY`, and from Play without that variable;
+`mun_get(session, MUN_FACT_MENU_ENTRY)` in C and `Mun.menu_entry` in the
+Godot adapters read it.
+
 A card may also dress the console in the game's identity while it is in: a
 MUN Shape package, data that MUN OS draws with its own code (its
 `docs/shape.md`). The package's folder is named in `[card]`:
@@ -318,12 +349,21 @@ mdk sim --container --stop-when ready    # stopped once the game has created the
 mdk sim --container --libraries          # what the game loads while it runs, and what of it the profile does not promise
 mdk sim --container --screenshot build/screen.png --stop-when ready   # a profile with a display server: its own picture of the screen
 mdk sim --container --fresh              # start with no save
+mdk sim --container --menu-entry gallery # started from that option of the game's menu: MUN_MENU_ENTRY=gallery
 ```
 
 Without `--fresh` the simulated card keeps its save from one session to the
 next: that is the everyday command, and `--fresh` the way to start again. On
 a computer with no sound card (the build environment is one) the session is
 given a silent sound device, and the summary says so.
+
+Without `--menu-entry` a session starts as Play does, with no
+`MUN_MENU_ENTRY` at all. An ID the project's menu does not declare is
+refused as a console's launcher refuses it (`E-SIM-MENU`, `entry_unknown`),
+before anything is touched, and so is `--env MUN_MENU_ENTRY=...`: that
+variable is the console's to set. The record names the option the session
+started from (`menu_entry`, null for Play); a console's launch record does
+not carry it.
 
 When the game's own process ends, whatever it left running is ended as a
 console ends it (SIGTERM, then SIGKILL after 3 s), and only then is the run

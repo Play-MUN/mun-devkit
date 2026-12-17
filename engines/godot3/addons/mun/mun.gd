@@ -54,6 +54,9 @@ var runtime_profile := ""
 var content_dir := ""
 # "WIDTHxHEIGHT": the display's mode as the game starts, when the console says.
 var display_mode := ""
+# The ID of the option of the game's menu ([menu.ID]) the player started it
+# from; empty for Play.
+var menu_entry := ""
 
 var _save_file := ""
 var _save_socket := ""
@@ -68,6 +71,7 @@ func _init() -> void:
 	runtime_profile = OS.get_environment("MUN_RUNTIME_PROFILE")
 	content_dir = OS.get_environment("MUN_CONTENT_DIR")
 	display_mode = OS.get_environment("MUN_DISPLAY_MODE")
+	menu_entry = OS.get_environment("MUN_MENU_ENTRY")
 	_save_file = OS.get_environment("MUN_SAVE_FILE")
 	_save_socket = OS.get_environment("MUN_SAVE_SOCKET")
 

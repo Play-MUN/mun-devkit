@@ -33,6 +33,7 @@
 static const char *const FACT_NAMES[MUN_FACT_COUNT_] = {
     "MUN_CARD_ID",      "MUN_CONTENT_VERSION", "MUN_SESSION",   "MUN_RUNTIME_PROFILE",
     "MUN_CONTENT_DIR",  "MUN_DISPLAY_MODE",    "MUN_SAVE_FILE", "MUN_SAVE_SOCKET",
+    "MUN_MENU_ENTRY",
 };
 
 struct mun_session {

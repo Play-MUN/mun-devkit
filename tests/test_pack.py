@@ -138,6 +138,36 @@ class Pack(Scratch):
         target = self.declaring(self.DECLARED)                                   # a control
         self.assertEqual(self.mdk("check", "--project", str(target)).returncode, 0)
 
+    def test_the_menu_declared_is_the_menu_a_console_reads_with_every_label_whole(self):
+        # Labels the card tool's `--menu ID:LABEL[:ICON]` could cut (MUN OS's tools/mun-card/README.md): a colon
+        # of their own, a last word that names an icon, accents, a quote and a backslash; in the file's order.
+        target = self.declaring('\n[menu.extras]\nlabel = "Extras: más niveles"\n'
+                                '\n[menu.photos]\nlabel = "Photo: gallery"\n'
+                                '\n[menu.quotes]\nlabel = "Say \\"hi\\" \\\\ bye"\nicon = "settings"\n'
+                                '\n[menu.gallery]\nlabel = "Gallery"\nicon = "gallery"\n')
+        wanted = [{"id": "extras", "label": "Extras: más niveles", "icon": None},
+                  {"id": "photos", "label": "Photo: gallery", "icon": None},
+                  {"id": "quotes", "label": 'Say "hi" \\ bye', "icon": "settings"},
+                  {"id": "gallery", "label": "Gallery", "icon": "gallery"}]
+        done = self.mdk("pack", "--project", str(target))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        seen = self.inspected(target / "build" / HELLO)
+        self.assertTrue(seen["valid"])
+        self.assertEqual(seen["card"]["menu"], wanted)
+        self.assertEqual(json.loads((target / "build" / "hello-mun.card.json").read_text())["card"]["menu"], wanted)
+        self.assertIn('menu: Play, Extras: más niveles, Photo: gallery, Say "hi" \\ bye (settings), Gallery (gallery)',
+                      done.stdout)
+
+    def test_a_menu_a_console_would_refuse_makes_no_card(self):
+        target = self.declaring('\n[menu.gallery]\nlabel = "Gallery"\nicon = "heart"\n')
+        checked = self.mdk("check", "--project", str(target))
+        self.assertEqual(checked.returncode, 2, checked.stdout + checked.stderr)
+        self.assertIn("E-MENU", checked.stdout)
+        packed = self.mdk("pack", "--project", str(target))
+        self.assertEqual(packed.returncode, 1)
+        self.assertNotIn("Traceback", packed.stdout + packed.stderr)
+        self.assertFalse((target / "build" / HELLO).exists())
+
     def test_the_card_is_valid_holds_the_build_and_is_reproducible(self):
         target = self.project_copy()
         first = self.mdk("pack", "--project", str(target))
@@ -249,20 +279,25 @@ class Pack(Scratch):
         files = self.files_on(osrepo.card_tool(MUN_OS), image)
         found = project.load(target, MUN_OS)
         digest = checks.sha256_file(ENTRY)
-        pack._is_the_game_asked_for(found, card, files, digest)                  # the control
+        pack._is_the_game_asked_for(found, card, files, digest, [])              # the control: no menu declared
 
         other_file = next(path for path, sha in files.items() if sha != digest)
         cases = {"kind": ({"kind": "test"}, files), "runnable": ({"runnable": False}, files),
                  "id": ({"id": "mun.other"}, files), "title": ({"title": "Another"}, files),
                  "version": ({"version": "0.1.1"}, files), "profile": ({"profile": "linux-arm64-v0"}, files),
-                 "its entry": ({"entry": None}, files)}
+                 "its entry": ({"entry": None}, files),
+                 "its menu": ({"menu": [{"id": "gallery", "label": "Gallery", "icon": None}]}, files)}
         cases["its entry (another file)"] = ({"entry": other_file}, files)
         cases["its entry (other bytes)"] = ({}, {**files, card["entry"]: "0" * 64})
         for case, (fields, listed) in cases.items():
             with self.subTest(case=case), self.assertRaises(MdkError) as refused:
-                pack._is_the_game_asked_for(found, {**card, **fields}, listed, digest)
+                pack._is_the_game_asked_for(found, {**card, **fields}, listed, digest, [])
             self.assertEqual(refused.exception.code, "E-CARD-INVALID")
             self.assertIn(case.split(" (")[0] + " ", refused.exception.message)
+        # The other way: an option asked for that the card does not carry (a tool that dropped it).
+        with self.assertRaises(MdkError) as refused:
+            pack._is_the_game_asked_for(found, card, files, digest, [{"id": "gallery", "label": "Gallery", "icon": None}])
+        self.assertIn("its menu ", refused.exception.message)
 
     def test_the_pack_is_the_file_the_mun_os_in_use_reads_and_its_record_names_it(self):
         """With a MUN OS whose card tool writes game packages, `NAME.mun`;

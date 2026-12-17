@@ -14,7 +14,9 @@ import json
 import shutil
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
+import tempfile
 import unittest
+from pathlib import Path
 
 from support import ROOT, SAMPLE, isolate_git, needs
 
@@ -39,9 +41,9 @@ def environment_ready() -> str:
 
 @needs(environment_ready())
 class Sample(unittest.TestCase):
-    def session(self, script=None, *options, headless=True):
+    def session(self, script=None, *options, headless=True, project=SAMPLE):
         """One simulated session; returns (its record, the game's log)."""
-        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(SAMPLE), "--container", "--json",
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(project), "--container", "--json",
                    "--timeout", "120", *options]
         if headless:
             command += ["--env", "MUN_HELLO_HEADLESS=1"]
@@ -73,6 +75,23 @@ class Sample(unittest.TestCase):
         self.assertIn("restore: ok (count 3, saves 1)", log)
         self.assertEqual(json.loads((SAVE / "save.json").read_text())["payload"], {"count": 4, "saves": 2})
         self.assertEqual(json.loads((SAVE / "save.json.prev").read_text())["payload"], {"count": 3, "saves": 1})
+
+    def test_it_is_told_which_option_of_its_menu_started_it(self):
+        # The sample's own file offers no option (its [menu.*] is commented out); a copy of it offers one, in the
+        # devkit's folder, which the environment reaches.
+        project = Path(tempfile.mkdtemp(prefix="menu-", dir=str(ROOT / ".local")))
+        self.addCleanup(shutil.rmtree, project, True)
+        shutil.copy(SAMPLE / "mun-project.toml", project)
+        (project / "build").mkdir()
+        shutil.copy(ENTRY, project / "build")
+        shutil.copytree(SAMPLE / "build" / "content", project / "build" / "content")
+        with (project / "mun-project.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[menu.gallery]\nlabel = "Gallery"\nicon = "gallery"\n')
+        for options, said in (((), "menu entry -\n"), (("--menu-entry", "gallery"), "menu entry gallery\n")):
+            with self.subTest(options=options):
+                record, log = self.session("quit", *options, project=project)
+                self.assertEqual(record["result"], "exited")
+                self.assertIn(said, log)
 
     def test_the_console_s_stop_ends_the_game_cleanly(self):
         # Stopped once its save is on the card: the game is then in its loop.

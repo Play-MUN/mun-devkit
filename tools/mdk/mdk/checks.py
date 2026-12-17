@@ -17,7 +17,7 @@ import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import dirsaves, elf, new, osrepo
+from . import dirsaves, elf, menu, new, osrepo
 from .errors import MdkError
 from .project import Project
 
@@ -322,9 +322,18 @@ def check_shape(project: Project, mun_os: Path, snapshot: Optional[Path] = None
     return errors, warnings, used
 
 
+def check_menu(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[Dict[str, Optional[str]]]]:
+    """The game's menu, judged by the rule MUN OS reads a card's manifest
+    with, and the options as that rule reads them (menu.declared)."""
+    try:
+        return [], menu.declared(project.menu, mun_os)
+    except MdkError as refused:
+        return [refused], []
+
+
 def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path] = None) -> Dict[str, Any]:
     """Everything mdk checks for a project. Returns a report:
-    {"ok", "errors", "warnings", "entry", "content", "card", "shape"}.
+    {"ok", "errors", "warnings", "entry", "content", "card", "shape", "menu"}.
     `shape_snapshot`: where to copy the Shape package to judge it (check_shape)."""
     validate = osrepo.mun_card(mun_os).validate
     errors: List[MdkError] = []
@@ -358,6 +367,8 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
             "Use it to try a build early. What it promises may change, and no image of the game can be made for it "
             "until MUN OS has it."))
     errors += check_saves(project, mun_os)
+    menu_errors, options = check_menu(project, mun_os)
+    errors += menu_errors
     shape_errors, shape_warnings, shape = check_shape(project, mun_os, shape_snapshot)
     errors += shape_errors
     warnings += shape_warnings
@@ -407,7 +418,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
                 "W-CARD-SIZE", f"The entry and content take {need / MIB:.1f} MiB of a {size_mib} MiB card.",
                 "Leave room for the file system and the saves: raise card.size_mib."))
     return {"ok": not errors, "errors": errors, "warnings": warnings, "entry": entry, "content": content, "card": card,
-            "shape": shape}
+            "shape": shape, "menu": options}
 
 
 def render(report: Dict[str, Any]) -> str:
@@ -426,6 +437,8 @@ def render(report: Dict[str, Any]) -> str:
     content = report.get("content") or {}
     if content:
         lines.append(f"content  {content['files']} files, {content['bytes'] / MIB:.2f} MiB")
+    if report.get("menu"):
+        lines.append(f"menu     {menu.describe(report['menu'])}")
     shape = report.get("shape")
     if shape:
         lines.append(f"shape    {shape['folder']}: {shape['format'] or 'no format read'}, a console would use "

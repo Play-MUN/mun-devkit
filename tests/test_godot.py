@@ -236,7 +236,8 @@ class GodotCard(unittest.TestCase):
         assert 'driver.linuxbsd="wayland"' in text, "the sample's display setting moved"   # nosec B101: a test's own guard
         settings.write_text(text.replace('driver.linuxbsd="wayland"', 'driver.linuxbsd="headless"')
                             + '\n[audio]\n\ndriver/driver="Dummy"\n', encoding="utf-8")
-        (cls.project / "mun-project.toml").write_text(CARD_PROJECT)
+        # With one option of its own menu, which only the test below chooses: every other session starts as Play.
+        (cls.project / "mun-project.toml").write_text(CARD_PROJECT + '\n[menu.gallery]\nlabel = "Gallery"\n')
         (cls.project / "build").mkdir()
         shutil.copyfile(MUN_BUILD, cls.project / "build" / "mun-godot4")
         (cls.project / "build" / "mun-godot4").chmod(0o755)
@@ -271,12 +272,18 @@ class GodotCard(unittest.TestCase):
     def test_it_starts_the_pack_in_the_content_and_saves_and_restores(self):
         record, log = self.session("up up up save wait quit", "--fresh")
         self.assertIn("in a MUN session; card mun.hellogodot", log)
+        self.assertIn(", menu entry -;", log)                       # Play: no MUN_MENU_ENTRY
         self.assertEqual(record["result"], "exited")
         self.assertEqual(record["saves"], [{"ok": True, "bytes": (self.save / "save.json").stat().st_size}])
         self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 3, "saves": 1})
         record, log = self.session("up save wait quit")
         self.assertIn("restore: ok (count 3, saves 1)", log)
         self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 4, "saves": 2})
+
+    def test_the_option_of_the_menu_it_was_started_from_reaches_gdscript(self):
+        record, log = self.session("quit", "--menu-entry", "gallery")
+        self.assertIn(", menu entry gallery;", log)
+        self.assertEqual((record["result"], record["menu_entry"]), ("exited", "gallery"))
 
     def test_a_console_s_stop_is_the_engine_s_own_quit(self):
         # The stock engine dies by the signal (GodotProbe above). With the

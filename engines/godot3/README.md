@@ -15,7 +15,7 @@ is used and checked, the one named in [`engine.pin`](engine.pin).
 
 | Part | State |
 | --- | --- |
-| `addons/mun/mun.gd`: session facts, restored save, acknowledged saves, in GDScript | Tested with the pinned build against the session simulator |
+| `addons/mun/mun.gd`: session facts (the option of the game's menu included), restored save, acknowledged saves, in GDScript | Tested with the pinned build against the session simulator |
 | `template/`: the MUN build of the engine | Built from the pinned sources in the SDK environment; `mdk check` finds it hardened and, in what it links against, inside the profile. What it loads to draw is an open point: see *Not settled* |
 | `samples/hello-mun-godot3`: the sample (count, sound, save, exit) | Builds, checks and runs in the simulator, drawn off screen in software |
 | On a console | **Not tried yet**: a display, a sound device, a controller, a real card |
@@ -52,6 +52,10 @@ and with an engine that has no `StreamPeerUDS`, a save reports
 
 Numbers come back from a save as floating point, as JSON has one number
 type in the engine: convert with `int()` what was saved as an integer.
+
+A game that offers options of its own menu (the main README's
+[*The card*](../../README.md#the-card)) reads the one it was started from
+in `Mun.menu_entry`: the option's ID, or empty for Play.
 
 ## The MUN build of the engine
 

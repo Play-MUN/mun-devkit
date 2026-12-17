@@ -24,3 +24,10 @@ run = "make"
 entry = "build/mun-godot4"
 content = "build/content"
 hardening = "required"
+
+# The game's own menu: options on its pre-screen besides Play, in this
+# order, each starting the game with MUN_MENU_ENTRY set to its ID (MUN OS's
+# docs/game-cards.md, "The game's menu"). Take the # off to offer one:
+# [menu.gallery]
+# label = "Gallery"
+# icon = "gallery"             # optional: achievements, gallery or settings

@@ -29,6 +29,11 @@ subset MUN OS reads a card's manifest with.
     units = ["*.sav"]              # are the card manifest's own, with its meanings, and go
     checks = ["zlib"]              # together; MUN OS validates them. A game that saves through
     max_bytes = 1048576            # the session (the client library) declares none of this.
+
+    [menu.gallery]                 # optional: an option of the game's menu besides Play, one table
+    label = "Gallery"              # each, in the row's order (MUN OS's docs/game-cards.md, "The
+    icon = "gallery"               # game's menu"). label and icon are the manifest's own keys;
+                                   # MUN OS validates them (menu.py).
 """
 
 import json
@@ -43,6 +48,8 @@ TABLES = {"project": {"name"}, "card": {"id", "title", "version", "profile", "si
                                        "shape", "shape_partial"},
           "build": {"run", "entry", "content", "hardening"},
           "saves": {"directory", "units", "checks", "max_bytes"}}
+# [menu.ID]: one table for each option, under the ID the game is started with.
+MENU_KEYS = {"label", "icon"}
 REQUIRED = {"project": ("name",), "card": ("id", "title", "version", "profile"), "build": ("run", "entry")}
 
 
@@ -63,6 +70,8 @@ class Project:
         self.build: Dict[str, Any] = data["build"]
         # A declaration of directory saves as written, or None; what it must be is MUN OS's to say (checks.py).
         self.saves: Optional[Dict[str, Any]] = data.get("saves") or None
+        # The menu's options as written, in the file's order, or None; what they must be is MUN OS's to say (menu.py).
+        self.menu: Optional[Dict[str, Any]] = data.get("menu") or None
         self.profile = profile_record(self.card["profile"])
 
     def path(self, relative: str) -> Path:
@@ -94,6 +103,17 @@ class Project:
         return self.output / f"{self.name}.img"
 
 
+def _menu_keys(options: Dict[str, Any]) -> None:
+    """Each [menu.ID] holds label and icon and nothing else. MUN OS reads no
+    other key in an option and ignores it; here a key written wrong (`icn`)
+    is said, rather than an icon dropped without a word."""
+    for ident, option in options.items():
+        unknown = sorted(set(option) - MENU_KEYS) if isinstance(option, dict) else []
+        if unknown:
+            raise MdkError("E-PROJECT", f"{FILE_NAME}: unknown key in [menu.{ident}]: {', '.join(unknown)}.",
+                           "An option of the menu has a label and, if it shows one, an icon.")
+
+
 def load(directory: Path, mun_os: Path) -> Project:
     directory = Path(directory).resolve()
     path = directory / FILE_NAME
@@ -107,8 +127,12 @@ def load(directory: Path, mun_os: Path) -> Project:
         raise MdkError("E-PROJECT", f"{path} is not valid.", "It uses the card manifest's TOML subset: "
                        "tables, strings, integers, booleans and arrays of strings.", str(exc))
     for table, keys in data.items():
+        if table == "menu" and isinstance(keys, dict):
+            _menu_keys(keys)
+            continue
         if table not in TABLES or not isinstance(keys, dict):
-            raise MdkError("E-PROJECT", f"{FILE_NAME}: unknown table [{table}].", "Known: " + ", ".join(TABLES) + ".")
+            raise MdkError("E-PROJECT", f"{FILE_NAME}: unknown table [{table}].",
+                           "Known: " + ", ".join(TABLES) + ", and menu.ID for each option of the game's menu.")
         unknown = sorted(set(keys) - TABLES[table])
         if unknown:
             raise MdkError("E-PROJECT", f"{FILE_NAME}: unknown key in [{table}]: {', '.join(unknown)}.")
