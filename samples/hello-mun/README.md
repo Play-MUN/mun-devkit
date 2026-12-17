@@ -38,7 +38,7 @@ and another when it is not.
 
 ```sh
 ../../mdk build
-../../mdk pack                      # build/hello-mun.img
+../../mdk pack                      # build/hello-mun.mun, or .img with MUN OS v0.1.0-dev.5
 ../../mdk sim --container --env MUN_HELLO_HEADLESS=1 --env "MUN_HELLO_SCRIPT=up up save wait quit"
 make test                           # the game's own logic, on this computer
 make host && MUN_HELLO_WINDOW=1280x720 build/hello-mun    # a look at it, where SDL2 and OpenAL are installed

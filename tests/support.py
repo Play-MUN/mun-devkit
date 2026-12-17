@@ -30,6 +30,17 @@ SAVES = osrepo.mun_card(MUN_OS).saves
 SAMPLE = ROOT / "samples" / "hello-mun"
 
 
+def packed_as(name: str) -> str:
+    """The file `mdk pack` makes of the project `name` with the MUN OS under
+    test, by that MUN OS's own word (tools/mun-card/README.md): a system
+    whose card tool has `package-name` reads game packages, `NAME.mun`; one
+    without (up to v0.1.0-dev.5) gets the disk image, `NAME.img`. Asked of
+    the command's help, not by the call mdk makes."""
+    done = subprocess.run(  # nosec B603: this Python and the MUN OS checkout's card tool, no shell
+        osrepo.card_tool(MUN_OS) + ["package-name", "--help"], capture_output=True, text=True)
+    return f"{name}.mun" if done.returncode == 0 else f"{name}.img"
+
+
 def isolate_git(test: unittest.TestCase) -> None:
     """Give `test` Git of its own (tests/gitenv.py) until it ends: every git
     it starts, and every git the code it runs starts, sees neither the

@@ -176,7 +176,7 @@ class Godot3Card(Sessions):
     def test_a_refusal_reaches_the_game_with_the_console_s_code(self):
         record, log = self.session("up save wait quit", "--fail", "no_space")
         self.assertEqual(record["result"], "exited")
-        self.assertIn("save not confirmed: refused (no_space) No hay espacio en la Game Card", log)
+        self.assertIn("save not confirmed: refused (no_space) No hay espacio en la tarjeta", log)
         self.assertNotIn("ERROR", log)
         self.assertFalse((self.save / "save.json").exists())
 

@@ -3,7 +3,7 @@
   "translations": {
     "README.es.md": {
       "source": "README.md",
-      "source_sha256": "830b8c625694cb2f66360e4eff686eb81b87e9b21df022e2999e140826adb841"
+      "source_sha256": "3af10f4b010d7edc66aafafa9188136c9bb9130e4d94e33a65e45201ee181683"
     },
     "SECURITY.es.md": {
       "source": "SECURITY.md",
@@ -11,7 +11,7 @@
     },
     "CONTRIBUTING.es.md": {
       "source": "CONTRIBUTING.md",
-      "source_sha256": "7cb06255f4417e855c366ea26aa838d504726c7dc0ce4be668d71a107a7b4a55"
+      "source_sha256": "834f41acb42e0a64d73b94c55628f20947db167f7cf761f451acbc8bf764da77"
     },
     "CODE_OF_CONDUCT.es.md": {
       "source": "CODE_OF_CONDUCT.md",
@@ -20,7 +20,7 @@
     },
     "docs/first-game.es.md": {
       "source": "docs/first-game.md",
-      "source_sha256": "bcc889aa53aed4220d4ece5e45f47858aa859b087dd4bdb1f267c2d6c4837291"
+      "source_sha256": "d4c3fab834b6c9573bb6fa0d0c50450906a0bff7cc835b3cc021cefc8847acf8"
     }
   }
 }

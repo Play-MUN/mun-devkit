@@ -19,27 +19,31 @@ imagen del juego, de modo que una imagen que hace `mdk` es una que el código
 de la consola ya ha leído.
 
 Estas páginas llaman a un juego por su título, y al archivo con el que llega
-a una consola por lo que es: con el MUN OS contra el que se comprueba este
-devkit, la imagen de disco que escribe `mdk pack`, `build/NAME.img`. El
-formato conserva sus nombres técnicos tal como los escribe MUN OS: la tabla
+a una consola por lo que es: el paquete del juego `build/NAME.mun` que
+escribe `mdk pack` con un MUN OS que los lee, como v0.1.0-dev.6, la
+revisión contra la que se comprueba este devkit; con v0.1.0-dev.5, la
+imagen de disco `build/NAME.img`. El formato conserva sus nombres técnicos tal como los escribe MUN OS: la tabla
 `[card]` de un manifiesto, `MUN_CARD_ID`, la herramienta `mun-card` y el
 registro `NAME.card.json`.
 
 ## El proyecto
 
-MUN es una consola en desarrollo para juegos físicos que son tuyos, hecha
-por Play MUN: [playmun.com](https://playmun.com). El devkit es uno de sus
-dos repositorios abiertos:
+MUN es una consola de videojuegos independiente en desarrollo, concebida
+para jugar sin conexión y ser dueño de tus juegos. La hace Play MUN:
+[playmun.com](https://playmun.com). El devkit es uno de sus dos
+repositorios abiertos:
 
 | | |
 | --- | --- |
-| [MUN OS](https://github.com/Play-MUN/mun-os/blob/main/README.es.md) | El sistema operativo abierto de la consola. Funciona en tu ordenador con QEMU, y un juego empaquetado con el devkit se ejecuta en él |
-| [Running a game](https://github.com/Play-MUN/mun-os/blob/main/docs/runtime.md) | La sesión que recibe un juego: su perfil de ejecución, su entorno, cómo termina (en inglés) |
-| [Saves](https://github.com/Play-MUN/mun-os/blob/main/docs/saves.md) | Qué es una partida guardada, el servicio que la escribe y cada código con que responde (en inglés) |
-| [La imagen del juego](https://github.com/Play-MUN/mun-os/blob/main/docs/game-cards.md) | Su formato, su manifiesto y la herramienta que la hace (`mun-card`) (en inglés) |
-| [Llevar un juego a MUN](https://github.com/Play-MUN/mun-os/blob/main/docs/es/guides/port-a-game.md) | La guía del propio MUN OS para portar un juego, paso a paso |
+| [MUN OS](https://github.com/Play-MUN/mun-os/blob/dev/README.es.md) | El sistema operativo abierto de la consola. Funciona en tu ordenador con QEMU, y un juego empaquetado con el devkit se ejecuta en él |
+| [Running a game](https://github.com/Play-MUN/mun-os/blob/dev/docs/runtime.md) | La sesión que recibe un juego: su perfil de ejecución, su entorno, cómo termina (en inglés) |
+| [Saves](https://github.com/Play-MUN/mun-os/blob/dev/docs/saves.md) | Qué es una partida guardada, el servicio que la escribe y cada código con que responde (en inglés) |
+| [La imagen del juego](https://github.com/Play-MUN/mun-os/blob/dev/docs/game-cards.md) | Su formato, su manifiesto y la herramienta que la hace (`mun-card`) (en inglés) |
+| [The library](https://github.com/Play-MUN/mun-os/blob/dev/docs/library.md) | Experimental en v0.1.0-dev.6: los paquetes de juego que se toman de la consola o de una microSD, su edición y dónde se guardan sus partidas (en inglés) |
+| [Llevar un juego a MUN](https://github.com/Play-MUN/mun-os/blob/dev/docs/es/guides/port-a-game.md) | La guía del propio MUN OS para portar un juego, paso a paso |
 
-Esas páginas son los contratos; este repositorio los sigue y dice contra
+Esas páginas son los contratos tal como están en la rama `dev` de MUN OS,
+donde se prepara v0.1.0-dev.6; este repositorio los sigue y dice contra
 qué revisión se comprobó (`mun-os.lock.json`).
 
 ## Estado
@@ -47,22 +51,25 @@ qué revisión se comprobó (`mun-os.lock.json`).
 Temprano. Todo lo que se enumera aquí se ha visto en ordenadores (las
 comprobaciones, el entorno de compilación, el simulador de sesión) y nada
 en el hardware de una consola: la última columna dice para qué necesita
-todavía cada parte una consola. **Disponible** sigue los contratos de un
-MUN OS publicado y forma parte de las comprobaciones de cada pull request.
+todavía cada parte una consola. **Disponible** sigue los contratos de la
+revisión de MUN OS contra la que se comprueba este devkit
+(`mun-os.lock.json`) y forma parte de las comprobaciones de cada pull
+request.
 **Beta** sigue un perfil que MUN OS ha propuesto y no ha aceptado: puede
-cambiar, y no se hace disco para él.
+cambiar, y no se hace imagen del juego para él.
 
 | Parte | Estado | Aún sin ver en una consola |
 | --- | --- | --- |
-| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Disponible** en macOS (Apple Silicon) y en Linux ARM64 con un motor de contenedores: cada pull request ejecuta allí el recorrido completo (Ubuntu 24.04). En Linux x86-64 se ejecutan las comprobaciones de ordenador; compilar para una consola necesita allí emulación y no se ha probado | Un disco hecho con `mdk pack`, arrancado desde el lector de una consola |
-| MUN OS seguido | **Disponible**: v0.1.0-dev.5 (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
-| Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | **Disponible**: probado contra el simulador y contra partidas guardadas tal como las escribe una consola | Guardados escritos en una tarjeta real |
-| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS después de v0.1.0-dev.5 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, una tarjeta real, la primera imagen en pantalla |
-| Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se ponen en la tarjeta y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o una tarjeta retirada |
+| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Disponible** en macOS (Apple Silicon) y en Linux ARM64 con un motor de contenedores: cada pull request ejecuta allí el recorrido completo (Ubuntu 24.04). En Linux x86-64 se ejecutan las comprobaciones de ordenador; compilar para una consola necesita allí emulación y no se ha probado | Una imagen hecha con `mdk pack`, arrancada en una consola |
+| MUN OS seguido | **Disponible**: v0.1.0-dev.6, una revisión de desarrollo de la rama `dev` de MUN OS, aún sin etiqueta de versión (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
+| Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | **Disponible**: probado contra el simulador y contra partidas guardadas tal como las escribe una consola | Guardados escritos en una consola |
+| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS después de v0.1.0-dev.5 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, el almacenamiento de una consola, la primera imagen en pantalla |
+| Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se escriben en el manifiesto del juego y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o un almacenamiento retirado |
 | Un paquete MUN Shape (`card.shape`) | **Disponible**: lo juzga el comprobador con el que lo lee una consola; la copia que se comprobó es la que va en la tarjeta ([más](#la-tarjeta)) | Cómo lo dibuja una consola |
+| El menú propio de un juego (`[menu.ID]`, `MUN_MENU_ENTRY`) y la pantalla frontal (`[front_display]`, `MUN_DISPLAY_SOCKET`), desde MUN OS v0.1.0-dev.6 | **Todavía no**: `mdk` no los declara ni los simula, y rechaza esas tablas en `mun-project.toml`. Un juego hecho con él solo ofrece Jugar y arranca sin ninguna de las dos variables, como en una consola | — |
 | Ejemplo `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | **Disponible**: compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa | Una pantalla, el sonido, un mando |
-| Godot 3 (`engines/godot3`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Disponible**, con una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, se empaqueta, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador ([más](engines/godot3/README.md)) | Una pantalla, el sonido, un mando, una tarjeta real |
-| Godot 4.7.2 (`engines/godot`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Beta**: una sola versión exacta, 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Un juego de Godot 4 necesita un servidor de pantalla, que solo da el perfil beta de abajo: no se hace disco para él ([más](engines/godot/README.md)) | Todo: todavía sin disco |
+| Godot 3 (`engines/godot3`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Disponible**, con una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, se empaqueta, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador ([más](engines/godot3/README.md)) | Una pantalla, el sonido, un mando, el almacenamiento de una consola |
+| Godot 4.7.2 (`engines/godot`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Beta**: una sola versión exacta, 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Un juego de Godot 4 necesita un servidor de pantalla, que solo da el perfil beta de abajo: no se hace imagen del juego para él ([más](engines/godot/README.md)) | Todo: todavía sin imagen |
 | Servidor de pantalla y Vulkan 1.3 (perfil `linux-arm64-wayland-v0`, desactivado salvo que un proyecto lo nombre) | **Beta**: MUN OS ha propuesto, y no ha aceptado, un perfil en el que un juego dibuja a través de un servidor de pantalla y puede usar Vulkan 1.3. Un proyecto que lo nombra puede compilarse y comprobarse contra la lectura que el devkit hace de él, y `mdk sim --container` da a su sesión un servidor de pantalla propio (Weston, sin pantalla detrás) y un dispositivo Vulkan por software: `samples/hello-vulkan` y el ejemplo de Godot 4 dibujan ahí, y la captura del propio servidor lo muestra. `mdk pack` lo rechaza (`E-PROFILE-BETA`). OpenGL y los perfiles que tiene un MUN OS publicado no cambian | La GPU de una consola, su controlador y su velocidad: de esto no se sabe nada de ellos |
 | Otros motores | Nada todavía | |
 
@@ -79,13 +86,15 @@ documentos dicen que solo se han medido en máquinas virtuales.
   `.local/mun-os`; `--mun-os` o `MUN_OS_DIR` nombran otra copia, y
   `../mun-os`, junto al devkit, se usa cuando no hay otra. `mdk` dice qué
   revisión encuentra y avisa cuando difiere de la fijada.
-- e2fsprogs 1.47 o posterior, para hacer imágenes de tarjeta (macOS:
+- e2fsprogs 1.47 o posterior, para hacer la imagen del juego (macOS:
   `brew install e2fsprogs`).
+- Git, con el que `mdk os fetch` clona MUN OS.
 - Un motor de contenedores que ejecute `linux/arm64` (`docker`), para
   compilar para una consola. En un ordenador ARM64 la compilación es
   nativa.
 
-`./mdk doctor` comprueba cada cosa y dice qué hacer con la que falte.
+`./mdk doctor` comprueba Python, las herramientas de MUN OS, e2fsprogs y el
+motor de contenedores, y dice qué hacer con lo que falte.
 
 ## De nada a una partida guardada
 
@@ -102,12 +111,30 @@ en C, con Godot 3 o con Godot 4. En breve, para un juego en C:
 cd star-well
 ../mdk build                    # compilar dentro del entorno
 ../mdk check                    # la compilación contra su perfil de ejecución
-../mdk pack                     # build/star-well.img, y un registro de lo que contiene
+../mdk pack                     # build/star-well.mun (o .img), y un registro de lo que contiene
 ../mdk sim --container --fresh --env MUN_HELLO_HEADLESS=1 \
            --env "MUN_HELLO_SCRIPT=up up up save wait quit"     # una sesión que guarda
 ../mdk sim --container --env MUN_HELLO_HEADLESS=1 \
            --env "MUN_HELLO_SCRIPT=up save wait quit"           # la siguiente restaura
 ```
+
+`mdk pack` hace lo que lee el MUN OS en uso. Con uno cuya herramienta de
+tarjetas escribe paquetes de juego, es `build/NAME.mun`, el archivo que una
+consola toma de su biblioteca (`docs/library.md` de MUN OS); su nombre debe
+seguir la regla de la consola, que `mdk pack` pregunta a esa herramienta
+antes de escribir nada (`E-PACKAGE-NAME`). Con v0.1.0-dev.5 es la imagen de
+disco `build/NAME.img`. El registro, `build/NAME.card.json`, nombra el
+archivo que describe, su SHA-256 y, cuando el MUN OS en uso la da, la
+edición del juego ([más abajo](#la-tarjeta)). Un proyecto empaquetado con
+una revisión y después con la otra conserva una sola imagen: cuando la
+nueva está en su sitio, se borra el archivo anterior del otro tipo si,
+al borrarlo, sigue siendo el archivo que nombra el último registro, con sus
+bytes. Uno que haya cambiado, se haya sustituido o se haya convertido en un
+enlace entretanto se queda con su nombre; si ese nombre vuelve a estar
+ocupado, se conserva en `build/.mdk-previous-*/` y `W-CARD-CLEANUP` dice
+dónde. Un archivo que siga abierto para escritura en otro sitio (una imagen
+conectada a una consola virtual, por ejemplo) puede cambiar sin que se vea:
+desconéctalo antes de volver a empaquetar.
 
 `mdk new` copia el ejemplo nativo con el nombre del proyecto (`--engine
 godot3` o `--engine godot4` copian el ejemplo de ese motor); desde
@@ -125,11 +152,18 @@ se marca en su propia línea con la regla y el motivo
 C se compila con el analizador del compilador en el entorno de compilación
 y no da ningún aviso.
 
-Para ver la tarjeta en la consola virtual de MUN OS, desde la copia de
-MUN OS (`.local/mun-os` después de `mdk os fetch`): `./mun get`,
-`./mun dev run --window`, y después `./mun dev vm dev card-attach NAME` con
-la imagen copiada a su `.local/gamecards/NAME.img`
-(`docs/getting-started.md` de MUN OS).
+Para probar el juego en la consola virtual de MUN OS, arranca una como
+dice su `docs/getting-started.md`, desde su copia (`.local/mun-os` después
+de `mdk os fetch`), copia la imagen a su `.local/gamecards/NAME.img` (un
+`NAME.mun` es la misma imagen) e introdúcela con `./mun dev vm play
+card-attach NAME`, o arranca con `./mun play --card NAME`. Jugado así es
+una tarjeta entera, y su partida se guarda en esa tarjeta, con cualquiera
+de las dos revisiones. En una consola con la biblioteca activada
+(experimental en v0.1.0-dev.6; `docs/library.md` de MUN OS), copia
+`NAME.mun` en una carpeta llamada `MUN` en la raíz de una microSD exFAT y
+abre **Games**: la partida se guarda en la consola, por la edición del
+paquete, así que un paquete cuyo juego ha cambiado es una edición nueva y
+empieza sin partidas.
 
 ### Otra revisión de MUN OS
 
@@ -228,13 +262,13 @@ mismo e2fsprogs dan la misma imagen, byte a byte.
 
 Los dos se hacen en una carpeta propia del empaquetado dentro de `build/` y
 se colocan en su sitio solo cuando la tarjeta se relee tal como se
-comprobó: un empaquetado rechazado o fallido deja el último disco y su
-registro como estaban. Primero va el disco y después su registro; si el
-registro no puede seguirlo, se restituye el disco anterior
-(`E-CARD-WRITE`). Si la ruta del disco la ocupa algo que no es un archivo,
+comprobó: un empaquetado rechazado o fallido deja la última imagen y su
+registro como estaban. Primero va la imagen y después su registro; si el
+registro no puede seguirla, se restituye la imagen anterior
+(`E-CARD-WRITE`). Si la ruta de la imagen la ocupa algo que no es un archivo,
 como una carpeta o un enlace, se rechaza antes de mover nada y se deja como
 está (`E-CARD-WRITE`). Dos movimientos no son uno: un ordenador que se detiene
-entre ambos puede dejar el disco nuevo junto al registro anterior, que
+entre ambos puede dejar la imagen nueva junto al registro anterior, que
 nombra otro `image_sha256`, y no se contemplan dos empaquetados del mismo
 proyecto a la vez.
 
@@ -305,7 +339,7 @@ mdk sim --container --stop-when saved    # detenido cuando la tarjeta ya tiene u
 mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el archivo que nombra su MUN_SIM_READY_FILE
 mdk sim --container --libraries          # lo que el juego carga al ejecutarse, y qué parte no promete el perfil
 mdk sim --container --screenshot build/screen.png --stop-when ready   # un perfil con servidor de pantalla: su propia imagen de la pantalla
-mdk sim --fresh                          # empezar con una tarjeta sin partida
+mdk sim --container --fresh              # empezar sin partida
 ```
 
 Sin `--fresh`, la tarjeta simulada conserva su partida de una sesión a la

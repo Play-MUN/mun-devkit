@@ -18,7 +18,7 @@ parada. Lo que el simulador no puede decirte está al final.
   orden `docker` (Docker Desktop, OrbStack, Colima o el propio Docker en
   Linux). El juego se compila para la consola dentro de él, y en un
   ordenador que no sea Linux ARM64 también se ejecuta ahí.
-- Para la imagen de disco (paso 6): e2fsprogs 1.47 o posterior (macOS: `brew
+- Para empaquetar el juego (paso 6): e2fsprogs 1.47 o posterior (macOS: `brew
   install e2fsprogs`).
 - Para un juego con Godot: `curl` (y `unzip` para Godot 4), y el editor de
   Godot de esa versión para trabajar después en tu juego. Estos pasos no
@@ -91,7 +91,7 @@ engines/godot/template/build.sh      # una vez: el motor, compilado para MUN
 `game/` es un proyecto de Godot 4 que dibuja con Vulkan a través de un
 servidor gráfico. **Es una beta**: MUN OS ha propuesto el perfil de
 ejecución que necesita y aún no lo ha aceptado. Hoy puedes compilar,
-comprobar y simular el juego; todavía no se puede hacer un disco para él, y
+comprobar y simular el juego; todavía no se puede hacer su imagen, y
 `mdk new` lo dice antes que nada.
 
 `mdk new` termina imprimiendo las órdenes del paso siguiente, escritas para
@@ -131,7 +131,7 @@ Con Godot 3 o Godot 4:
 ../mdk sim --container --env "MUN_HELLO_SCRIPT=up save wait quit"
 ```
 
-La primera sesión parte de un disco sin partida (`--fresh`). Entre sus
+La primera sesión parte sin partida (`--fresh`). Entre sus
 líneas:
 
 ```text
@@ -152,15 +152,17 @@ confirma, y la sesión siguiente lo lee. Las líneas del propio juego empiezan
 por el nombre del ejemplo (`hello-mun`); el código ya es tuyo, ese nombre
 incluido.
 
-## 6. Haz el disco
+## 6. Empaqueta el juego
 
 Para un juego en C o con Godot 3:
 
 ```sh
-../mdk pack         # build/star-well.img, y un registro de lo que contiene
+../mdk pack         # build/star-well.mun (o .img), y un registro de lo que contiene
 ```
 
-La imagen la hace y la vuelve a leer la herramienta de MUN OS. Para un
+Lo hace y lo vuelve a leer la herramienta de MUN OS, como el archivo que lee
+el MUN OS en uso: el paquete del juego `build/star-well.mun` donde los lee,
+y la imagen de disco `build/star-well.img` con v0.1.0-dev.5. Para un
 proyecto de Godot 4, `mdk pack` responde `E-PROFILE-BETA` y no hace nada: es
 el límite de la beta, no un fallo de tu juego.
 
@@ -174,7 +176,7 @@ La primera sesión de arriba partía de cero a propósito. A partir de ahora:
 ../mdk sim --container
 ```
 
-Sin `--fresh`, el disco simulado (`build/sim-card`) conserva tu partida de
+Sin `--fresh`, el almacenamiento simulado de partidas (`build/sim-card`) conserva tu partida de
 una sesión a la siguiente, como el de una consola; `--fresh` lo vacía para
 empezar de nuevo. Sin `MUN_HELLO_SCRIPT` nadie juega por ti: el juego sigue
 hasta que sale o lo detienes (Ctrl-C), y en el entorno de compilación no
@@ -187,7 +189,7 @@ exporta el editor de Godot, no el devkit: expórtalo (Project > Export >
 Export PCK/Zip) a un archivo fuera de `build/`, por ejemplo
 `export/game.pck`, y nómbralo en `mun-project.toml` con `run = "make
 PCK=export/game.pck"`. Cada `../mdk build` copia entonces ese archivo al
-contenido del disco, y `check`, `sim` y `pack` lo usan; tu archivo
+contenido del juego, y `check`, `sim` y `pack` lo usan; tu archivo
 exportado no se modifica nunca. Vuelve a exportar cuando cambie el juego y
 después compila.
 
@@ -197,7 +199,7 @@ después compila.
 | --- | --- | --- | --- |
 | Compila para una consola y pasa `mdk check` | sí | sí | sí, con el aviso de beta |
 | Arranca, guarda y recupera en el simulador | sí | sí | sí |
-| Imagen de disco | sí | sí | todavía no |
+| Paquete del juego (o imagen de disco) | sí | sí | todavía no |
 | En una consola | esta página no lo muestra | esta página no lo muestra | esta página no lo muestra |
 
 El simulador dibuja por software, y en estos pasos el juego en C se ejecuta
@@ -214,4 +216,6 @@ controladores.
 - Guardar desde C: el [README](../README.es.md#guardar-desde-c). Godot:
   [engines/godot3](../engines/godot3/README.md) y
   [engines/godot](../engines/godot/README.md).
+- Probar el paquete en la consola virtual de MUN OS, o en una consola con
+  la biblioteca activada: el [README](../README.es.md#de-nada-a-una-partida-guardada).
 - Todos los códigos con los que `mdk` puede responder: [errors.md](errors.md).

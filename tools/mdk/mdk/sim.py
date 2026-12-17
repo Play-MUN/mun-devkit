@@ -68,8 +68,8 @@ STOP_GRACE = ended.STOP_GRACE            # seconds between SIGTERM and SIGKILL (
 SAVE_FORMATS = {"earlier": "neptune-save/1", "mun": "mun-save/1"}
 # The console's sentence for each code a card answers a save with.
 CARD_FAULTS = {
-    "no_space": "No hay espacio en la Game Card para guardar la partida",
-    "sync_failed": "La Game Card devolvió un error al escribir",
+    "no_space": "No hay espacio en la tarjeta para guardar la partida",
+    "sync_failed": "La tarjeta devolvió un error al escribir",
     "write_failed": "No se pudo escribir la partida",
     "card_removed": "La tarjeta se retiró mientras se guardaba",
     "card_unavailable": "La tarjeta ya no está disponible",
@@ -182,10 +182,10 @@ class SimCard:
                 if other:
                     return {"present": True, "copied": False, "error": {
                         "code": "save_other_generation",
-                        "message": "La partida de la Game Card no corresponde a esta tarjeta"}}, None
+                        "message": "La partida de la tarjeta no corresponde a este juego"}}, None
                 if data is not None:
                     return {"present": True, "copied": False, "error": {
-                        "code": "save_damaged", "message": "La partida de la Game Card está dañada",
+                        "code": "save_damaged", "message": "La partida de la tarjeta está dañada",
                         "detail": "save.json no es una partida íntegra y no hay copia anterior válida"}}, None
                 return {"present": False}, None
             data, recovered = previous, True

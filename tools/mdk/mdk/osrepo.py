@@ -82,7 +82,7 @@ def write_reference(root: Path) -> Dict[str, Any]:
     reference = {"_comment": "A development reference of MUN OS for this computer only (mdk os reference). Not the "
                              "published pin, which is mun-os.lock.json.",
                  "repository": published["repository"],
-                 "release": "development " + (_git(root, "describe", "--tags", "--always") or commit[:12]),
+                 "release": "development " + _revision_name(root, commit),
                  "commit": commit, "trees": trees, "files_sha256": files}
     REFERENCE_FILE.parent.mkdir(parents=True, exist_ok=True)
     REFERENCE_FILE.write_text(json.dumps(reference, indent=2) + "\n", encoding="utf-8")
@@ -158,6 +158,16 @@ def _git_environment() -> Dict[str, str]:
     return {key: value for key, value in os.environ.items() if key not in set(local)}
 
 
+def _revision_name(root: Path, commit: Optional[str]) -> Optional[str]:
+    """How a checkout's revision is named to a reader: its tag when HEAD is
+    exactly a tagged commit, otherwise the commit's first 12 characters.
+    Never the nearest earlier tag with a distance: on a branch whose history
+    does not descend from the latest tags, `git describe` would name an old
+    release beside the one the lock gives (v0.1.0-dev.1-36-g… against
+    v0.1.0-dev.6), which reads as two versions at once."""
+    return _git(root, "describe", "--tags", "--exact-match") or (commit[:12] if commit else None)
+
+
 def _git(root: Path, *args: str) -> Optional[str]:
     try:
         done = subprocess.run(  # nosec B603, B607: no shell; this module's own arguments on a checkout; git from PATH on purpose: the developer's
@@ -189,7 +199,7 @@ def identity(root: Path) -> Dict[str, Any]:
     metadata to tell."""
     pinned = lock()
     commit = _git(root, "rev-parse", "HEAD")
-    found: Dict[str, Any] = {"path": str(root), "commit": commit, "describe": _git(root, "describe", "--tags", "--always"),
+    found: Dict[str, Any] = {"path": str(root), "commit": commit, "describe": _revision_name(root, commit),
                              "pinned_release": pinned["release"], "pinned_commit": pinned["commit"], "differences": []}
     found["exact"] = None if commit is None else commit == pinned["commit"]
     if commit is None:
@@ -266,3 +276,25 @@ def mun_card(root: Path):
 
 def card_tool(root: Path) -> List[str]:
     return [sys.executable, str(root / "tools" / "mun-card" / "mun-card")]
+
+
+def package_name(root: Path, file_name: str) -> Optional[Dict[str, Any]]:
+    """What the card tool at `root` says of `file_name` as the name of a game
+    package, by the rule the console's library reads (`mun-card package-name
+    --json`): whether it is valid, why not, and a name that would do. None
+    when the tool has no such command, as up to v0.1.0-dev.5: that MUN OS
+    reads no game packages, and a pack of it stays a disk image."""
+    done = subprocess.run(  # nosec B603: this Python and the checkout's card tool, no shell; the name follows `--`
+        card_tool(root) + ["package-name", "--json", "--", file_name], capture_output=True, text=True, check=False)
+    if done.returncode == 2 and not done.stdout and "invalid choice" in done.stderr and "package-name" in done.stderr:
+        return None
+    try:
+        answer = json.loads(done.stdout)
+    except ValueError:
+        answer = None
+    # The command's contract: exit 0 for a valid name and 1 for one it refuses, with its answer either way.
+    if not isinstance(answer, dict) or done.returncode not in (0, 1) or answer.get("valid") is not (done.returncode == 0):
+        raise MdkError("E-CARD-TOOL", "MUN OS's card tool gave no answer mdk can read about a game package's name.",
+                       "Run `mdk doctor` to see which MUN OS is in use; if it is a released one, please report it.",
+                       (done.stderr or done.stdout).strip())
+    return answer

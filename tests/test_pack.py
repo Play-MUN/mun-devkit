@@ -5,19 +5,27 @@
 validator accepts, it holds exactly the build, and making it again gives the
 same image. Skipped, with the reason, without the sample's build or e2fsprogs."""
 
+import contextlib
+import errno
+import hashlib
+import io
 import json
+import os
 import shutil
 import subprocess  # nosec B404: runs mdk and MUN OS's card tool
 import sys
+import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
-from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
+from support import MUN_OS, ROOT, SAMPLE, Scratch, needs, packed_as
 
-from mdk import checks, osrepo, pack, project
+from mdk import checks, cli, osrepo, pack, project
 from mdk.errors import MdkError
 
 ENTRY = SAMPLE / "build" / "hello-mun"
+HELLO = packed_as("hello-mun")      # the package or the disk image, by the MUN OS in use
 
 
 def e2fsprogs() -> bool:
@@ -40,9 +48,9 @@ class Pack(Scratch):
         shutil.copytree(SAMPLE / "build" / "content", target / "build" / "content")
         return target
 
-    def mdk(self, *arguments):
+    def mdk(self, *arguments, timeout=None):
         return subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
-            [sys.executable, str(ROOT / "mdk"), *arguments], capture_output=True, text=True)
+            [sys.executable, str(ROOT / "mdk"), *arguments], capture_output=True, text=True, timeout=timeout)
 
     def inspected(self, image: Path):
         """What MUN OS's own tool says of an image, asked here and not through mdk."""
@@ -56,7 +64,7 @@ class Pack(Scratch):
         nothing when the MUN OS in use does not tell editions (the published
         v0.1.0-dev.5 does not; with it this test shows only the absence)."""
         target = self.project_copy()
-        record_file, image = target / "build" / "hello-mun.card.json", target / "build" / "hello-mun.img"
+        record_file, image = target / "build" / "hello-mun.card.json", target / "build" / HELLO
 
         def packed():
             done = self.mdk("pack", "--project", str(target))
@@ -92,7 +100,7 @@ class Pack(Scratch):
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
         wanted = {"directory": ".hello/save", "units": ["*.sav", "screen-*.zsc"], "checks": ["zlib-xml", "zlib"],
                   "max_bytes": 1048576}
-        seen = self.inspected(target / "build" / "hello-mun.img")
+        seen = self.inspected(target / "build" / HELLO)
         self.assertTrue(seen["valid"])
         self.assertEqual({key: seen["card"]["saves_" + key] for key in wanted}, wanted)
         self.assertEqual(json.loads((target / "build" / "hello-mun.card.json").read_text())["saves"], wanted)
@@ -101,7 +109,7 @@ class Pack(Scratch):
         target = self.project_copy()
         self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
         self.assertNotIn("saves", json.loads((target / "build" / "hello-mun.card.json").read_text()))
-        self.assertIsNone(self.inspected(target / "build" / "hello-mun.img")["card"]["saves_directory"])
+        self.assertIsNone(self.inspected(target / "build" / HELLO)["card"]["saves_directory"])
 
     def test_a_declaration_a_console_would_refuse_is_refused_by_check_and_no_card_is_made(self):
         # Each differs from the accepted declaration above in one thing the contract rules out (MUN OS's
@@ -125,7 +133,7 @@ class Pack(Scratch):
                 packed = self.mdk("pack", "--project", str(target))
                 self.assertEqual(packed.returncode, 1)
                 self.assertNotIn("Traceback", packed.stdout + packed.stderr)
-                self.assertFalse((target / "build" / "hello-mun.img").exists())
+                self.assertFalse((target / "build" / HELLO).exists())
                 shutil.rmtree(target)
         target = self.declaring(self.DECLARED)                                   # a control
         self.assertEqual(self.mdk("check", "--project", str(target)).returncode, 0)
@@ -135,7 +143,7 @@ class Pack(Scratch):
         first = self.mdk("pack", "--project", str(target))
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
         record = json.loads((target / "build" / "hello-mun.card.json").read_text())
-        image = target / "build" / "hello-mun.img"
+        image = target / "build" / HELLO
         self.assertEqual(record["image_sha256"], checks.sha256_file(image))
         self.assertEqual(record["entry_sha256"], checks.sha256_file(ENTRY))
         self.assertEqual(record["card"], {"id": "mun.hello", "title": "MUN Hello", "version": "0.1.0", "kind": "game",
@@ -176,7 +184,7 @@ class Pack(Scratch):
         self.assertEqual(done.returncode, 1)
         self.assertIn("E-NOT-ELF", done.stdout)
         self.assertIn("E-CHECK", done.stderr)
-        self.assertFalse((target / "build" / "hello-mun.img").exists())
+        self.assertFalse((target / "build" / HELLO).exists())
 
     def files_on(self, tool, image: Path):
         listed = subprocess.run(  # nosec B603: this Python and a MUN OS card tool, no shell, on an image the test made
@@ -194,7 +202,7 @@ class Pack(Scratch):
         target = self.project_copy()
         first = self.mdk("pack", "--project", str(target))
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
-        image, record = target / "build" / "hello-mun.img", target / "build" / "hello-mun.card.json"
+        image, record = target / "build" / HELLO, target / "build" / "hello-mun.card.json"
         before = (checks.sha256_file(image), record.read_bytes(), sorted(path.name for path in image.parent.iterdir()))
 
         # The copy holds the card tool and the files the lock reads, without Git metadata: mdk says it
@@ -236,7 +244,7 @@ class Pack(Scratch):
         passes, and each field changed alone is refused and named."""
         target = self.project_copy()
         self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
-        image = target / "build" / "hello-mun.img"
+        image = target / "build" / HELLO
         card = self.inspected(image)["card"]
         files = self.files_on(osrepo.card_tool(MUN_OS), image)
         found = project.load(target, MUN_OS)
@@ -256,6 +264,270 @@ class Pack(Scratch):
             self.assertEqual(refused.exception.code, "E-CARD-INVALID")
             self.assertIn(case.split(" (")[0] + " ", refused.exception.message)
 
+    def test_the_pack_is_the_file_the_mun_os_in_use_reads_and_its_record_names_it(self):
+        """With a MUN OS whose card tool writes game packages, `NAME.mun`;
+        with one that does not, the disk image `NAME.img`, as before. Only
+        that one file and its record: never both."""
+        target = self.project_copy()
+        done = self.mdk("pack", "--project", str(target))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        made = target / "build" / HELLO
+        record = json.loads((target / "build" / "hello-mun.card.json").read_text())
+        self.assertEqual((record["image"], record["image_sha256"]), (HELLO, checks.sha256_file(made)))
+        other = "hello-mun.img" if HELLO.endswith(".mun") else "hello-mun.mun"
+        self.assertFalse((target / "build" / other).exists())
+        said = ("package  " if HELLO.endswith(".mun") else "card     ") + str(made.resolve())   # as mdk prints it, resolved
+        self.assertIn(said, done.stdout)
+
+    def test_the_same_inputs_give_the_same_bytes_and_an_earlier_package_name_reads_as_it(self):
+        """Packed twice from the same build: the same bytes, and the same
+        edition where the MUN OS in use tells one. A game package copied
+        under the earlier suffix, `.mundisk`, which the console still reads,
+        is the same game to MUN OS's own inspection; a MUN OS that writes no
+        packages has no such name to read."""
+        target = self.project_copy()
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        made = target / "build" / HELLO
+        first = (checks.sha256_file(made), self.inspected(made).get("edition"))
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        self.assertEqual((checks.sha256_file(made), self.inspected(made).get("edition")), first)
+        if not HELLO.endswith(".mun"):
+            return
+        earlier = self.scratch / "hello-mun.mundisk"
+        shutil.copyfile(made, earlier)
+        seen = self.inspected(earlier)
+        self.assertTrue(seen["valid"])
+        self.assertEqual((seen["sha256"], seen["edition"]), first)
+
+    def test_a_package_name_the_console_does_not_read_is_refused_before_anything_is_written(self):
+        """MUN OS's rule for a package's name (`package-name`), not mdk's.
+        Each name here is one mdk's project rule allows (letters, digits,
+        '-', '_') and the package rule refuses. Where the MUN OS in use writes
+        packages, the pack is refused with a name that would do, and the
+        last package and record stay; where it does not, there is no such
+        rule, and the disk image is made under the project's name as
+        before."""
+        target = self.project_copy()
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        description = target / "mun-project.toml"
+        original = description.read_text(encoding="utf-8")
+        for name in ("-hello", "h" * 121, "héllo"):
+            with self.subTest(name=name):
+                before = self.files_in(target / "build")
+                description.write_text(original.replace('name = "hello-mun"', f'name = "{name}"'), encoding="utf-8")
+                done = self.mdk("pack", "--project", str(target))
+                self.assertNotIn("Traceback", done.stderr)
+                if not HELLO.endswith(".mun"):
+                    self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                    self.assertTrue((target / "build" / f"{name}.img").is_file())
+                    continue
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertIn("E-PACKAGE-NAME", done.stderr)
+                self.assertIn("for instance", done.stderr)
+                self.assertEqual(self.files_in(target / "build"), before)
+
+    def test_a_pack_with_another_revision_removes_the_earlier_file_of_the_other_kind(self):
+        """A project packed with one MUN OS revision and then with another
+        (`.img` with v0.1.0-dev.5, `.mun` with one that writes packages, or
+        back) keeps one image and its record. The earlier file goes only
+        when it is what the earlier record names, with the bytes that record
+        gives: a file of the other kind with other bytes, or not named by
+        the record, is left as it is."""
+        other = "hello-mun.img" if HELLO.endswith(".mun") else "hello-mun.mun"
+        for case in ("named, as written", "named, changed since", "not named"):
+            with self.subTest(case=case):
+                shutil.rmtree(self.scratch / "hello", ignore_errors=True)     # one project per case
+                target = self.project_copy()
+                self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+                build = target / "build"
+                record = build / "hello-mun.card.json"
+                earlier = json.loads(record.read_text(encoding="utf-8"))
+                (build / HELLO).replace(build / other)          # as the other revision would have left it
+                if case != "not named":
+                    earlier["image"] = other
+                if case == "named, changed since":
+                    with open(build / other, "ab") as changed:
+                        changed.write(b"\0")
+                record.write_text(json.dumps(earlier), encoding="utf-8")
+                before = checks.sha256_file(build / other)
+                done = self.mdk("pack", "--project", str(target))
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                again = json.loads(record.read_text(encoding="utf-8"))
+                self.assertEqual((again["image"], again["image_sha256"]), (HELLO, checks.sha256_file(build / HELLO)))
+                if case == "named, as written":
+                    self.assertFalse((build / other).exists(), "the earlier file of the other kind stayed")
+                    self.assertIn(f"removed  {(build / other).resolve()}", done.stdout)
+                else:
+                    self.assertEqual(checks.sha256_file(build / other), before)
+
+    def earlier_of_the_other_kind(self):
+        """A project packed once, its image renamed to the other kind and its
+        record naming that file, as a pack with the other MUN OS revision
+        leaves them: the sample's `.img` and `.mun` hold the same bytes."""
+        shutil.rmtree(self.scratch / "hello", ignore_errors=True)     # one project per case
+        target = self.project_copy()
+        done = self.mdk("pack", "--project", str(target))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        build = target / "build"
+        record = build / "hello-mun.card.json"
+        earlier = json.loads(record.read_text(encoding="utf-8"))
+        other = build / ("hello-mun.img" if HELLO.endswith(".mun") else "hello-mun.mun")
+        (build / HELLO).replace(other)
+        earlier["image"] = other.name
+        record.write_text(json.dumps(earlier), encoding="utf-8")
+        return target, other
+
+    def packed_in_process(self, target: Path, during=None):
+        """`mdk pack` in this process, with `during` run once the new image
+        is made and read back, before anything is put in place: a change the
+        first look at the earlier file cannot have seen."""
+        create = pack._create
+
+        def created(*arguments, **options):
+            made = create(*arguments, **options)
+            if during is not None:
+                during()
+            return made
+
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(pack, "_create", created), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            status = cli.main(["pack", "--project", str(target)])
+        return status, out.getvalue(), err.getvalue()
+
+    def assert_the_new_pair(self, target: Path):
+        """The new image and its record are in place and name each other, and no folder of a pack is left."""
+        build = target / "build"
+        record = json.loads((build / "hello-mun.card.json").read_text(encoding="utf-8"))
+        self.assertEqual((record["image"], record["image_sha256"]), (HELLO, checks.sha256_file(build / HELLO)))
+        self.assertEqual(list(build.glob(".mdk-pack-*")), [])
+
+    def test_a_change_to_the_earlier_file_while_packing_keeps_it(self):
+        """The earlier file of the other kind is removed only if, when it is
+        removed, it is still the file the earlier record named, with its
+        bytes. Written to, replaced (also by the same bytes) or made a link
+        after the pack first looked at it, it stays under its name as it is
+        then, and the pack stands. The unchanged file is the control."""
+        notes = self.scratch / "notes.txt"
+        notes.write_bytes(b"the user's own notes")
+
+        def written(other):
+            with open(other, "ab") as file:
+                file.write(b"a session's writes")
+
+        def replaced(other, data=b"another file"):
+            incoming = other.with_name("incoming")
+            incoming.write_bytes(data)
+            incoming.replace(other)
+
+        def linked(other):
+            other.unlink()
+            other.symlink_to(notes)
+
+        cases = {"unchanged": None, "written to": written, "replaced": replaced,
+                 "replaced by the same bytes": lambda other: replaced(other, other.read_bytes()), "made a link": linked}
+        for case, change in cases.items():
+            with self.subTest(case=case):
+                self.change_while_packing(change, notes)
+
+    def change_while_packing(self, change, notes: Path):
+        target, other = self.earlier_of_the_other_kind()
+        changed = {}
+
+        def during():
+            if change is not None:
+                change(other)
+                changed["bytes"] = None if other.is_symlink() else other.read_bytes()
+
+        status, out, err = self.packed_in_process(target, during)
+        self.assertEqual(status, 0, out + err)
+        self.assert_the_new_pair(target)
+        self.assertNotIn("W-CARD-CLEANUP", err)
+        self.assertEqual(list(other.parent.glob(".mdk-previous-*")), [])
+        if change is None:
+            self.assertFalse(os.path.lexists(other), "the unchanged earlier file stayed")
+            self.assertIn(f"removed  {other.parent.resolve() / other.name}", out)
+            return
+        self.assertNotIn("removed  ", out)
+        if changed["bytes"] is None:
+            self.assertEqual((other.is_symlink(), os.readlink(other)), (True, str(notes)))
+            self.assertEqual(notes.read_bytes(), b"the user's own notes")
+        else:
+            self.assertEqual(other.read_bytes(), changed["bytes"])
+
+    def test_a_changed_earlier_file_whose_name_is_taken_meanwhile_is_kept_beside_it(self):
+        """A changed earlier file is put back under its name only while the
+        name is free, and never over what took it. When it cannot be put
+        back (the name taken again, or a file system without hard links),
+        both stay: the newcomer under the name, the earlier file in its own
+        folder in build/, which outlives the pack, and the warning says
+        where."""
+        refusals = {"the name taken again": None, "no hard links": OSError(errno.EPERM, "Operation not permitted"),
+                    "no hard links of that kind": NotImplementedError("link: follow_symlinks unavailable")}
+        for case, refusal in refusals.items():
+            with self.subTest(case=case):
+                self.changed_and_not_put_back(refusal)
+
+    def changed_and_not_put_back(self, refusal):
+        """The earlier file is written to just as it is moved aside to be
+        removed, so that the look there finds it changed. `refusal` is what
+        linking it back under its name then raises; with none, the name has
+        been taken again by then."""
+        target, other = self.earlier_of_the_other_kind()
+        expected = other.read_bytes() + b"a session's writes"
+        rename = Path.rename
+
+        def renamed(path, to):
+            aside = Path(path).name == other.name and ".mdk-previous-" in str(to)
+            if aside:
+                with open(path, "ab") as file:
+                    file.write(b"a session's writes")
+            moved = rename(path, to)
+            if aside and refusal is None:
+                other.write_bytes(b"a newcomer")
+            return moved
+
+        link = patch.object(pack.os, "link", side_effect=refusal) if refusal is not None else contextlib.nullcontext()
+        with patch.object(Path, "rename", renamed), link:
+            status, out, err = self.packed_in_process(target)
+        self.assertEqual(status, 0, out + err)
+        self.assert_the_new_pair(target)
+        kept = list(other.parent.glob(f".mdk-previous-*/{other.name}"))
+        self.assertEqual(len(kept), 1, err)
+        self.assertEqual(kept[0].read_bytes(), expected)
+        self.assertIn("W-CARD-CLEANUP", err)
+        self.assertIn(str(kept[0].parent.resolve() / other.name), err)
+        if refusal is None:
+            self.assertEqual(other.read_bytes(), b"a newcomer")
+        else:
+            self.assertFalse(os.path.lexists(other))
+
+    def test_an_earlier_record_that_cannot_be_read_with_certainty_removes_nothing(self):
+        """The earlier record is what names the file to remove: nested deeper
+        than Python reads, not JSON, or a pipe (never waited on), it names
+        nothing, the earlier file stays, and the pack stands with nothing of
+        its own left over."""
+        for case in ("nested 4096 deep", "not JSON", "a pipe"):
+            with self.subTest(case=case):
+                target, other = self.earlier_of_the_other_kind()
+                before = checks.sha256_file(other)
+                record = target / "build" / "hello-mun.card.json"
+                if case == "a pipe":
+                    record.unlink()
+                    os.mkfifo(record)
+                else:
+                    record.write_text("[" * 4096 + "0" + "]" * 4096 if case == "nested 4096 deep" else "{",
+                                      encoding="utf-8")
+                done = self.mdk("pack", "--project", str(target), timeout=300)
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
+                self.assert_the_new_pair(target)
+                self.assertEqual(checks.sha256_file(other), before)
+                self.assertNotIn("removed  ", done.stdout)
+
+    def files_in(self, folder: Path):
+        """Every entry of a build folder by name: a file by its SHA-256, anything else as such."""
+        return {path.name: checks.sha256_file(path) if path.is_file() else "not a file" for path in folder.iterdir()}
+
     def test_the_card_tool_s_refusal_is_passed_on(self):
         target = self.project_copy()
         (target / "build" / "content" / "big.bin").write_bytes(b"\xa5" * (70 * 1024 * 1024))   # more than the card holds
@@ -263,6 +535,100 @@ class Pack(Scratch):
         self.assertEqual(done.returncode, 1)
         self.assertIn("W-CARD-SIZE", done.stdout)
         self.assertIn("E-CARD-TOOL", done.stderr)
+
+
+class EarlierFileOfTheOtherKind(Scratch):
+    """The look at the earlier pack's file of the other kind and its
+    removal, on small files: no sample, no MUN OS tool."""
+
+    def found(self, data=b"an earlier image"):
+        earlier, target, record = (self.scratch / name for name in ("play.img", "play.mun", "play.card.json"))
+        earlier.write_bytes(data)
+        record.write_text(json.dumps({"image": earlier.name, "image_sha256": hashlib.sha256(data).hexdigest()}),
+                          encoding="utf-8")
+        return earlier, target, record
+
+    def test_only_a_record_read_with_certainty_names_a_file_to_remove(self):
+        earlier, target, record = self.found()
+        self.assertEqual(pack._superseded(record, target).path, earlier)              # the control
+        good = record.read_text(encoding="utf-8")
+        readings = {
+            "nested 4096 deep": lambda: record.write_text("[" * 4096 + "0" + "]" * 4096, encoding="utf-8"),
+            "not JSON": lambda: record.write_text("{", encoding="utf-8"),
+            "too long": lambda: record.write_text(good[:-1] + " " * (2 * 1024 * 1024) + "}", encoding="utf-8"),
+            "another file named": lambda: record.write_text(good.replace("play.img", "other.img"), encoding="utf-8"),
+            "other bytes": lambda: earlier.write_bytes(b"changed"),
+            "the record a link": lambda: (record.rename(self.scratch / "real.json"), record.symlink_to("real.json")),
+            "the file a link": lambda: (earlier.rename(self.scratch / "real.img"), earlier.symlink_to("real.img")),
+        }
+        for case, make in readings.items():
+            with self.subTest(case=case):
+                for path in self.scratch.iterdir():
+                    path.unlink()
+                earlier, target, record = self.found()
+                make()
+                self.assertIsNone(pack._superseded(record, target))
+
+    def test_a_pipe_for_a_record_is_never_waited_on(self):
+        earlier, target, record = self.found()
+        record.unlink()
+        os.mkfifo(record)
+        answer = []
+        looking = threading.Thread(target=lambda: answer.append(pack._superseded(record, target)), daemon=True)
+        looking.start()
+        looking.join(20)
+        self.assertFalse(looking.is_alive(), "reading a pipe as the record waited for a writer")
+        self.assertEqual(answer, [None])
+
+    def test_a_change_at_the_last_moment_keeps_the_file(self):
+        """The file changed just as it is moved aside to be removed: written
+        to, replaced (also by the same bytes) or made a link, it is back
+        under its name as it is then. The unchanged file is removed."""
+        for case in ("unchanged", "written to", "replaced", "replaced by the same bytes", "made a link"):
+            with self.subTest(case=case):
+                for path in self.scratch.iterdir():
+                    shutil.rmtree(path) if path.is_dir() and not path.is_symlink() else path.unlink()
+                self.changed_as_it_is_moved(case)
+
+    def changed_as_it_is_moved(self, case: str):
+        earlier, target, record = self.found()
+        found = pack._superseded(record, target)
+        rename = Path.rename
+
+        def renamed(path, to):
+            if Path(path) == earlier:
+                if case == "written to":
+                    with open(earlier, "ab") as file:
+                        file.write(b" and more")
+                elif case.startswith("replaced"):
+                    incoming = self.scratch / "incoming"
+                    incoming.write_bytes(b"an earlier image" if case.endswith("same bytes") else b"another")
+                    incoming.replace(earlier)
+                elif case == "made a link":
+                    earlier.unlink()
+                    earlier.symlink_to("missing")
+            return rename(path, to)
+
+        out, err = io.StringIO(), io.StringIO()
+        with patch.object(Path, "rename", renamed), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+            pack._drop_superseded(found)
+        self.assertEqual(err.getvalue(), "")
+        self.assertEqual(list(self.scratch.glob(".mdk-previous-*")), [])
+        if case == "unchanged":
+            self.assertFalse(os.path.lexists(earlier))
+            self.assertIn("removed  ", out.getvalue())
+        elif case == "made a link":
+            self.assertEqual(os.readlink(earlier), "missing")
+        else:
+            expected = {"written to": b"an earlier image and more", "replaced": b"another",
+                        "replaced by the same bytes": b"an earlier image"}[case]
+            self.assertEqual(earlier.read_bytes(), expected)
+
+    def test_mdk_pack_imports_on_its_own(self):
+        done = subprocess.run(  # nosec B603: this Python, no shell, a fixed import
+            [sys.executable, "-c", "import mdk.pack"], capture_output=True, text=True,
+            env=dict(os.environ, PYTHONPATH=str(ROOT / "tools" / "mdk")))
+        self.assertEqual(done.returncode, 0, done.stderr)
 
 
 if __name__ == "__main__":

@@ -18,7 +18,7 @@ simulator cannot tell you is said at the end.
   command (Docker Desktop, OrbStack, Colima, or Docker itself on Linux).
   The game is built for the console inside it, and on a computer that is not
   ARM64 Linux it runs there too.
-- For a disk image (step 6): e2fsprogs 1.47 or later (macOS: `brew install
+- To pack the game (step 6): e2fsprogs 1.47 or later (macOS: `brew install
   e2fsprogs`).
 - For a Godot game: `curl` (and `unzip` for Godot 4), and the Godot editor of
   that version to work on your game afterwards. The steps here do not open
@@ -89,7 +89,7 @@ engines/godot/template/build.sh      # once: the engine, built for MUN
 `game/` is a Godot 4 project that draws with Vulkan through a display
 server. **This is a beta**: MUN OS has proposed the runtime profile it needs
 and has not accepted it. You can build, check and simulate the game today;
-no disk can be made for it yet, and `mdk new` says so before anything else.
+no image of it can be made yet, and `mdk new` says so before anything else.
 
 `mdk new` ends by printing the commands of the next step, written for where
 your project is. The project's own `README.md` has them too.
@@ -126,7 +126,7 @@ With Godot 3 or Godot 4:
 ../mdk sim --container --env "MUN_HELLO_SCRIPT=up save wait quit"
 ```
 
-The first session starts from a disk with no save (`--fresh`). Among its
+The first session starts with no save (`--fresh`). Among its
 lines:
 
 ```text
@@ -146,15 +146,17 @@ That is the whole contract of a save: the game asks, the console writes it
 and confirms, and the next session reads it. The game's own lines start with
 the sample's name (`hello-mun`); the code is yours now, that name included.
 
-## 6. Make the disk
+## 6. Pack the game
 
 For a game in C or with Godot 3:
 
 ```sh
-../mdk pack         # build/star-well.img, and a record of what is in it
+../mdk pack         # build/star-well.mun (or .img), and a record of what is in it
 ```
 
-The image is made and read back by MUN OS's own tool. For a Godot 4 project
+It is made and read back by MUN OS's own tool, as the file the MUN OS in
+use reads: the game package `build/star-well.mun` where it reads them, and
+the disk image `build/star-well.img` with v0.1.0-dev.5. For a Godot 4 project
 `mdk pack` answers `E-PROFILE-BETA` and makes nothing: that is the beta's
 limit, not a fault of your game.
 
@@ -168,7 +170,7 @@ The first session above was a clean start on purpose. From now on:
 ../mdk sim --container
 ```
 
-Without `--fresh` the simulated disk (`build/sim-card`) keeps your save from
+Without `--fresh` the simulated save storage (`build/sim-card`) keeps your save from
 one session to the next, as a console's does; `--fresh` empties it to start
 again. Without `MUN_HELLO_SCRIPT` nobody plays for you: the game runs until
 it leaves or you stop it (Ctrl-C), and in the build environment it has no
@@ -180,7 +182,7 @@ With Godot 3, once your game has pictures, sounds or fonts, its pack is
 exported by the Godot editor, not by the devkit: export it (Project > Export
 > Export PCK/Zip) to a file outside `build/`, for example `export/game.pck`,
 and name it in `mun-project.toml` with `run = "make PCK=export/game.pck"`.
-Every `../mdk build` then copies that file into the disk's content, and
+Every `../mdk build` then copies that file into the game's content, and
 `check`, `sim` and `pack` use it; your exported file is never changed.
 Export again whenever the game changes, then build.
 
@@ -190,7 +192,7 @@ Export again whenever the game changes, then build.
 | --- | --- | --- | --- |
 | Builds for a console, passes `mdk check` | yes | yes | yes, with the beta warning |
 | Runs, saves and restores in the simulator | yes | yes | yes |
-| Disk image | yes | yes | not yet |
+| Game package (or disk image) | yes | yes | not yet |
 | On a console | not shown by this page | not shown by this page | not shown by this page |
 
 The simulator draws with software, and in these steps the C game runs with
@@ -205,4 +207,6 @@ fast a console runs it, nor what its GPU and drivers do.
 - Saves from C: the [README](../README.md#saves-from-c). Godot:
   [engines/godot3](../engines/godot3/README.md) and
   [engines/godot](../engines/godot/README.md).
+- Try the package in MUN OS's virtual console, or on a console whose
+  library is enabled: the [README](../README.md#from-nothing-to-a-saved-game).
 - Every code `mdk` can answer with: [errors.md](errors.md).

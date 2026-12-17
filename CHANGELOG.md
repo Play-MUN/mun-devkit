@@ -23,7 +23,7 @@ the README's [status](README.md#status).
   that never ended under Wayland, and the devkit's hardening. The sample is
   a project with an export preset, and `mdk build` exports its pack with the
   pinned editor. A Godot 4 game needs a display server, so the sample names
-  the beta profile below and no disk is made for it.
+  the beta profile below and no image of the game is made for it.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 
@@ -55,7 +55,8 @@ the README's [status](README.md#status).
 
 - The devkit's pages, the samples' screens and the client's header no
   longer say "Game Card" or "MUN Disk": a game is called by its title, its
-  file by what it is (with this MUN OS, the image `mdk pack` writes), and
+  file by what it is (the game package `NAME.mun`, or with v0.1.0-dev.5
+  the image `NAME.img`), and
   the samples say "PROGRESS SAVED" and "PROGRESS RESTORED". The technical
   names stay: `[card]`, `MUN_CARD_ID`, `mun-card`, `NAME.card.json` and the
   error codes.
@@ -63,13 +64,26 @@ the README's [status](README.md#status).
 - A project's directory saves and its Shape package go on the card. The
   Shape package is the copy that was checked, compared byte for byte on the
   image.
-- A pack that is refused or fails leaves the last disk and its record as
-  they were (`E-CARD-WRITE` when the record cannot follow the disk). A
-  disk path held by a folder or a link is refused before anything moves,
+- A pack that is refused or fails leaves the last image and its record as
+  they were (`E-CARD-WRITE` when the record cannot follow the image). An
+  image path held by a folder or a link is refused before anything moves,
   and left as it is (`E-CARD-WRITE`).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
-- `mdk pack` makes no disk for a beta profile (`E-PROFILE-BETA`).
+- `mdk pack` makes no image for a beta profile (`E-PROFILE-BETA`).
+- With a MUN OS whose card tool writes game packages, `mdk pack` makes
+  `build/NAME.mun`, the file a console reads from its library, and the
+  record names it. A project name the console's rule refuses is refused
+  before anything is written, with one that would do (`E-PACKAGE-NAME`).
+  With v0.1.0-dev.5 it makes the disk image `build/NAME.img`, the same bytes
+  as before. `mdk new` prints, and writes in the project's README, the file
+  of the MUN OS in use. A project packed with one revision and then with the
+  other keeps one image: the earlier file of the other kind is removed once
+  the new pair is in place, only if it is still, as it is removed, the file
+  the earlier record names, with its bytes. One that changed meanwhile
+  stays, under its name or, when the name is taken again, in
+  `build/.mdk-previous-*` (`W-CARD-CLEANUP`); an earlier record that cannot
+  be read with certainty removes nothing.
 - `mdk pack` reads the image back as a console would, and refuses one that
   is not the game it asked for: another kind than a game, not runnable,
   another identity, version or profile, or an entry that is not the
@@ -101,6 +115,8 @@ the README's [status](README.md#status).
   give of the saves (`notes`).
 - `--fresh` gives up the earlier save only once the game has started, and
   says so when the save cannot be set aside.
+- `mdk sim --help` and `docs/errors.md` name every reason a session that
+  ended well still ends with status 4.
 
 ### C client
 
@@ -113,7 +129,22 @@ the README's [status](README.md#status).
 
 - `mdk os reference` records a revision of MUN OS that is not released, on
   one computer, and `MDK_OS_REFERENCE=development` checks against it as
-  strictly as against the published pin. The pin is still v0.1.0-dev.5.
+  strictly as against the published pin.
+- The devkit is checked against MUN OS v0.1.0-dev.6, a development
+  revision on MUN OS's `dev` branch not yet tagged as a release
+  (`mun-os.lock.json`), whose card tool writes game packages. The game's own
+  menu and the front display that revision defines are not in the devkit
+  yet: `mdk` refuses their tables, and a game made with it is offered Play
+  alone. The simulator repeats that
+  console's sentences for a save it refuses or a damaged one: it now says
+  "tarjeta" where v0.1.0-dev.5 said "Game Card". The codes are unchanged.
+- `mdk doctor` and `mdk os` name the MUN OS revision they find by its exact
+  tag, or by its commit when no tag names it.
+- The README links MUN OS's pages on its `dev` branch, where v0.1.0-dev.6
+  is prepared, the library's among them, and says how to try a game in
+  MUN OS's virtual console with either revision, and on a console whose
+  library is enabled: there the save is kept by the package's edition, so
+  a package whose game changed starts without saves.
 
 ### Development
 

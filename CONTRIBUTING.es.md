@@ -106,7 +106,7 @@ engines/godot3/template/build.sh   # la compilación del motor Godot 3 para MUN 
 engines/godot/template/build.sh    # la compilación del motor Godot 4 para MUN (unos minutos)
 make dev-tools              # los analizadores fijados, en .local/venv
 make check-full             # todas las pruebas; la que no puede ejecutarse falla
-make analyse                # pyflakes y bandit
+make analyse                # pyflakes, ruff y bandit
 ```
 
 Los pull requests ejecutan `make check` en Linux y macOS y

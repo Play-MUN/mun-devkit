@@ -84,6 +84,19 @@ class InheritedGitVariables(Scratch):
         self.assertEqual(found["differences"], ["tools/mun-card has uncommitted changes"])
         self.assertEqual(self.snapshot(), self.before, "the decoy changed")
 
+    def test_a_revision_is_named_by_its_exact_tag_or_by_its_commit(self):
+        """Never by the nearest earlier tag and a distance
+        (v0.0.0-dev.1-1-g…): beside the release the lock names, that reads
+        as a second version."""
+        pinned = {"release": "v0.0.0-dev.2 development revision", "commit": "0" * 40, "files_sha256": {},
+                  "trees": {"tools/mun-card": git(self.checkout, "rev-parse", "HEAD:tools/mun-card")}}
+        git(self.checkout, "tag", "v0.0.0-dev.1")
+        with mock.patch.object(osrepo, "lock", return_value=pinned):
+            self.assertEqual(osrepo.identity(self.checkout)["describe"], "v0.0.0-dev.1")
+            git(self.checkout, "commit", "-q", "--allow-empty", "-m", "second")
+            later = git(self.checkout, "rev-parse", "HEAD")
+            self.assertEqual(osrepo.identity(self.checkout)["describe"], later[:12])
+
     def test_only_the_variables_that_point_git_at_a_repository_are_dropped(self):
         with mock.patch.dict(os.environ, {"MDK_KEPT": "1", "GIT_TERMINAL_PROMPT": "0"}):
             environment = osrepo._git_environment()

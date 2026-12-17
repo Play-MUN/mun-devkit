@@ -101,7 +101,7 @@ class GodotProbe(unittest.TestCase):
     def test_a_refusal_reaches_the_game_with_the_console_s_code(self):
         record, log = self.session("up save wait quit", "--fail", "no_space")
         self.assertEqual(record["result"], "exited")
-        self.assertIn("save not confirmed: refused (no_space) No hay espacio en la Game Card", log)
+        self.assertIn("save not confirmed: refused (no_space) No hay espacio en la tarjeta", log)
         self.assertFalse((self.save / "save.json").exists())
 
     def test_a_save_the_console_could_not_attend_then_one_it_did(self):
@@ -299,7 +299,7 @@ class GodotCard(unittest.TestCase):
             capture_output=True, text=True, timeout=300)
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("E-PROFILE-BETA", done.stdout + done.stderr)
-        self.assertEqual(list((self.project / "build").glob("*.img")), [])
+        self.assertEqual([*(self.project / "build").glob("*.img"), *(self.project / "build").glob("*.mun")], [])
 
 
 @needs(built())

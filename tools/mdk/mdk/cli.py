@@ -9,7 +9,8 @@
     mdk new NAME        start a project from the native sample
     mdk build           build the project inside that environment
     mdk check           inspect the build against its runtime profile
-    mdk pack            make the card image with MUN OS's card tool, and record it
+    mdk pack            make the game's image (NAME.mun, or NAME.img with v0.1.0-dev.5)
+                        with MUN OS's card tool, and record it
     mdk sim             run the game in the session simulator
 
 Run it in a project directory (one with mun-project.toml), or name one with
@@ -52,7 +53,7 @@ def cmd_doctor(args) -> int:
                 tool = image.find_tool(name)
                 rows.append(("ok", name, f"{image.tool_version(tool)} ({tool})"))
         except Exception as exc:  # the card tool raises its own error type
-            rows.append(("MISSING", "e2fsprogs", f"{exc}; needed to make cards (macOS: brew install e2fsprogs)"))
+            rows.append(("MISSING", "e2fsprogs", f"{exc}; needed to make the game's image (macOS: brew install e2fsprogs)"))
             missing = True
     except MdkError as exc:
         rows.append(("MISSING", "MUN OS tools", exc.message + " " + exc.remedy.splitlines()[0]))
@@ -238,20 +239,21 @@ def parser() -> argparse.ArgumentParser:
                         + " (default: c)")
     p.add_argument("--directory", metavar="DIR", help="where to make it (default: ./NAME)")
     p.add_argument("--title", help="the game's title on the card (default: from the name)")
-    p.add_argument("--id", dest="card_id", metavar="ID", help="card.id, which names the save (default: game.NAME)")
+    p.add_argument("--id", dest="card_id", metavar="ID", help="card.id, which names the save (default: game.NAME, without the hyphens of NAME)")
     p = command("env", cmd_env, "the SDK build environment")
     p.add_argument("action", choices=("build", "info"))
     command("build", cmd_build, "build the project inside the SDK environment")
     p = command("check", cmd_check, "inspect the build against its runtime profile")
     p.add_argument("--json", action="store_true")
-    command("pack", cmd_pack, "make the card image and record it")
+    command("pack", cmd_pack, "make the game's image (NAME.mun or NAME.img) and record it")
     p = command("sim", cmd_sim, "run the game in the session simulator")
     p.epilog = ("exit status: 0 the game exited with 0 and everything asked of the simulator was done; "
                 "1 no session was run (an error, on standard error); "
                 "3 the game failed, crashed or had to be killed; "
                 "4 the game ended well but its display server was lost, a picture or a loss of the display "
-                "that was asked for was not done, or the files of a game with directory saves were not copied "
-                "(docs/errors.md)")
+                "that was asked for was not done, the simulator could not tell that every process of the game "
+                "ended or did not see the save service stop, or the files of a game with directory saves were "
+                "not copied (docs/errors.md)")
     p.add_argument("--container", action="store_true",
                    help="run inside the SDK environment (for an AArch64 Linux build on another host)")
     p.add_argument("--stop-after", type=float, metavar="SECONDS",

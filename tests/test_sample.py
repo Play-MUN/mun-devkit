@@ -114,7 +114,7 @@ class Sample(unittest.TestCase):
         record, log = self.session("up up save wait quit", "--fail", "no_space")
         self.assertEqual(record["result"], "exited")
         self.assertEqual(record["saves"], [{"ok": False, "code": "no_space"}])
-        self.assertIn("save not confirmed: refused (no_space) No hay espacio en la Game Card", log)
+        self.assertIn("save not confirmed: refused (no_space) No hay espacio en la tarjeta", log)
         self.assertIn("saves confirmed 1", log)                  # the count of confirmed saves did not move
         self.assertEqual(hashlib.sha256((SAVE / "save.json").read_bytes()).hexdigest(), before)
 

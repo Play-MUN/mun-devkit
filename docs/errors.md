@@ -28,7 +28,7 @@ fails if `mdk` can say a code that is not here.
 | --- | --- |
 | `E-PROJECT` | `mun-project.toml` is missing, or has a key or a value `mdk` does not understand |
 | `E-PROFILE` | The runtime profile named is not one `mdk` or this MUN OS knows |
-| `W-PROFILE-BETA` | The profile named is a beta: MUN OS has proposed it and not accepted it. What it promises may change, and no disk can be made for it yet |
+| `W-PROFILE-BETA` | The profile named is a beta: MUN OS has proposed it and not accepted it. What it promises may change, and no image of the game can be made for it yet |
 | `E-CARD-ID`, `E-CARD-TITLE`, `E-CARD-VERSION` | The identifier, title or version is not one a console accepts. A version is judged by the MUN OS in use: after v0.1.0-dev.5 one longer than it carries is refused, with the two lengths, and never shortened |
 | `E-NEW-NAME`, `E-NEW-EXISTS` | `mdk new`: the name cannot be a project's; or the destination is not a folder, is not empty, or something appeared in it while the project was being made. An existing empty folder is filled and kept as it is; nothing that was already there, or that arrives while the project is being made, is ever replaced or removed |
 | `E-NEW-WRITE` | `mdk new`: the project could not be written (no permission, no room, a folder that went away). Nothing of the attempt is left and the same command can be given again, unless someone edited, saved over or added a file there meanwhile: that is kept as it is, and the message names it |
@@ -55,12 +55,12 @@ fails if `mdk` can say a code that is not here.
 | `E-HARDEN-BUILD` | A compile command lacks one of the devkit's options |
 | `W-HARDEN-BUILD` | `mdk` did not see the compile commands, so it cannot vouch for the option that leaves no mark in a program |
 
-## The content and the disk
+## The content and the game's image
 
 | Code | When |
 | --- | --- |
 | `E-CONTENT` | The content folder does not exist, or the profile has no content |
-| `E-CONTENT-LINK` | The content holds a symbolic link; a disk holds files and folders only |
+| `E-CONTENT-LINK` | The content holds a symbolic link; the game's image holds files and folders only |
 | `E-CONTENT-ENTRY` | The content already has a file with the entry's name |
 | `E-DEVKIT-LOCK` | The project's `mun-devkit.lock.json` is there and cannot be read (a link whose target is missing is one such), is not the JSON object `mdk new` writes, or names an engine `mdk` does not know. That file says which kind of project this is, and so what is checked of its data; `mdk check` and `mdk pack` do not guess. A project with no such file, or with no `engine` in it, is taken for a program in C, as before engines were recorded |
 | `E-SAVES` | `[saves]` in `mun-project.toml` is not a declaration of directory saves a console accepts. The four keys go together and are judged by the rule MUN OS reads a card's manifest with; the message carries its code |
@@ -68,13 +68,14 @@ fails if `mdk` can say a code that is not here.
 | `W-SHAPE-PARTIAL` | With `card.shape_partial = true`: a console would use the package in part or not at all, and the card is made with what is used. The remark lists what is dropped |
 | `E-GODOT-PACK` | A Godot 3 project's `game.pck`, as it stands in the content, is not a pack the engine would start a game from: missing, empty, another kind of file, cut short, exported by a newer Godot or by Godot 4, or without the project's settings. Looked at by `mdk check` and so by `mdk pack`, also when the file changed after the build, for a project whose `mun-devkit.lock.json` says `"engine": "godot3"` (as `mdk new --engine godot3` writes it); never because of a file's name. It reads no resource: a pack that passes can still lack what the game loads |
 | `W-CODE` | The content holds program code; a console never runs or loads anything from there |
-| `W-CARD-SIZE` | The entry and content nearly fill the disk's size |
-| `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no released MUN OS can read a disk made for it |
-| `E-CHECK` | `mdk pack` did not make the disk because the checks do not pass |
-| `E-CARD-TOOL` | MUN OS's own tool refused to make the disk; its reason is printed |
-| `E-CARD-INVALID` | The disk was made and a console would refuse it, or would read it as something other than the game asked for (another kind than a game, not runnable, another identity, version or profile, or an entry that is not the checked build), or it changed while MUN OS's card tool was reading it back. The first two are a defect of the MUN OS tools in use or of the devkit: please report it. The last disk and its record are left as they were |
-| `E-CARD-WRITE` | The disk was made and checked, and it or its record could not be put in place in `build/`. The earlier disk is brought back; if even that fails, the message says where the earlier disk, or the new one, is. A disk path held by something other than a file (a folder, a link) is refused before anything moves, and left as it is |
-| `W-CARD-CLEANUP` | The new image and its record are in place and the pack succeeded, but the previous image could not be removed: the remark says where it is. Check it before deleting it |
+| `W-CARD-SIZE` | The entry and content nearly fill the image's size |
+| `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no released MUN OS can read an image made for it |
+| `E-CHECK` | `mdk pack` did not make the game's image because the checks do not pass |
+| `E-PACKAGE-NAME` | `mdk pack`, with a MUN OS that writes game packages: the project's name, as `NAME.mun`, is not a name the console's library reads. The rule is MUN OS's, asked of its card tool; the message says why, and gives a name that would do. Nothing is written |
+| `E-CARD-TOOL` | MUN OS's own tool refused to make the game's image; its reason is printed |
+| `E-CARD-INVALID` | The image was made and a console would refuse it, or would read it as something other than the game asked for (another kind than a game, not runnable, another identity, version or profile, or an entry that is not the checked build), or it changed while MUN OS's card tool was reading it back. The first two are a defect of the MUN OS tools in use or of the devkit: please report it. The last image and its record are left as they were |
+| `E-CARD-WRITE` | The image was made and checked, and it or its record could not be put in place in `build/`. The earlier image is brought back; if even that fails, the message says where the earlier image, or the new one, is. An image path held by something other than a file (a folder, a link) is refused before anything moves, and left as it is |
+| `W-CARD-CLEANUP` | The new image and its record are in place and the pack succeeded, but the previous image could not be removed: the one at the same path, or the previous pack's file of the other kind (`.img` or `.mun`, made with another MUN OS revision). Also when that file changed while the pack ran and could not be put back under its name (the name was taken again, or the file system has no hard links): it is then kept in a folder of its own in `build/`, `.mdk-previous-*`. The remark says where it is. Check it before deleting it |
 
 ## A session in the simulator
 
@@ -98,7 +99,7 @@ fails if `mdk` can say a code that is not here.
 | 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done |
 | 1 | The session was not run: a project, an option or a destination was refused before the game started (one of the errors above), or the simulator itself could not start |
 | 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3 |
-| 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, or the simulator could not trigger the requested display loss |
+| 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, the simulator could not trigger the requested display loss, could not tell that every process of the game ended (`E-SIM-PROCESSES`) or did not see the save service stop (`E-SIM-SAVE-SERVICE`), or the files of a game with directory saves were not copied (`E-SIM-NOT-SAVED`) |
 
 `mdk sim --json` gives each of these apart. Standard output is that one
 JSON value, or nothing when no session was run (status 1; the error is on

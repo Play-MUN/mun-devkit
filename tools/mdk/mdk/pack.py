@@ -1,17 +1,20 @@
 # Copyright 2026 Iván Moreno Mendoza
 # SPDX-License-Identifier: Apache-2.0
 
-"""Make a card image of a project with MUN OS's own card tool, and record
-what went into it.
+"""Make a project's game package, or its disk image, with MUN OS's own card
+tool, and record what went into it.
 
 mdk does not write a manifest or build a file system: `mun-card create` does,
 with the validator the console runs, and `mun-card inspect` reads the result
 back the way a console would. mdk adds the checks before, and a record after.
 
-The disk is made and read back in a folder of its own beside the place it
-goes (`build/.mdk-pack-*`, on the same file system), and put there, with its
-record, only once it is the card that was checked: a pack that is refused or
-fails leaves the last disk and its record as they were."""
+What it makes is the one the MUN OS in use reads: the game package
+`build/NAME.mun` when its card tool writes them, the disk image
+`build/NAME.img` otherwise (up to v0.1.0-dev.5). Either is made and read
+back in a folder of its own beside the place it goes (`build/.mdk-pack-*`,
+on the same file system), and put there, with its record
+(`build/NAME.card.json`), only once it is the card that was checked: a pack
+that is refused or fails leaves the last one and its record as they were."""
 
 import hashlib
 import json
@@ -22,7 +25,7 @@ import subprocess  # nosec B404: runs MUN OS's card tool from the pinned checkou
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, NamedTuple, Optional
 
 from . import __version__, checks, osrepo
 from .errors import MdkError
@@ -41,28 +44,32 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
     report = checks.check_project(project, mun_os, snapshot)
     print(checks.render(report))
     if not report["ok"]:
-        raise MdkError("E-CHECK", "The card was not made: the build does not pass mdk's checks.",
+        raise MdkError("E-CHECK", "The game's image was not made: the build does not pass mdk's checks.",
                        "Fix the errors above and run `mdk pack` again.")
     if project.profile["stage"] != "accepted":
-        raise MdkError("E-PROFILE-BETA", f"No disk can be made for the profile {project.profile['profile']} yet: "
+        raise MdkError("E-PROFILE-BETA", f"No image of the game can be made for the profile {project.profile['profile']} yet: "
                        f"{project.profile['status']}.",
-                       "Build, check and simulate against it meanwhile; the disk comes when a released MUN OS has it.")
+                       "Build, check and simulate against it meanwhile; the image comes when a released MUN OS has it.")
+    target = output_file(project, mun_os)
     project.output.mkdir(parents=True, exist_ok=True)
     record_path = project.output / f"{project.name}.card.json"
     work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output)))
     aside = work / "earlier"
     try:
-        made = work / project.image.name
+        superseded = _superseded(record_path, target)
+        made = work / target.name
         record = _create(project, mun_os, report, made, snapshot)
         written = work / record_path.name
         written.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-        _put_in_place(made, written, project.image, record_path, aside)
+        _put_in_place(made, written, target, record_path, aside)
     finally:
         # Gone with the pack, unless it holds the earlier disk: one that could not be put back (the error
         # says so) or not removed once the new pair was in place (the W-CARD-CLEANUP remark says so).
         if not os.path.lexists(aside):
             shutil.rmtree(work, ignore_errors=True)
-    print(f"card     {project.image}")
+    if superseded is not None:
+        _drop_superseded(superseded)
+    print(f"{'package' if target.suffix == '.mun' else 'card':<8} {target}")
     print(f"         sha256 {record['image_sha256']}")
     print(f"         a console reads it as: {record['card']['title']} ({record['card']['id']}) "
           f"v{record['card']['version']}, {record['card']['profile']}, entry {record['card']['entry']}")
@@ -72,6 +79,151 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
         print(f"         Shape {record['shape'].get('format')}, {record['shape']['state']}")
     print(f"record   {record_path}")
     return record
+
+
+def output_file(project: Project, mun_os: Path) -> Path:
+    """What `mdk pack` makes of `project` with the MUN OS at `mun_os`: the
+    game package `build/NAME.mun` when that MUN OS's card tool writes them,
+    which it shows by judging the name under the rule the console's library
+    reads; otherwise the disk image `build/NAME.img`. A name the rule
+    refuses is refused here, with one that would do, before anything is
+    written."""
+    judged = osrepo.package_name(mun_os, f"{project.name}.mun")
+    if judged is None:
+        return project.image
+    if not judged["valid"]:
+        suggested = judged.get("suggested")
+        raise MdkError("E-PACKAGE-NAME", f"The game package of this project cannot be called {judged['name']}: "
+                       f"{judged['problem']}.", "Rename the project (`name` under [project] in mun-project.toml) to one "
+                       "the console reads" + (f"; for instance {Path(suggested).stem}." if suggested else "."))
+    return project.output / judged["name"]
+
+
+class _EarlierPack(NamedTuple):
+    """The earlier pack's file of the other kind, as it was found: where it
+    is, what the file system said of it then, and the SHA-256 its record
+    gives, which its bytes had."""
+    path: Path
+    info: os.stat_result
+    digest: str
+
+
+# A record is a few kilobytes; one longer than this is not one mdk wrote.
+_RECORD_MAX_BYTES = 1024 * 1024
+
+
+def _superseded(record_path: Path, target: Path) -> Optional[_EarlierPack]:
+    """The earlier pack's file when it is of the other kind than `target`:
+    the disk image `NAME.img` a MUN OS without game packages made, before a
+    `NAME.mun`, or back. Taken only when the earlier record, a regular file
+    read as it is (never followed through a link, never waited on as a
+    pipe), names it and gives the SHA-256 its bytes have, and when it is a
+    regular file. Evidence that cannot be read with certainty (no record,
+    one too long, not JSON, nested deeper than Python reads, naming another
+    file; a file that is a link or has other bytes) removes nothing."""
+    path = target.with_suffix(".img" if target.suffix == ".mun" else ".mun")
+    try:
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode):
+            return None
+        descriptor = os.open(record_path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        with os.fdopen(descriptor, "rb") as stream:
+            if not stat.S_ISREG(os.fstat(stream.fileno()).st_mode):
+                return None
+            text = stream.read(_RECORD_MAX_BYTES + 1)
+        if len(text) > _RECORD_MAX_BYTES:
+            return None
+        earlier = json.loads(text.decode("utf-8"))
+        if not isinstance(earlier, dict) or earlier.get("image") != path.name:
+            return None
+        digest = earlier.get("image_sha256")
+        if not isinstance(digest, str) or checks.sha256_file(path) != digest:
+            return None
+    except (OSError, ValueError, RecursionError):
+        return None
+    return _EarlierPack(path, info, digest)
+
+
+def _unchanged(earlier: _EarlierPack, now: os.stat_result) -> bool:
+    """Whether `now` describes the very file `earlier` was found as: a
+    regular file, the same one on the same file system, of the same size
+    and last written at the same time."""
+    return (stat.S_ISREG(now.st_mode) and os.path.samestat(earlier.info, now)
+            and earlier.info.st_size == now.st_size and earlier.info.st_mtime_ns == now.st_mtime_ns)
+
+
+def _drop_superseded(earlier: _EarlierPack) -> None:
+    """Remove the earlier pack's file of the other kind once the new image
+    and its record are in place, only if it is still the file that was
+    found. Its name is never removed on the strength of an earlier look:
+    the file is first moved, under its own name, into a folder of its own
+    beside it (`build/.mdk-previous-*`, which no pack empties), and looked at
+    there again (the same file, size and time, and the SHA-256 its record
+    gives). Only then is it removed. A file that changed, was replaced or
+    became a link meanwhile is put back under its name, as a new link to it
+    that never replaces whatever has taken that name since; if that cannot
+    be done (the name is taken, or the file system has no such links), it
+    stays in that folder. Cleanup only: what it cannot finish is a warning
+    (W-CARD-CLEANUP) that says where the file is. Writes through a file
+    already open elsewhere are not seen: two writers at once are not
+    provided for."""
+    path = earlier.path
+    try:
+        if not _unchanged(earlier, path.lstat()):
+            return
+        folder = Path(tempfile.mkdtemp(prefix=".mdk-previous-", dir=str(path.parent)))
+    except FileNotFoundError:
+        return
+    except OSError as exc:
+        _not_removed(path, exc, path)
+        return
+    held = folder / path.name
+    try:
+        path.rename(held)
+    except OSError as exc:
+        _remove_empty(folder)
+        if not isinstance(exc, FileNotFoundError):
+            _not_removed(path, exc, path)
+        return
+    try:
+        same = (_unchanged(earlier, held.lstat()) and checks.sha256_file(held) == earlier.digest
+                and _unchanged(earlier, held.lstat()))
+    except OSError:
+        same = False
+    if same:
+        try:
+            held.unlink()
+        except OSError as exc:
+            _not_removed(path, exc, held)
+            return
+        _remove_empty(folder)
+        print(f"removed  {path} (the previous pack's, made with another MUN OS revision)")
+        return
+    try:
+        os.link(held, path, follow_symlinks=False)
+        held.unlink()
+    except (OSError, NotImplementedError) as exc:
+        print(MdkError("W-CARD-CLEANUP", f"The new image and its record are in place. The previous pack's {path.name} "
+                       f"changed while the pack ran, so it was kept, and it could not be put back at {path} "
+                       f"({getattr(exc, 'strerror', None) or exc}): it is at {held}.",
+                       "Look at it before you delete it or move it back: the record names the new image.").render(),
+              file=sys.stderr)
+        return
+    _remove_empty(folder)
+
+
+def _not_removed(path: Path, exc: OSError, where: Path) -> None:
+    print(MdkError("W-CARD-CLEANUP", f"The new image and its record are in place; the previous pack's {path.name} "
+                   f"could not be removed ({exc.strerror or exc}) and is at {where}.",
+                   "Delete it once you no longer need it: the record names the new image.").render(),
+          file=sys.stderr)
+
+
+def _remove_empty(folder: Path) -> None:
+    try:
+        folder.rmdir()      # only ever an empty folder: anything in it stays, and so does the folder
+    except OSError:
+        pass
 
 
 def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: Path) -> None:
@@ -100,12 +252,12 @@ def _put_in_place(made: Path, written: Path, image: Path, record: Path, aside: P
             elif placed:
                 image.unlink()
         except OSError as again:
-            where = f"the earlier disk is in {aside}" if moved else f"the new disk is at {image} with no record"
-            raise MdkError("E-CARD-WRITE", f"The disk was made and checked, and could not be put in place with its "
+            where = f"the earlier image is in {aside}" if moved else f"the new image is at {image} with no record"
+            raise MdkError("E-CARD-WRITE", f"The image was made and checked, and could not be put in place with its "
                            f"record ({exc.strerror or exc}); undoing that failed too ({again.strerror or again}): "
                            f"{where}.", "Put it back by hand, or remove it, then run `mdk pack` again.") from exc
-        raise MdkError("E-CARD-WRITE", f"The disk was made and checked, and could not be put in place with its "
-                       f"record ({exc.strerror or exc}). The last disk and its record are as they were.",
+        raise MdkError("E-CARD-WRITE", f"The image was made and checked, and could not be put in place with its "
+                       f"record ({exc.strerror or exc}). The last image and its record are as they were.",
                        f"Check that {image.parent} can be written to, then run `mdk pack` again.") from exc
     if moved:
         _drop_earlier(aside)
@@ -136,9 +288,9 @@ def _earlier_disk(image: Path) -> bool:
     except FileNotFoundError:
         return False
     if not stat.S_ISREG(previous.st_mode):
-        raise MdkError("E-CARD-WRITE", f"The disk path {image} holds something other than a file (such as a "
+        raise MdkError("E-CARD-WRITE", f"The image's path {image} holds something other than a file (such as a "
                        "folder or a link); mdk does not replace it.",
-                       f"Move or rename {image.name} in {image.parent}, then run `mdk pack` again: the disk "
+                       f"Move or rename {image.name} in {image.parent}, then run `mdk pack` again: the image "
                        "always goes to build/, named after the project.")
     return True
 
@@ -172,7 +324,7 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
         command, capture_output=True, text=True, check=False)
     print(created.stdout, end="")
     if created.returncode != 0:
-        raise MdkError("E-CARD-TOOL", "MUN OS's card tool refused to make the card.",
+        raise MdkError("E-CARD-TOOL", "MUN OS's card tool refused to make the game's image.",
                        "Its message is above; the codes are listed in MUN OS's docs/game-cards.md.",
                        (created.stderr or created.stdout).strip())
     inspected = subprocess.run(  # nosec B603: this Python and the pinned checkout's card tool, no shell, on the image just made
@@ -196,7 +348,7 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
     tool_line = next((line.strip() for line in created.stdout.splitlines() if line.strip().startswith("mke2fs:")), "")
     record = {
         "format": "mdk-card-record/1",
-        "image": project.image.name,
+        "image": image.name,
         "image_sha256": seen["sha256"],
         "image_bytes": image.stat().st_size,
         "card": {key: seen["card"].get(key) for key in ("id", "title", "version", "kind", "arch", "profile", "entry",

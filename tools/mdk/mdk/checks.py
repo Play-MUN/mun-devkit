@@ -355,7 +355,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
     if project.profile["stage"] != "accepted":
         warnings.append(MdkError(
             "W-PROFILE-BETA", f"The profile {project.profile['profile']} is a beta: {project.profile['status']}.",
-            "Use it to try a build early. What it promises may change, and a disk for it cannot be made "
+            "Use it to try a build early. What it promises may change, and no image of the game can be made for it "
             "until a released MUN OS accepts it."))
     errors += check_saves(project, mun_os)
     shape_errors, shape_warnings, shape = check_shape(project, mun_os, shape_snapshot)
