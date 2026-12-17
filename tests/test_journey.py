@@ -645,7 +645,14 @@ class TwoBuilds(unittest.TestCase):
         self.each_order(made, "star-well")
         self.assertEqual((made / ".gitignore").read_text(encoding="utf-8").splitlines(), ["build/", "build-host/"])
         readme = (made / "README.md").read_text(encoding="utf-8")
-        self.assertIn("make host && MUN_HELLO_WINDOW=1280x720 build-host/star-well", readme)
+        launch = "make host && MUN_CONTENT_DIR=build-host/content MUN_HELLO_WINDOW=1280x720 build-host/"
+        self.assertIn(launch + "star-well", readme)
+        for page in ("docs/first-game.md", "docs/first-game.es.md"):
+            self.assertIn(launch + "star-well", (ROOT / page).read_text(encoding="utf-8"))
+        self.assertIn(launch + "hello-mun", (new.TEMPLATE / "README.md").read_text(encoding="utf-8"))
+        content = made / "build-host" / "content"
+        self.assertEqual((content / "hello.cfg").read_bytes(), (made / "content" / "hello.cfg").read_bytes())
+        self.assertTrue((content / "sounds" / "blip.wav").is_file())
 
 
 class NewProject(unittest.TestCase):

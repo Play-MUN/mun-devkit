@@ -416,7 +416,7 @@ def _fill(directory: Path, destination: Path, card: Tuple[str, str, str], mun_os
     listed = commands(found, engine, mdk_from(destination), mun_os)
     if engine == "c":
         listed.append(("make test", "the game's own logic, on this computer"))
-        listed.append((f"make host && MUN_HELLO_WINDOW=1280x720 build-host/{found.name}",
+        listed.append((f"make host && MUN_CONTENT_DIR=build-host/content MUN_HELLO_WINDOW=1280x720 build-host/{found.name}",
                        "a look at it in a window, on this computer"))
     width = max(len(line) for line, _ in listed)
     (directory / "README.md").write_text(

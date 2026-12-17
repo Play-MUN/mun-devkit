@@ -184,7 +184,7 @@ To see a C game in a window and hear it while you work, build it for your
 own computer, from the project's folder:
 
 ```sh
-make host && MUN_HELLO_WINDOW=1280x720 build-host/star-well
+make host && MUN_CONTENT_DIR=build-host/content MUN_HELLO_WINDOW=1280x720 build-host/star-well
 ```
 
 That program runs outside a session: it can be played, not saved, and it
