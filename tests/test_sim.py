@@ -124,6 +124,25 @@ class FreshCard(Scratch):
         record = sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
         self.assertEqual((record["result"], record["restore"]), ("exited", {"present": False}))
 
+    def test_a_temporary_folder_too_long_for_a_socket_is_an_error_of_mdk_and_the_save_stays(self):
+        """The session's save socket is made under the temporary folder, and
+        a UNIX socket's path has a limit of about a hundred bytes. A folder
+        past it is the developer's setting to change: said as an error with
+        what to do, never as a traceback, and before the game is started."""
+        long = self.scratch / ("t" * 120)
+        long.mkdir()
+        for options in ((), ("--fresh",)):
+            done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+                [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--mun-os", str(MUN_OS),
+                 "--json", "--timeout", str(PATIENCE), *options],
+                capture_output=True, text=True, timeout=600, env=dict(os.environ, TMPDIR=str(long)))
+            with self.subTest(options=options):
+                self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
+                self.assertIn("E-SIM-TEMPORARY", done.stderr)
+                self.assertNotIn("Traceback", done.stderr)
+                self.assertEqual(self.holds(), self.held)
+                self.assertEqual(list(long.iterdir()), [])
+
     def test_a_session_that_begins_starts_from_no_save_and_the_earlier_one_is_gone(self):
         status, record, _ = self.sim("--fresh")
         self.assertEqual((status, record["restore"]), (0, {"present": False}))

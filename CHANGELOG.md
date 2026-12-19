@@ -131,6 +131,9 @@ the README's [status](README.md#status).
 
 ### Simulator
 
+- A temporary folder whose path is too long for the session's save socket
+  is said as an error with what to do (`E-SIM-TEMPORARY`), where `mdk sim`
+  ended in a traceback.
 - `--stop-when ready` stops a session once the game has created the file
   named in `MUN_SIM_READY_FILE`.
 - `--libraries` reports what the game loads while it runs, and what of it
