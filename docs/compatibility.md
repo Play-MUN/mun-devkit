@@ -1,0 +1,64 @@
+# Compatibility with MUN OS
+
+**English** · [Español](compatibility.es.md)
+
+Which MUN OS the devkit works with, what changes with each, and what each
+of its steps does and does not establish. The state of each part of the
+devkit is in the README's [status](../README.md#status).
+
+## The MUN OS in use
+
+`mdk` takes the card format, its validator, the save rules and the card
+tool from a MUN OS checkout and reimplements none of them. So what a
+command does follows the MUN OS it finds, and `mdk` says which one that is
+at each run.
+
+| MUN OS | How the devkit treats it |
+| --- | --- |
+| The revision in `mun-os.lock.json` (a development revision of v0.1.0-dev.6) | The reference: every pull request's checks run against it, strictly |
+| A later revision of MUN OS's `dev` | Works when its tools read as the devkit expects; `mdk` says that it differs from the pin. To hold a computer to one such revision as strictly as to the pin, see [another revision of MUN OS](../README.md#another-revision-of-mun-os) |
+| v0.1.0-dev.5 (released) | Still packed for, with what that release has: see below |
+
+What a game gets from each:
+
+| | v0.1.0-dev.5 | the pinned revision | MUN OS's `dev` after it |
+| --- | --- | --- | --- |
+| What `mdk pack` writes | the disk image `NAME.img` | the game package `NAME.mun` | `NAME.mun` |
+| The game's edition in the record | none: that release names none | yes | yes |
+| A size left out of the project | MUN OS's default, 64 MiB | 64 MiB | fitted to the content, with room for the saves |
+| A game's own menu (`[menu.ID]`) | refused (`E-MENU`): that release has none | yes | yes |
+| Directory saves (`[saves]`) | yes | yes | yes |
+| The content's depth, entries and paths checked by `mdk check` | not stated by that MUN OS, so not checked | not stated, so not checked | checked (`E-CONTENT-BOUNDS`) |
+| Quotation marks in a file's name | packed | refused when the package is read back (`E-CARD-INVALID`); nothing is put in place | packed |
+| The front display | — | not offered by the devkit yet | not offered by the devkit yet |
+
+A package made with one MUN OS is for consoles that run it or a later
+one. A project is not tied to one: the same `mun-project.toml` packs with
+each, and the record beside the package says which made it.
+
+## What each step establishes
+
+| Step | Establishes | Does not |
+| --- | --- | --- |
+| `mdk check` | The entry is a program a console can start, links only what its profile promises, and the project's description passes MUN OS's own rules | Anything about how the game runs |
+| `mdk pack` | MUN OS's tool made the package, read it back whole, and a console would accept it; the record describes those very bytes | That the package was started on a console |
+| `mdk sim` | The game follows the session's contracts: its arguments and folders, saving and restoring, the menu option it was started with, how it ends | The console's sandbox, its memory and task bounds, its devices, its storage, the first picture on a screen ([the bounds](limits.md)) |
+| `mdk sim --container` | The same, with the libraries of the SDK environment and, for a beta profile, a display server and a software renderer | The console's GPU, its driver or its speed |
+| A console | Everything else | |
+
+Nothing the devkit makes has yet been started on a console's hardware.
+What has only been seen on computers is marked as such in the README.
+
+## Engines
+
+| Engine | State | Package |
+| --- | --- | --- |
+| C with SDL2, OpenGL and OpenAL | available | yes |
+| Godot 3, the build `engines/godot3/engine.pin` names | available | yes |
+| Godot 4.7.2 | beta | no |
+| A display server and Vulkan 1.3 (`linux-arm64-wayland-v0`) | beta | no |
+
+Godot 4 and Vulkan stay in beta, and no package is made for them, until
+MUN OS has an accepted runtime profile that gives a game a display server:
+the beta profile is the devkit's own early reading of one. A picture drawn
+by a software Vulkan device in the simulator says nothing about a console.

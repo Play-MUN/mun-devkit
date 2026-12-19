@@ -70,7 +70,9 @@ not have yet: it may change, and no image of the game is made for it.
 | A display server and Vulkan 1.3 (profile `linux-arm64-wayland-v0`, off unless a project names it) | **Beta**: MUN OS does not have this profile yet, in which a game draws through a display server and may use Vulkan 1.3; the devkit has its own early reading of it. A project that names it can be built and checked against that reading, and `mdk sim --container` gives its session a display server of its own (Weston, with no screen) and a software Vulkan device: `samples/hello-vulkan` and the Godot 4 sample draw there, and the display server's own screenshot shows it. `mdk pack` refuses it (`E-PROFILE-BETA`). OpenGL and the profiles a released MUN OS has are unchanged | A console's GPU, its driver and its speed: nothing about them is known from this |
 | Other engines | Nothing yet | |
 
-What changed, and when, is in the [changelog](CHANGELOG.md).
+What changed, and when, is in the [changelog](CHANGELOG.md). Which MUN OS
+the devkit works with, and what each of its steps establishes, is in
+[compatibility with MUN OS](docs/compatibility.md).
 
 The runtime profiles are MUN OS's and are provisional there: its documents
 say they are measured in virtual machines only.
