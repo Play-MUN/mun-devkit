@@ -129,7 +129,7 @@ The same export from a terminal, from the project's folder:
 godot --no-window --path game --export-pack "Linux/X11" ../export/game.pck
 ```
 
-`godot` is the Godot 3.6.3 editor (on macOS,
+`godot` is the Godot editor of the version in [`engine.pin`](engine.pin) (on macOS,
 `Godot.app/Contents/MacOS/Godot`); a newer Godot 3 exports a pack this
 engine refuses. `Linux/X11` is the name of one of the project's export
 presets, which the editor keeps in `game/export_presets.cfg` once one is
@@ -159,7 +159,7 @@ program in C.
 
 The devkit's tests run this order with a pack made by its own packer
 standing in for the editor's: their Linux environment has no display for an
-editor. An export by the official Godot 3.6.3 editor for macOS, with the
+editor. An export by the official Godot editor of that version for macOS, with the
 command above, was run through it once, from a project `mdk new --engine
 godot3` made and given a picture, a sound and a font to import. The pack
 passed both looks. In the simulator the engine loaded from it the picture,
