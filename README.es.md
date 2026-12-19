@@ -124,7 +124,14 @@ tarjetas escribe paquetes de juego, es `build/NAME.mun`, el archivo que una
 consola toma de su biblioteca (`docs/library.md` de MUN OS); su nombre debe
 seguir la regla de la consola, que `mdk check` y `mdk pack` preguntan a esa
 herramienta antes de escribir nada (`E-PACKAGE-NAME`). Con v0.1.0-dev.5 es la imagen de
-disco `build/NAME.img`. El registro, `build/NAME.card.json`, nombra el
+disco `build/NAME.img`. Una herramienta que continúa a partir de un
+empaquetado (un script de publicación) ejecuta `mdk pack --json` y lee el
+único objeto JSON de la salida estándar, nunca las frases: `made`, con el
+nombre, el tamaño y el SHA-256 del paquete y los de su registro, o `failed`,
+con el error. Solo toma un paquete con estado 0 y un `made` completo. La
+respuesta llega cuando el paquete ya está en su sitio: si no puede
+escribirse (`E-PACK-RESULT`), el paquete se queda y la herramienta vuelve a
+empaquetar. El registro, `build/NAME.card.json`, nombra el
 archivo que describe, su SHA-256 y, cuando el MUN OS en uso la da, la
 edición del juego ([más abajo](#la-tarjeta)). Un proyecto empaquetado con
 una revisión y después con la otra conserva una sola imagen: cuando la

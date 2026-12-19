@@ -99,12 +99,12 @@ the README's [status](README.md#status).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
 - `mdk pack` makes no image for a beta profile (`E-PROFILE-BETA`).
-- `mdk pack` puts a package in place only when what MUN OS's card tool
-  read back from it can be relied on: the inspection ended well, the
-  SHA-256 it gives is that of the file's bytes, read again, and the edition
-  is a well-formed one whenever that MUN OS gives editions. Otherwise the
-  last package and its record stay as they were (`E-CARD-TOOL`,
-  `E-CARD-INVALID`).
+- `mdk pack --json` answers on standard output with one JSON object for a
+  tool that goes on from the pack (`mdk-pack-result/1`): `made`, with the
+  package's name, size and SHA-256 and its record's, or `failed`, with the
+  error that left the last package as it was. What a person reads goes to
+  standard error. A tool takes a package only from status 0 and a whole
+  `made`.
 - With a MUN OS whose card tool writes game packages, `mdk pack` makes
   `build/NAME.mun`, the file a console reads from its library, and the
   record names it. A project name the console's rule refuses is refused

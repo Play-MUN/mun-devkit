@@ -118,6 +118,13 @@ writes game packages, that is `build/NAME.mun`, the file a console takes
 from its library (MUN OS's `docs/library.md`); its name must follow the
 console's rule, which `mdk check` and `mdk pack` ask of that tool before
 anything is written (`E-PACKAGE-NAME`). With v0.1.0-dev.5 it is the disk image `build/NAME.img`.
+A tool that goes on from a pack (a release script) runs `mdk pack --json`
+and reads the one JSON object on standard output, never the sentences:
+`made`, with the package's name, size and SHA-256 and its record's, or
+`failed`, with the error. It takes a package only from status 0 and a whole
+`made`. The answer comes after the package is in place: if it cannot be
+written (`E-PACK-RESULT`), the package stays and the tool runs the pack
+again.
 The record, `build/NAME.card.json`, names the file it describes, its
 SHA-256 and, when the MUN OS in use gives it, the game's edition
 ([below](#the-card)). A project packed with one revision and then with the

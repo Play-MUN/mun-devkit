@@ -735,6 +735,87 @@ class Pack(Scratch):
                 recorded = json.loads((target / "build" / "hello-mun.card.json").read_text(encoding="utf-8"))
                 self.assertEqual(recorded["card"]["title"], title)
 
+    def test_how_a_pack_ended_is_answered_for_a_tool_on_standard_output_alone(self):
+        """`mdk pack --json`: a tool that goes on from a pack reads one JSON
+        object on standard output, never sentences. A pack that was made
+        names the package and its record with the SHA-256 of each file as
+        it is on disk, read here; one that fails says so, with mdk's code,
+        and leaves the last pair. The command is given no path to write to,
+        so nothing of the project is written but build/'s pair: the
+        description, the build and the content are as they were. Without
+        the option, standard output is for a person (the control)."""
+        target = self.project_copy()
+        image, record = target / "build" / HELLO, target / "build" / "hello-mun.card.json"
+        plain = self.mdk("pack", "--project", str(target))
+        self.assertEqual(plain.returncode, 0)
+        with self.assertRaises(ValueError):
+            json.loads(plain.stdout)
+        inputs = [target / "mun-project.toml", target / "build" / "hello-mun", target / "build" / "content" / "hello.cfg"]
+        (target / "build" / "content" / "more.txt").write_text("the game changed since the last pack")
+        given = [checks.sha256_file(path) for path in inputs]
+        earlier = checks.sha256_file(image)
+
+        done = self.mdk("pack", "--project", str(target), "--json")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        said = json.loads(done.stdout)                                           # the whole of it: one object
+        recorded = json.loads(record.read_text(encoding="utf-8"))
+        wanted = {"format": "mdk-pack-result/1", "outcome": "made", "directory": str(image.parent.resolve()),
+                  "package": HELLO, "package_sha256": checks.sha256_file(image), "package_bytes": image.stat().st_size,
+                  "record": record.name, "record_sha256": checks.sha256_file(record),
+                  "card": {"id": "mun.hello", "title": "MUN Hello", "version": "0.1.0"}}
+        if "edition" in self.inspected(image):
+            wanted["edition"] = self.inspected(image)["edition"]
+        self.assertEqual(said, wanted)
+        self.assertNotEqual(said["package_sha256"], earlier)                     # this run's, not the last one's
+        self.assertEqual((recorded["image"], recorded["image_sha256"]), (said["package"], said["package_sha256"]))
+        self.assertIn(f"sha256 {said['package_sha256']}", done.stderr)           # what a person reads, elsewhere
+        self.assertEqual([checks.sha256_file(path) for path in inputs], given)
+        self.assertEqual(sorted(path.name for path in (target / "build").iterdir()),
+                         sorted(["content", "hello-mun", HELLO, record.name]))
+
+        pair = (checks.sha256_file(image), checks.sha256_file(record))
+        failures = {"E-CHECK": lambda: (target / "build" / "hello-mun").unlink(),          # no build to pack
+                    "E-PROJECT": lambda: (target / "mun-project.toml").write_text("[project", encoding="utf-8")}
+        for code, break_it in failures.items():
+            with self.subTest(code=code):
+                break_it()
+                done = self.mdk("pack", "--project", str(target), "--json")
+                self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                self.assertIn(code, done.stderr)
+                said = json.loads(done.stdout)
+                self.assertEqual((said["format"], said["outcome"], said["error"]["code"]),
+                                 ("mdk-pack-result/1", "failed", code))
+                self.assertNotIn("package", said)
+                self.assertEqual((checks.sha256_file(image), checks.sha256_file(record)), pair)
+
+    def test_an_answer_nobody_reads_ends_in_an_error_and_the_package_stays(self):
+        """The answer is given once the package and its record are in
+        place. Here nothing reads standard output (a pipe whose other end
+        is closed): the command says so (E-PACK-RESULT) and ends with
+        status 1, with no trace of a crash, and build/ holds the new
+        package with the record that describes it. A tool that had been
+        reading would have no answer, and so no package from this run."""
+        target = self.project_copy()
+        image, record = target / "build" / HELLO, target / "build" / "hello-mun.card.json"
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        earlier = checks.sha256_file(image)
+        (target / "build" / "content" / "more.txt").write_text("the game changed since the last pack")
+        reading, writing = os.pipe()
+        os.close(reading)
+        try:
+            done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell
+                [sys.executable, str(ROOT / "mdk"), "pack", "--project", str(target), "--json"], stdout=writing,
+                stderr=subprocess.PIPE, text=True)
+        finally:
+            os.close(writing)
+        self.assertEqual(done.returncode, 1, done.stderr)
+        self.assertIn("E-PACK-RESULT", done.stderr)
+        self.assertNotIn("Traceback", done.stderr)
+        self.assertNotIn("Exception ignored", done.stderr)
+        recorded = json.loads(record.read_text(encoding="utf-8"))
+        self.assertNotEqual(checks.sha256_file(image), earlier)
+        self.assertEqual((recorded["image"], recorded["image_sha256"]), (HELLO, checks.sha256_file(image)))
+
     def free_on(self, image: Path):
         """(bytes an ordinary writer may still use, free inodes) of an image, read here from its superblock
         with e2fsprogs' own dumpe2fs: free blocks less the reserved ones, times the block size."""

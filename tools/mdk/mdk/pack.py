@@ -26,11 +26,43 @@ import subprocess  # nosec B404: runs MUN OS's card tool from the pinned checkou
 import sys
 import tempfile
 from pathlib import Path
-from typing import Any, Dict, List, NamedTuple, Optional
+from typing import Any, Dict, List, NamedTuple, Optional, TextIO
 
 from . import __version__, checks, menu, osrepo
 from .errors import MdkError
 from .project import Project
+
+
+# How a pack ended, for a tool that goes on from it (`mdk pack --json`, on standard output). "made": the
+# package and its record are in place, and the answer names both with the SHA-256 of each file's bytes.
+# "failed": nothing was put in place, and `error` says why, with mdk's code. mdk gives these two. A tool
+# around mdk that decides to run no pack at all (a project with no console build yet) says "skipped" in the
+# same format, so that what reads the answer tells the three apart without reading sentences. A tool takes a
+# package only from a command that ended with status 0 and answered "made" in full: no answer, or any
+# other, is no package.
+RESULT_FORMAT = "mdk-pack-result/1"
+
+
+def answer(stream: TextIO, result: Dict[str, Any]) -> None:
+    """Write `result` to `stream` as the one JSON object of the answer."""
+    stream.write(json.dumps({"format": RESULT_FORMAT, **result}, indent=2, ensure_ascii=False) + "\n")
+    stream.flush()
+
+
+def made(project: Project, record: Dict[str, Any]) -> Dict[str, Any]:
+    """The answer of a pack that put `record` and its package in place: where
+    they are, their names, and the SHA-256 of each as it is on disk now.
+    The package's is the record's own, which the pack held to the file's
+    bytes; the record's is read here, so a reader can tell the record it
+    opens is the one this run wrote."""
+    record_path = project.output / f"{project.name}.card.json"
+    result = {"outcome": "made", "directory": str(project.output), "package": record["image"],
+              "package_sha256": record["image_sha256"], "package_bytes": record["image_bytes"],
+              "record": record_path.name, "record_sha256": checks.sha256_file(record_path),
+              "card": {key: record["card"][key] for key in ("id", "title", "version")}}
+    if "edition" in record:
+        result["edition"] = record["edition"]
+    return result
 
 
 def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
