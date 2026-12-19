@@ -396,7 +396,7 @@ def _files_on(tool, image: Path) -> Dict[str, str]:
 
 
 def _is_the_game_asked_for(project: Project, card: Dict[str, Any], files: Dict[str, str], entry_sha256: str,
-                           options: List[Dict[str, Any]]) -> None:
+                           options: List[menu.Option]) -> None:
     """The image as a console reads it, against what the card tool was asked
     to make: a game (`kind` "game", runnable) with the project's identity,
     version and exact profile, whose entry is the build that was checked,

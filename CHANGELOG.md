@@ -168,6 +168,14 @@ the README's [status](README.md#status).
 
 ### Development
 
+- mypy 1.19.1, the last release that runs on Python 3.9, joins the
+  analysers, pinned by hash, and checks `mdk` for Python 3.9 with its
+  default rules (`mypy.ini`): `make analyse` and the static tests fail on
+  any finding. What it found is fixed in the code, with no line marked: the
+  types now say that a save may be missing, that a request may be answered
+  by closing its connection, that a game which saves by directory has no
+  save service, and what an option of the menu holds. MUN OS's card
+  package, imported from the checkout in use, is read as untyped.
 - ruff joins bandit and pyflakes, pinned by hash. The C client's tests need
   the address and undefined-behaviour sanitizers.
 - The journey's check that the same sources give the same program and

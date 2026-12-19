@@ -145,11 +145,12 @@ empaqueta el propio ejemplo; `make check` ejecuta las pruebas que este
 ordenador puede ejecutar y nombra las que omitió, y `make check-full` falla
 con cualquiera que no pueda ejecutar.
 
-`make dev-tools` instala los tres analizadores de Python (bandit, pyflakes
-y ruff) con versiones y hashes fijados (`tools/dev-requirements.txt`) en
+`make dev-tools` instala los cuatro analizadores de Python (bandit, mypy,
+pyflakes y ruff) con versiones y hashes fijados (`tools/dev-requirements.txt`) en
 `.local/venv`, y `make analyse` los ejecuta. Un aviso se corrige o, cuando no es un defecto,
 se marca en su propia línea con la regla y el motivo
-(`# nosec B603: ...`); nunca para un fichero o una regla enteros. El código
+(`# nosec B603: ...`); nunca para un fichero o una regla enteros. mypy
+comprueba `mdk` para Python 3.9 (`mypy.ini`) y no debe encontrar nada. El código
 C se compila con el analizador del compilador en el entorno de compilación
 y no da ningún aviso.
 
