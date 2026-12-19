@@ -11,7 +11,7 @@ id = "mun.hellovulkan"
 title = "MUN Hello (Vulkan)"
 version = "0.1.0"
 # Vulkan needs a display server to show through. The profile that gives one
-# is a beta: MUN OS has proposed it and not accepted it yet.
+# is a beta: MUN OS does not have it yet.
 profile = "linux-arm64-wayland-v0"
 
 [build]

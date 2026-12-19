@@ -23,8 +23,9 @@ parada. Lo que el simulador no puede decirte está al final.
 - Para un juego con Godot: `curl` (y `unzip` para Godot 4), y el editor de
   Godot de esa versión para trabajar después en tu juego. Estos pasos no
   abren el editor.
-- Solo para el `make test` del proyecto en C: un compilador de C en tu
-  ordenador.
+- Solo para el `make test` y el `make host` del proyecto en C: un compilador
+  de C en tu ordenador, y para `make host` también SDL2 y OpenAL (macOS: `brew
+  install sdl2`; OpenAL viene con macOS).
 
 No instalas nada del devkit: `mdk` es un archivo de su carpeta, y cada orden
 de abajo dice dónde está.
@@ -89,8 +90,8 @@ engines/godot/template/build.sh      # una vez: el motor, compilado para MUN
 ```
 
 `game/` es un proyecto de Godot 4 que dibuja con Vulkan a través de un
-servidor gráfico. **Es una beta**: MUN OS ha propuesto el perfil de
-ejecución que necesita y aún no lo ha aceptado. Hoy puedes compilar,
+servidor gráfico. **Es una beta**: MUN OS aún no tiene el perfil de
+ejecución que necesita; el devkit sigue su propia lectura temprana de él. Hoy puedes compilar,
 comprobar y simular el juego; todavía no se puede hacer su imagen, y
 `mdk new` lo dice antes que nada.
 
@@ -183,6 +184,18 @@ hasta que sale o lo detienes (Ctrl-C), y en el entorno de compilación no
 tiene ventana, así que conserva una lista de pasos mientras trabajes ahí. En un ordenador sin
 tarjeta de sonido, que es el caso dentro del entorno de compilación, la
 sesión recibe un dispositivo de sonido silencioso y lo dice en una línea.
+
+Para ver un juego en C en una ventana y oírlo mientras trabajas, compílalo
+para tu propio ordenador, desde la carpeta del proyecto:
+
+```sh
+make host && MUN_CONTENT_DIR=build-host/content MUN_HELLO_WINDOW=1280x720 build-host/star-well
+```
+
+Ese programa se ejecuta fuera de una sesión: se puede jugar, no guardar, y
+dice "NOT IN A MUN SESSION". Va a `build-host/`, aparte de `build/`, que
+solo contiene lo que recibe la consola: `../mdk build` y `make host` nunca
+sustituyen el programa del otro, en ningún orden.
 
 Con Godot 3, cuando tu juego tenga imágenes, sonidos o fuentes, su pack lo
 exporta el editor de Godot, no el devkit: expórtalo (Project > Export >

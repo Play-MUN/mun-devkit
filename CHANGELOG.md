@@ -36,6 +36,13 @@ the README's [status](README.md#status).
 - [Your first MUN game](docs/first-game.md), also in Spanish: one page from
   an empty folder to a game that saves and restores, in C, with Godot 3 or
   with Godot 4.
+- A C game's build for the developer's own computer, `make host` (and
+  `make test`), goes into `build-host/`, apart from `build/`, which holds
+  only what the console gets: neither program replaces the other, in
+  either order. Before, `make host` wrote the same `build/NAME` as the
+  console's build, so whichever came first could be kept by the other as
+  up to date. A project from `mdk new` has the line in its README and
+  `build-host/` in its `.gitignore`.
 
 ### Checks
 
@@ -48,8 +55,8 @@ the README's [status](README.md#status).
 - A runtime profile is one record in `contracts/profiles/`, which also says
   its stage, the packages it promises and the environment of a session.
 - A beta profile, `linux-arm64-wayland-v0`: a display server and Vulkan
-  1.3, as MUN OS has proposed it and not accepted it. A project can be
-  built and checked against it (`W-PROFILE-BETA`).
+  1.3, the devkit's own early reading of a profile MUN OS does not have
+  yet. A project can be built and checked against it (`W-PROFILE-BETA`).
 
 ### Cards
 
@@ -150,6 +157,10 @@ the README's [status](README.md#status).
 
 - ruff joins bandit and pyflakes, pinned by hash. The C client's tests need
   the address and undefined-behaviour sanitizers.
+- The journey's check that the same sources give the same program and
+  the same package builds in two clean folders and compares them, with a
+  control that must differ. Before, it built again in the same folder,
+  where make found nothing to do.
 - The full check runs with both engines built from their verified sources
   in the same run, each in a job of its own, so what it runs is what the
   revision builds.

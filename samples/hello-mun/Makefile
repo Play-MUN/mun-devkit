@@ -3,9 +3,13 @@
 # MUN Hello. Built by `mdk build` inside the SDK environment, which has the
 # console's own library versions; `make host` builds it for the developer's
 # own computer where SDL2 and OpenAL exist, for a look at it in a window.
+# What runs on this computer (`make host`, `make test`) goes in a folder of
+# its own, HOST_BUILD: BUILD holds only what the console gets, so neither
+# build is ever taken for the other, whichever was made last.
 MUN_DEVKIT ?= ../..
 NAME       ?= hello-mun
 BUILD      ?= build
+HOST_BUILD ?= build-host
 CC         ?= gcc
 CFLAGS     ?= -O2 -g0
 WARNINGS    = -std=c11 -Wall -Wextra -Wpedantic -Wshadow -Wconversion -Wno-sign-conversion
@@ -50,14 +54,15 @@ $(BUILD)/content/sounds/blip.wav: tools/make_blip.py
 	mkdir -p $(BUILD)/content/sounds
 	python3 tools/make_blip.py $@
 
-host: all
+host:
+	$(MAKE) BUILD="$(HOST_BUILD)" all
 
 test: src/game.c src/config.c tests/test_game.c $(DEVKIT)/client/c/mun.c
-	mkdir -p $(BUILD)
-	$(CC) $(WARNINGS) -I"$(MUN_DEVKIT)/client/c" -Isrc -o $(BUILD)/test_game tests/test_game.c src/game.c src/config.c $(CLIENT)
-	$(BUILD)/test_game
+	mkdir -p $(HOST_BUILD)
+	$(CC) $(WARNINGS) -I"$(MUN_DEVKIT)/client/c" -Isrc -o $(HOST_BUILD)/test_game tests/test_game.c src/game.c src/config.c $(CLIENT)
+	$(HOST_BUILD)/test_game
 
 clean:
-	rm -rf $(BUILD)
+	rm -rf $(BUILD) $(HOST_BUILD)
 
 .PHONY: all content host test clean

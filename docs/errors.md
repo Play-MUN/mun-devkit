@@ -28,7 +28,7 @@ fails if `mdk` can say a code that is not here.
 | --- | --- |
 | `E-PROJECT` | `mun-project.toml` is missing, or has a key or a value `mdk` does not understand |
 | `E-PROFILE` | The runtime profile named is not one `mdk` or this MUN OS knows |
-| `W-PROFILE-BETA` | The profile named is a beta: MUN OS has proposed it and not accepted it. What it promises may change, and no image of the game can be made for it yet |
+| `W-PROFILE-BETA` | The profile named is a beta: MUN OS does not have it yet, and the devkit follows its own early reading of it. What it promises may change, and no image of the game can be made for it yet |
 | `E-CARD-ID`, `E-CARD-TITLE`, `E-CARD-VERSION` | The identifier, title or version is not one a console accepts. A version is judged by the MUN OS in use: after v0.1.0-dev.5 one longer than it carries is refused, with the two lengths, and never shortened |
 | `E-NEW-NAME`, `E-NEW-EXISTS` | `mdk new`: the name cannot be a project's; or the destination is not a folder, is not empty, or something appeared in it while the project was being made. An existing empty folder is filled and kept as it is; nothing that was already there, or that arrives while the project is being made, is ever replaced or removed |
 | `E-NEW-WRITE` | `mdk new`: the project could not be written (no permission, no room, a folder that went away). Nothing of the attempt is left and the same command can be given again, unless someone edited, saved over or added a file there meanwhile: that is kept as it is, and the message names it |
@@ -69,7 +69,7 @@ fails if `mdk` can say a code that is not here.
 | `E-GODOT-PACK` | A Godot 3 project's `game.pck`, as it stands in the content, is not a pack the engine would start a game from: missing, empty, another kind of file, cut short, exported by a newer Godot or by Godot 4, or without the project's settings. Looked at by `mdk check` and so by `mdk pack`, also when the file changed after the build, for a project whose `mun-devkit.lock.json` says `"engine": "godot3"` (as `mdk new --engine godot3` writes it); never because of a file's name. It reads no resource: a pack that passes can still lack what the game loads |
 | `W-CODE` | The content holds program code; a console never runs or loads anything from there |
 | `W-CARD-SIZE` | The entry and content nearly fill the image's size |
-| `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no released MUN OS can read an image made for it |
+| `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no MUN OS revision can read an image made for it yet |
 | `E-CHECK` | `mdk pack` did not make the game's image because the checks do not pass |
 | `E-PACKAGE-NAME` | `mdk pack`, with a MUN OS that writes game packages: the project's name, as `NAME.mun`, is not a name the console's library reads. The rule is MUN OS's, asked of its card tool; the message says why, and gives a name that would do. Nothing is written |
 | `E-CARD-TOOL` | MUN OS's own tool refused to make the game's image; its reason is printed |

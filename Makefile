@@ -14,7 +14,7 @@ QUALITY_MODULES = tools/mdk/mdk/loaded.py tests/test_profiles.py tests/test_load
 
 check:
 	$(PYTHON) -m unittest discover -s tests -p 'test_*.py' -v
-	$(MAKE) -C samples/hello-mun test BUILD=build/host
+	$(MAKE) -C samples/hello-mun test
 
 # The same tests as a gate: one that cannot run here fails instead of being
 # skipped. Needs the SDK environment, the sample's build, the engine and the
@@ -23,7 +23,7 @@ check:
 # `engines/godot/template/build.sh`).
 check-full:
 	MDK_REQUIRE_ALL=1 $(PYTHON) -m unittest discover -s tests -p 'test_*.py'
-	$(MAKE) -C samples/hello-mun test BUILD=build/host
+	$(MAKE) -C samples/hello-mun test
 
 sample:
 	$(MDK) build --project samples/hello-mun

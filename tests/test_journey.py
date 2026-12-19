@@ -110,13 +110,39 @@ class Journey(unittest.TestCase):
         self.assertIn("save restored", second)
         self.assertEqual(json.loads(save.read_text())["payload"], {"count": 4, "saves": 2})
 
-        # The same sources give the same program and the same card.
+        # The same sources give the same program and the same package: the
+        # project, copied without its build into two clean folders, is built
+        # and packed in each. Each build log holds the compiler's command, so
+        # each folder was compiled, not found up to date. A third copy built
+        # with another optimisation level gives another program: the
+        # comparison is one that can fail.
         entry = (self.project / "build" / "star-well").read_bytes()
-        self.step("build")
-        self.assertEqual((self.project / "build" / "star-well").read_bytes(), entry)
-        self.step("pack")
-        again = json.loads((self.project / "build" / "star-well.card.json").read_text())
-        self.assertEqual(again["image_sha256"], record["image_sha256"])
+        first, second = self.built_apart("again-1"), self.built_apart("again-2")
+        self.assertEqual((first / "build" / "star-well").read_bytes(), entry)
+        self.assertEqual((second / "build" / "star-well").read_bytes(), entry)
+        for copy in (first, second):
+            done = mdk("pack", cwd=copy)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            again = json.loads((copy / "build" / "star-well.card.json").read_text())
+            self.assertEqual(again["image_sha256"], record["image_sha256"])
+        other = self.built_apart("control", ("CFLAGS     ?= -O2 -g0", "CFLAGS     ?= -O1 -g0"))
+        self.assertNotEqual((other / "build" / "star-well").read_bytes(), entry)
+
+    def built_apart(self, name, change=None):
+        """The project copied, without its build, beside it (so the way to the
+        devkit its Makefile names still holds), with `change` (old, new) made
+        to its Makefile, and built there."""
+        copy = self.holder / name
+        shutil.copytree(self.project, copy, ignore=shutil.ignore_patterns("build", "build-host"))
+        if change:
+            makefile = copy / "Makefile"
+            text = makefile.read_text(encoding="utf-8")
+            self.assertIn(change[0], text)
+            makefile.write_text(text.replace(change[0], change[1]), encoding="utf-8")
+        done = mdk("build", cwd=copy)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertTrue(checks.compiler_commands((copy / "build" / "build.log").read_text(encoding="utf-8")))
+        return copy
 
     def test_the_commands_new_prints_and_writes_work_as_they_are_from_a_folder_with_spaces(self):
         # No mdk on the PATH, and a space in the way there: each line is given
@@ -539,10 +565,11 @@ class OwnComputer(unittest.TestCase):
         spaced = f"MUN_DEVKIT ?= {os.path.relpath(self.scratch / 'my sdk', made)}"
         self.assertIn(" ", spaced.split("?= ")[1])
         (made / "Makefile").write_text(makefile.replace(plain, spaced), encoding="utf-8")
-        shutil.rmtree(made / "build")
+        shutil.rmtree(made / "build-host")
         done = self.make_test(made)
         self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
-        self.assertTrue((made / "build" / "test_game").is_file())
+        self.assertTrue((made / "build-host" / "test_game").is_file())
+        self.assertFalse((made / "build").exists())              # what the console gets is not touched
 
     def test_the_program_still_gets_every_hardening_option(self):
         # The sample's makefile takes the devkit's options from the devkit, wherever it is.
@@ -550,6 +577,82 @@ class OwnComputer(unittest.TestCase):
         self.assertIn("include $(DEVKIT)/mk/hardening.mk", makefile)
         self.assertIn("$(MUN_HARDEN_CFLAGS)", makefile)
         self.assertIn("$(MUN_HARDEN_LDFLAGS)", makefile)
+
+
+@needs("" if shutil.which("make") else "no make on this computer")
+class TwoBuilds(unittest.TestCase):
+    """A C game has two builds: the console's (`mdk build`, which runs the
+    project's `make` in the SDK environment) into `build/`, and this
+    computer's (`make host`) into `build-host/`. Neither program stands in
+    for the other, whichever was made last. The compilers here are stand-ins
+    that write which build they are into the file they are asked for: what
+    is tested is where each build writes and what make then thinks is up to
+    date, the same with any real compiler."""
+
+    def setUp(self):
+        self.scratch = Path(tempfile.mkdtemp(prefix="mdk two builds ")).resolve()
+        self.addCleanup(shutil.rmtree, self.scratch, True)
+        # A makefile's CC is a command, never quoted: its way has no space.
+        tools = Path(tempfile.mkdtemp(prefix="mdk-cc-")).resolve()
+        self.addCleanup(shutil.rmtree, tools, True)
+        self.compilers = {}
+        for build in ("console", "host"):
+            compiler = tools / f"cc-{build}"
+            compiler.write_text("#!/bin/sh\n"
+                                "out=\n"
+                                "while [ $# -gt 0 ]; do [ \"$1\" = -o ] && { out=$2; shift; }; shift; done\n"
+                                f"[ -n \"$out\" ] && [ \"$out\" != /dev/null ] && echo {build} > \"$out\"\n"
+                                "exit 0\n", encoding="utf-8")
+            compiler.chmod(0o755)
+            self.compilers[build] = str(compiler)
+
+    def make(self, project: Path, build: str, *arguments: str):
+        done = subprocess.run(  # nosec B603, B607: make, with a stand-in compiler the test wrote
+            ["make", f"CC={self.compilers[build]}", "SDL_CFLAGS=", "SDL_LIBS=", "AL_LIBS=", *arguments],
+            cwd=str(project), capture_output=True, text=True, timeout=120)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+
+    def programs(self, project: Path, name: str):
+        console, host = project / "build" / name, project / "build-host" / name
+        return (console.read_text().strip() if console.exists() else None,
+                host.read_text().strip() if host.exists() else None)
+
+    def each_order(self, project: Path, name: str, *arguments: str):
+        # The console's build, this computer's, the console's again: nothing is rebuilt over the other.
+        self.make(project, "console", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", None))
+        self.make(project, "host", "host", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", "host"))
+        self.make(project, "console", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", "host"))
+        # The other way round, from nothing.
+        self.make(project, "console", "clean", *arguments)
+        self.assertEqual(self.programs(project, name), (None, None))
+        self.make(project, "host", "host", *arguments)
+        self.assertEqual(self.programs(project, name), (None, "host"))
+        self.make(project, "console", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", "host"))
+        self.make(project, "host", "host", *arguments)
+        self.assertEqual(self.programs(project, name), ("console", "host"))
+
+    def test_the_sample_keeps_its_two_builds_apart(self):
+        copy = self.scratch / "hello-mun"
+        shutil.copytree(new.TEMPLATE, copy, ignore=shutil.ignore_patterns("build", "build-host"))
+        self.each_order(copy, "hello-mun", f"MUN_DEVKIT={ROOT.resolve()}")
+
+    def test_a_new_project_keeps_its_two_builds_apart_and_out_of_git(self):
+        made = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
+        self.each_order(made, "star-well")
+        self.assertEqual((made / ".gitignore").read_text(encoding="utf-8").splitlines(), ["build/", "build-host/"])
+        readme = (made / "README.md").read_text(encoding="utf-8")
+        launch = "make host && MUN_CONTENT_DIR=build-host/content MUN_HELLO_WINDOW=1280x720 build-host/"
+        self.assertIn(launch + "star-well", readme)
+        for page in ("docs/first-game.md", "docs/first-game.es.md"):
+            self.assertIn(launch + "star-well", (ROOT / page).read_text(encoding="utf-8"))
+        self.assertIn(launch + "hello-mun", (new.TEMPLATE / "README.md").read_text(encoding="utf-8"))
+        content = made / "build-host" / "content"
+        self.assertEqual((content / "hello.cfg").read_bytes(), (made / "content" / "hello.cfg").read_bytes())
+        self.assertTrue((content / "sounds" / "blip.wav").is_file())
 
 
 class NewProject(unittest.TestCase):

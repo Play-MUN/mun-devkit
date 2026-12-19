@@ -1,8 +1,8 @@
 # Godot
 
 For Godot 4.7, in **beta**: a Godot 4 game needs a display server, which
-only a runtime profile MUN OS has proposed and not accepted gives, so what
-is here may change and no disk is made yet (see below). Checked with
+only a runtime profile MUN OS does not have yet would give, so what is here
+may change and no game package is made yet (see below). Checked with
 exactly one build: 4.7.2-stable, the official Linux ARM64 editor, which
 `fetch.sh` downloads and verifies by its SHA-512.
 No other version has been tried; a report of one that works, or does not,
@@ -13,7 +13,7 @@ is welcome.
 | `addons/mun/mun.gd`: session facts, restored save, acknowledged saves, in GDScript | Tested with the pinned engine build against the session simulator |
 | `samples/hello-mun-godot`: the sample (count, sound, save, exit) | Builds with `mdk build`: the engine as entry, the exported pack as content. In the simulator it draws through the session's display server with the engine's Vulkan renderer on a software device, and the server's own screenshot shows it; never on a real display |
 | `template/`: the MUN build of the engine | Built from the release's source archive in the SDK environment. In the simulator it starts the game's pack from the card's content with no arguments, saves, and ends cleanly on SIGTERM; `mdk check` finds it hardened |
-| A disk for a console | **Not yet**: a Godot 4 game needs a display server, and the profile that gives one is a beta MUN OS has not accepted. See below |
+| A game package for a console | **Not yet**: a Godot 4 game needs a display server, and the profile that would give one is a beta, the devkit's own reading of a profile MUN OS does not have yet. See below |
 
 ## The adapter
 
@@ -113,10 +113,10 @@ game.
 
 - **The profile.** A Godot 4 game draws through a display server, which
   `linux-arm64-gl-v0` does not have. The sample names
-  `linux-arm64-wayland-v0`, a **beta**: MUN OS has proposed a profile with a
-  compositor and Vulkan 1.3 and has not accepted it; its name and what it
-  promises may change. `mdk check` says so (`W-PROFILE-BETA`) and
-  `mdk pack` makes no disk for it yet.
+  `linux-arm64-wayland-v0`, a **beta**: the devkit's own early reading of a
+  profile with a compositor and Vulkan 1.3, which MUN OS does not have yet;
+  its name and what it promises may change. `mdk check` says so
+  (`W-PROFILE-BETA`) and `mdk pack` makes no game package for it yet.
 - **What the engine opens when it runs.** With a real display it loads the
   Wayland client libraries, `libxkbcommon.so.0`, `libvulkan.so.1` or
   `libEGL.so.1` with `libGLESv2.so.2`, and a sound library.
