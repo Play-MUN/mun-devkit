@@ -735,6 +735,31 @@ class Pack(Scratch):
                 recorded = json.loads((target / "build" / "hello-mun.card.json").read_text(encoding="utf-8"))
                 self.assertEqual(recorded["card"]["title"], title)
 
+    def test_the_answer_names_the_record_this_pack_wrote(self):
+        """The record's digest in the answer is of the bytes this pack wrote.
+        A record changed between its publication and the answer (here by a
+        trailing line break, planted at that very point) must not be the
+        one the answer vouches for: the digest stays that of what was
+        published, so a tool comparing it with the file refuses the edit."""
+        target = self.project_copy()
+        path = target / "build" / "hello-mun.card.json"
+        original = pack.made
+        published = []
+
+        def edit_then_answer(found, record):
+            published.append(path.read_bytes())
+            path.write_bytes(published[0] + b"\n")
+            return original(found, record)
+
+        out = io.StringIO()
+        with patch.object(pack, "made", side_effect=edit_then_answer), contextlib.redirect_stdout(out), \
+                contextlib.redirect_stderr(io.StringIO()):
+            status = cli.main(["pack", "--project", str(target), "--json"])
+        self.assertEqual(status, 0)
+        digest = json.loads(out.getvalue())["record_sha256"]
+        self.assertEqual(digest, hashlib.sha256(published[0]).hexdigest())
+        self.assertNotEqual(digest, checks.sha256_file(path))
+
     def test_how_a_pack_ended_is_answered_for_a_tool_on_standard_output_alone(self):
         """`mdk pack --json`: a tool that goes on from a pack reads one JSON
         object on standard output, never sentences. A pack that was made

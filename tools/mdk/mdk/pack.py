@@ -49,16 +49,24 @@ def answer(stream: TextIO, result: Dict[str, Any]) -> None:
     stream.flush()
 
 
+def _record_bytes(record: Dict[str, Any]) -> bytes:
+    """The record as it is written to its file: the one serialisation the
+    file and the answer's digest of it (made()) are both made from."""
+    return (json.dumps(record, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
 def made(project: Project, record: Dict[str, Any]) -> Dict[str, Any]:
     """The answer of a pack that put `record` and its package in place: where
-    they are, their names, and the SHA-256 of each as it is on disk now.
+    they are, their names, and the SHA-256 of each as this pack wrote it.
     The package's is the record's own, which the pack held to the file's
-    bytes; the record's is read here, so a reader can tell the record it
-    opens is the one this run wrote."""
+    bytes. The record's is of the bytes this pack serialised, never of the
+    file read again: were it edited or unreadable after it was put in
+    place, a reader that checks the digest must see that the record it
+    opens is not the one this run wrote."""
     record_path = project.output / f"{project.name}.card.json"
     result = {"outcome": "made", "directory": str(project.output), "package": record["image"],
               "package_sha256": record["image_sha256"], "package_bytes": record["image_bytes"],
-              "record": record_path.name, "record_sha256": checks.sha256_file(record_path),
+              "record": record_path.name, "record_sha256": hashlib.sha256(_record_bytes(record)).hexdigest(),
               "card": {key: record["card"][key] for key in ("id", "title", "version")}}
     if "edition" in record:
         result["edition"] = record["edition"]
@@ -93,7 +101,7 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
         made = work / target.name
         record = _create(project, mun_os, report, made, snapshot)
         written = work / record_path.name
-        written.write_text(json.dumps(record, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+        written.write_bytes(_record_bytes(record))
         _put_in_place(made, written, target, record_path, aside)
     finally:
         # Gone with the pack, unless it holds the earlier disk: one that could not be put back (the error
