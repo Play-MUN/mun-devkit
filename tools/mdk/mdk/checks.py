@@ -322,7 +322,7 @@ def check_shape(project: Project, mun_os: Path, snapshot: Optional[Path] = None
     return errors, warnings, used
 
 
-def check_menu(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[Dict[str, Optional[str]]]]:
+def check_menu(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[menu.Option]]:
     """The game's menu, judged by the rule MUN OS reads a card's manifest
     with, and the options as that rule reads them (menu.declared)."""
     try:

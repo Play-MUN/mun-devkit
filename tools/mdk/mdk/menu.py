@@ -16,7 +16,7 @@ that predates the menu) refuses a project that declares one, rather than
 making a game whose options are gone."""
 
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, TypedDict
 
 from . import osrepo
 from .errors import MdkError
@@ -25,7 +25,16 @@ from .errors import MdkError
 VARIABLE = "MUN_MENU_ENTRY"
 
 
-def declared(menu: Optional[Dict[str, Any]], mun_os: Path) -> List[Dict[str, Optional[str]]]:
+class Option(TypedDict):
+    """One option as MUN OS's rule reads it, and as `mun-card inspect`
+    reports it: its ID, its label as the row shows it, and its icon or
+    None."""
+    id: str
+    label: str
+    icon: Optional[str]
+
+
+def declared(menu: Optional[Dict[str, Any]], mun_os: Path) -> List[Option]:
     """The project's options, in their order, as MUN OS's rule reads them:
     `id`, `label` as the row shows it and `icon` (None without one). An
     empty list for a project that declares none.
@@ -53,7 +62,7 @@ def declared(menu: Optional[Dict[str, Any]], mun_os: Path) -> List[Dict[str, Opt
                        str(said.get("detail") or ""))
 
 
-def create_options(options: List[Dict[str, Optional[str]]]) -> List[str]:
+def create_options(options: List[Option]) -> List[str]:
     """`mun-card create` options for these options, in their order. The icon
     slot is always written, empty without an icon: the card tool reads a last
     `:WORD` as the icon when WORD is one, so a label that ends in such a word
@@ -61,7 +70,7 @@ def create_options(options: List[Dict[str, Optional[str]]]) -> List[str]:
     return [f"--menu={option['id']}:{option['label']}:{option['icon'] or ''}" for option in options]
 
 
-def chosen(options: List[Dict[str, Optional[str]]], entry: Optional[str]) -> Optional[str]:
+def chosen(options: List[Option], entry: Optional[str]) -> Optional[str]:
     """The option a session starts from: None for Play. An ID the project
     does not declare is refused as a console's launcher refuses it, before
     anything is prepared."""
@@ -86,7 +95,7 @@ def refuse_variable(extra_env: Dict[str, str]) -> None:
                        "session starts as Play does, with no such variable.")
 
 
-def describe(options: List[Dict[str, Optional[str]]]) -> str:
+def describe(options: List[Option]) -> str:
     """The row as a console shows it, after Play: `Play, Gallery (gallery), Extras`."""
     return ", ".join(["Play"] + [option["label"] + (f" ({option['icon']})" if option["icon"] else "")
                                  for option in options])

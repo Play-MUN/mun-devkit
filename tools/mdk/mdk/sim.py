@@ -47,7 +47,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, cast
 
 from . import dirsaves
 from . import display as display_server
@@ -76,6 +76,8 @@ CARD_FAULTS = {
     "card_mismatch": "La tarjeta activa no es la de la sesión",
     "save_path_unsafe": "La ruta de partidas de la tarjeta contiene un enlace o no es una carpeta",
 }
+# The card's code for a write that failed, by the system's error (an OSError may carry none): write_failed otherwise.
+WRITE_FAILURES: Dict[Optional[int], str] = {errno.ENOSPC: "no_space", errno.EIO: "sync_failed"}
 # Answered by the launcher before the card is asked.
 LAUNCHER_FAULTS = {"reader_unavailable": "El lector de tarjetas no está disponible",
                    "save_failed": "El lanzador no pudo atender el guardado"}
@@ -178,7 +180,7 @@ class SimCard:
         recovered = False
         if data is None or other or (self.info.get("saves_directory") and not self._is_envelope(data)):
             previous = self._read("save.json.prev")
-            if not self._is_envelope(previous):
+            if previous is None or not self._is_envelope(previous):
                 if other:
                     return {"present": True, "copied": False, "error": {
                         "code": "save_other_generation",
@@ -273,7 +275,7 @@ class SimCard:
                     name.unlink()
                 except OSError:
                     pass
-            code = {errno.ENOSPC: "no_space", errno.EIO: "sync_failed"}.get(exc.errno, "write_failed")
+            code = WRITE_FAILURES.get(exc.errno, "write_failed")
             if published and kind == "files":
                 code = "save_unconfirmed"
                 message = "No se pudo confirmar el guardado"
@@ -412,7 +414,7 @@ class SaveGate:
                 self.saving = saving
             self._state.notify_all()
 
-    def request(self, message: dict, reply: Callable[[dict], None]) -> None:
+    def request(self, message: dict, reply: Callable[[Optional[dict]], None]) -> None:
         def refuse(code: str, text: str) -> None:
             self._record({"ok": False, "code": code})
             reply({"type": "saved", "ok": False, "error": {"code": code, "message": text}})
@@ -466,7 +468,7 @@ class SaveGate:
                 self._release.wait(None if self.hold else self.save_delay)
             fault = self._take_fault(CARD_FAULTS)
             if fault:
-                outcome = {"ok": False, "error": {"code": fault, "message": CARD_FAULTS[fault]}}
+                outcome: Dict[str, Any] = {"ok": False, "error": {"code": fault, "message": CARD_FAULTS[fault]}}
             else:
                 outcome = self.card.write(self.session, schema, message["data"])
             self._record({"ok": bool(outcome.get("ok")), **({"bytes": outcome["bytes"]} if outcome.get("ok")
@@ -569,7 +571,8 @@ class SaveGate:
                     deadlines[connection] = self.clock() + self.request_timeout
                     selector.register(connection, selectors.EVENT_READ, None)
                     continue
-                connection = key.fileobj
+                # Only the listener and the connections it accepted are registered.
+                connection = cast(socket.socket, key.fileobj)
                 reader = readers.get(connection)
                 try:
                     data = connection.recv(65536)
@@ -589,7 +592,7 @@ class SaveGate:
                     continue
                 for message in requests[:1]:            # one request per connection
                     readers[connection] = None
-                    self.request(message, lambda answer, c=connection: send(c, answer))
+                    self.request(message, functools.partial(send, connection))
             now = self.clock()
             for connection in [held for held, reader in readers.items()
                                if reader is not None and now > deadlines[held]]:
@@ -636,10 +639,11 @@ class SaveGate:
 # that does not save can be stopped at a known moment and not after a guess
 # of how long it takes to start.
 READY_VARIABLE = "MUN_SIM_READY_FILE"
-STOP_STATES: Dict[Optional[str], Callable[[SaveGate, Path], bool]] = {
+# A game that saves by directory has no save service (gate None): neither state about its saves is asked of it.
+STOP_STATES: Dict[Optional[str], Callable[[Optional[SaveGate], Path], bool]] = {
     None: lambda gate, ready: False,
-    "saving": lambda gate, ready: gate.saving,
-    "saved": lambda gate, ready: gate.confirmed > 0,
+    "saving": lambda gate, ready: gate is not None and gate.saving,
+    "saved": lambda gate, ready: gate is not None and gate.confirmed > 0,
     "ready": lambda gate, ready: ready.is_file() and not ready.is_symlink(),
 }
 # A game's first picture, which MUN OS's launcher notes where it can tell it (`first_image`,
@@ -1066,7 +1070,7 @@ def _take_picture(server: "display_server.Compositor", target: Path, taken: Dict
     taken["asked"], taken["failed"] = True, server.screenshot(target)
 
 
-def _wait_for_exit(process, started: float, policy: StopPolicy, gate: SaveGate, ready: Path,
+def _wait_for_exit(process, started: float, policy: StopPolicy, gate: Optional[SaveGate], ready: Path,
                    when_ready: Optional[Callable[[], Any]] = None,
                    compositor: Optional["display_server.Compositor"] = None) -> Dict[str, Any]:
     """Wait for the game to end, stopping it as `policy` says. `when_ready`
