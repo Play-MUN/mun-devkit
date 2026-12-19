@@ -210,6 +210,11 @@ Each finding has a stable code, what is wrong and what to do. Every code
 [docs/errors.md](docs/errors.md). The card itself is validated by MUN OS's
 tool, whose own codes are in MUN OS's `docs/game-cards.md`.
 
+It ends with what a console allows the game's profile and what the project
+takes of it. [The bounds a game meets on a console](docs/limits.md) lists
+them all: the ones checked before a console, and the ones only a console
+applies.
+
 ### Hardening
 
 The sample, a project started from it and the client are compiled with the

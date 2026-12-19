@@ -222,6 +222,11 @@ códigos que puede decir `mdk`, en cada una de sus órdenes, están en
 [docs/errors.md](docs/errors.md). La tarjeta en sí la valida la herramienta
 de MUN OS, cuyos códigos están en `docs/game-cards.md` de MUN OS.
 
+Termina con lo que una consola permite al perfil del juego y lo que el
+proyecto ocupa de ello. [Los límites que un juego encuentra en una
+consola](docs/limits.es.md) los lista todos: los que se comprueban antes
+de una consola y los que solo aplica una consola.
+
 ### Endurecimiento
 
 El ejemplo, un proyecto iniciado a partir de él y el cliente se compilan

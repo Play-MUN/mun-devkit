@@ -122,6 +122,34 @@ class RealEntry(Scratch):
         report = checks.check_project(project.load(SAMPLE, MUN_OS), MUN_OS)
         self.assertTrue(report["ok"], checks.render(report))
         self.assertEqual(report["content"]["files"], 2)
+        left = PROFILE["launch_store_bytes"] - ENTRY.stat().st_size
+        self.assertEqual(report["limits"]["launch_store_left_bytes"], left)
+        self.assertIn(f"{left / (1024 * 1024):.2f} MiB left once the entry is copied", checks.render(report))
+
+
+class Limits(unittest.TestCase):
+    def test_what_the_entry_s_copy_leaves_of_the_launch_store(self):
+        profile = dict(PROFILE, launch_store_bytes=100, entry_max_bytes=64)
+        said = checks.limits(profile, {"size": 30})
+        self.assertEqual(said["launch_store_left_bytes"], 100 - 30)
+        self.assertEqual({key: said[key] for key in PROFILE["limits"]}, PROFILE["limits"])
+        # An entry larger than the store is refused elsewhere (E-SIZE): nothing is left, never less.
+        self.assertEqual(checks.limits(profile, {"size": 130})["launch_store_left_bytes"], 0)
+        # No entry was read: nothing is said about what it leaves.
+        self.assertNotIn("launch_store_left_bytes", checks.limits(profile, {}))
+
+    def test_check_says_the_profile_s_bounds_and_whose_figures_they_are(self):
+        mib = 1024 * 1024
+        for stage, whose in (("accepted", "provisional in MUN OS"), ("beta", "this devkit's reading of a beta profile")):
+            profile = dict(PROFILE, stage=stage)
+            bounds = profile["limits"]
+            with self.subTest(stage=stage):
+                told = checks.render({"ok": True, "errors": [], "warnings": [], "entry": {},
+                                      "limits": checks.limits(profile, {})})
+                self.assertIn(f"limits   entry of at most {profile['entry_max_bytes'] // mib} MiB; "
+                              f"launch store {profile['launch_store_bytes'] // mib} MiB\n", told)
+                self.assertIn(f"memory {bounds['memory']}, tasks {bounds['tasks']}, /dev/shm {bounds['shm']}: {whose}, "
+                              "not applied by mdk sim", told)
 
 
 class ContentChecks(Scratch):

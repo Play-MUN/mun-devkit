@@ -3,7 +3,7 @@
   "translations": {
     "README.es.md": {
       "source": "README.md",
-      "source_sha256": "3db0e45d94beda6c2a0e63b71202f3a0f11477b5e3137ab6aba2d422893c2b63"
+      "source_sha256": "74f690ad727a26250ee97ebeeec9e2efd5515a240b4e5c79a4777163e260ce2d"
     },
     "SECURITY.es.md": {
       "source": "SECURITY.md",
@@ -21,6 +21,10 @@
     "docs/first-game.es.md": {
       "source": "docs/first-game.md",
       "source_sha256": "b1eb5695de6cef7bd4bdc6661a0f6136646f758459bcbe9f49debec512cec2f4"
+    },
+    "docs/limits.es.md": {
+      "source": "docs/limits.md",
+      "source_sha256": "cdf8e3f78c5d56b1c61123b1d35f0acbdd37e5f5d3b8f168ea6f932363fff1a0"
     }
   }
 }

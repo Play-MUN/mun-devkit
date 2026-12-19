@@ -5,6 +5,7 @@
   "stage": "beta",
   "source": null,
   "entry_max_bytes": 67108864,
+  "launch_store_bytes": 134217728,
   "machine": "aarch64",
   "glibc": "2.41",
   "interpreter": "/lib/ld-linux-aarch64.so.1",
@@ -28,7 +29,7 @@
   },
   "packages": ["mesa-vulkan-drivers"],
   "graphics": {"vulkan": "1.3"},
-  "limits": {"memory": "2 GiB", "tasks": 64},
+  "limits": {"memory": "2 GiB", "tasks": 64, "shm": "512 MiB"},
   "content": true,
   "session": {"display": "wayland", "display_mode": true, "environment": {"SDL_VIDEODRIVER": "wayland", "SDL_AUDIODRIVER": "alsa", "ALSOFT_DRIVERS": "alsa"}, "variables": ["WAYLAND_DISPLAY", "XDG_RUNTIME_DIR", "XDG_CACHE_HOME", "MESA_SHADER_CACHE_DIR"]},
   "card_variant": "game-gl"
