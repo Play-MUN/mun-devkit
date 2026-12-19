@@ -341,7 +341,7 @@ def commands(found: project.Project, engine: str, mdk: str, mun_os: Path) -> Lis
     """The project's first commands, typed in its folder with `mdk` as the
     devkit's tool from there, and what each is for. Each works as written,
     with no mdk on the PATH and whatever the folders are called. What `mdk
-    pack` makes is what the MUN OS at `mun_os` reads (pack.output_file)."""
+    pack` makes is what the MUN OS at `mun_os` reads (checks.output_file)."""
     kind = ENGINES[engine]
     lines = []
     if kind.make_engine and kind.engine and not kind.engine().is_file():
@@ -352,7 +352,7 @@ def commands(found: project.Project, engine: str, mdk: str, mun_os: Path) -> Lis
               (f"{mdk} sim --container --fresh {kind.options}{FIRST_SESSION}", "a first session: no save yet, and it saves"),
               (f"{mdk} sim --container {kind.options}{NEXT_SESSION}", "every session after: it keeps the save and restores it")]
     if found.profile["stage"] == "accepted":
-        from .pack import output_file  # pack also uses checks, which asks this module for the engine
+        from .checks import output_file  # checks asks this module for the engine
 
         lines.append((f"{mdk} pack", f"build/{output_file(found, mun_os).name}"))
     return lines

@@ -16,7 +16,7 @@ import os
 import subprocess  # nosec B404: asks Git about the MUN OS checkout and fetches it; each call is reviewed on its line
 import sys
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional
 
 from .errors import MdkError
 
@@ -273,6 +273,25 @@ def mun_card(root: Path):
     import mun_card.source
     import mun_card.validate
     return mun_card
+
+
+def tells_editions(root: Path) -> bool:
+    """Whether the card tool at `root` gives a card its edition: it has the
+    module that reads one, which v0.1.0-dev.5 does not."""
+    return (root / "tools" / "mun-card" / "mun_card" / "edition.py").is_file()
+
+
+def content_bounds(root: Path) -> Optional[Callable[..., None]]:
+    """MUN OS's own check that a content tree is within the bounds every
+    reader of a card holds it to (`edition.check_tree`), or None when the
+    MUN OS at `root` has no such check: its card tool then has the only
+    word, when the image is made."""
+    mun_card(root)
+    try:
+        import mun_card.edition as edition
+    except ImportError:
+        return None
+    return getattr(edition, "check_tree", None)
 
 
 def card_tool(root: Path) -> List[str]:

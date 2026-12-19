@@ -116,8 +116,8 @@ cd star-well
 `mdk pack` makes what the MUN OS in use reads. With one whose card tool
 writes game packages, that is `build/NAME.mun`, the file a console takes
 from its library (MUN OS's `docs/library.md`); its name must follow the
-console's rule, which `mdk pack` asks of that tool before writing anything
-(`E-PACKAGE-NAME`). With v0.1.0-dev.5 it is the disk image `build/NAME.img`.
+console's rule, which `mdk check` and `mdk pack` ask of that tool before
+anything is written (`E-PACKAGE-NAME`). With v0.1.0-dev.5 it is the disk image `build/NAME.img`.
 The record, `build/NAME.card.json`, names the file it describes, its
 SHA-256 and, when the MUN OS in use gives it, the game's edition
 ([below](#the-card)). A project packed with one revision and then with the

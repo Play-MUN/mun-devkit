@@ -223,12 +223,12 @@ class Pack(Scratch):
         return {line.split("  ", 1)[1]: line.split("  ", 1)[0] for line in listed.stdout.splitlines()}
 
     def test_an_image_of_another_thing_than_the_game_is_refused_and_the_last_one_stays(self):
-        """MUN OS's card tool writes a game's manifest by rewriting the one
-        of its test card, finding the line it replaces by its text. One
-        comment changed on that line, in a copy of the tool, and the tool
-        makes a valid image of a test card, which a console describes and
+        """A card tool that makes something else than it was asked: a copy
+        of MUN OS's, whose launcher makes its plain test card whatever game
+        it is given. That is a valid image, which a console describes and
         never runs. Valid is not enough: the pack is refused and the last
-        image and its record stay as they were."""
+        image and its record stay as they were. The test ends by asking that
+        tool directly, so that the fault is known to be there."""
         target = self.project_copy()
         first = self.mdk("pack", "--project", str(target))
         self.assertEqual(first.returncode, 0, first.stdout + first.stderr)
@@ -243,11 +243,16 @@ class Pack(Scratch):
         for name in osrepo.lock()["files_sha256"]:
             (changed / name).parent.mkdir(parents=True, exist_ok=True)
             shutil.copy(MUN_OS / name, changed / name)
-        source = changed / "tools" / "mun-card" / "mun_card" / "image.py"
-        text = source.read_text(encoding="utf-8")
-        template = '\nkind = "test"          # a test card:'       # the template's line, not the texts that find it
-        self.assertEqual(text.count(template), 1)
-        source.write_text(text.replace(template, '\nkind = "test"          # a test package:'), encoding="utf-8")
+        (changed / "tools" / "mun-card" / "mun-card").write_text(
+            "#!/usr/bin/env python3\n"
+            "import sys\n"
+            "from pathlib import Path\n"
+            "sys.path.insert(0, str(Path(__file__).resolve().parent))\n"
+            "from mun_card.cli import main\n"
+            "asked = sys.argv[1:]\n"
+            "if asked[:1] == ['create']:          # the fault: the test card, whatever was asked for\n"
+            "    asked = ['create', asked[1], '--variant', 'valid', '--force']\n"
+            "raise SystemExit(main(asked))\n", encoding="utf-8")
 
         done = self.mdk("pack", "--project", str(target), "--mun-os", str(changed))
         self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
@@ -357,9 +362,13 @@ class Pack(Scratch):
                     self.assertTrue((target / "build" / f"{name}.img").is_file())
                     continue
                 self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
-                self.assertIn("E-PACKAGE-NAME", done.stderr)
-                self.assertIn("for instance", done.stderr)
+                self.assertIn("E-PACKAGE-NAME", done.stdout)                     # in the check's report
+                self.assertIn("for instance", done.stdout)
+                self.assertIn("E-CHECK", done.stderr)
                 self.assertEqual(self.files_in(target / "build"), before)
+                checked = self.mdk("check", "--project", str(target))            # and before any pack
+                self.assertEqual(checked.returncode, 2, checked.stdout + checked.stderr)
+                self.assertIn("E-PACKAGE-NAME", checked.stdout)
 
     def test_a_pack_with_another_revision_removes_the_earlier_file_of_the_other_kind(self):
         """A project packed with one MUN OS revision and then with another
@@ -562,6 +571,163 @@ class Pack(Scratch):
     def files_in(self, folder: Path):
         """Every entry of a build folder by name: a file by its SHA-256, anything else as such."""
         return {path.name: checks.sha256_file(path) if path.is_file() else "not a file" for path in folder.iterdir()}
+
+    def test_an_inspection_that_cannot_be_relied_on_puts_nothing_in_place(self):
+        """The record is written from what MUN OS's card tool reads back
+        (`inspect --json`). Here the real tool makes and reads a real image,
+        and one part of its answer is changed on the way to mdk: each time
+        the pack is refused and the earlier package and record stay, byte
+        for byte, with nothing else left in build/. Unchanged, the same
+        route packs (the control, first and last)."""
+        target = self.project_copy()
+        found = project.load(target, MUN_OS)
+        image, record = target / "build" / HELLO, target / "build" / "hello-mun.card.json"
+        real_run = subprocess.run
+
+        def answering(change):
+            def run(command, *args, **kwargs):
+                done = real_run(command, *args, **kwargs)
+                if "inspect" in command and "--json" in command:
+                    seen = json.loads(done.stdout)
+                    # The fault is planted on a sound answer, or it shows nothing.
+                    self.assertEqual((done.returncode, seen["valid"], seen["unchanged"]), (0, True, True))
+                    done.stdout = json.dumps(change(done, seen))
+                    asked.append(command)
+                return done
+            return run
+
+        def packed(change):
+            asked.clear()
+            with patch.object(subprocess, "run", answering(change)), contextlib.redirect_stdout(io.StringIO()):
+                made = pack.pack(found, MUN_OS)
+            self.assertEqual(len(asked), 1)
+            return made
+
+        def status(done, seen):
+            done.returncode = 1
+            return seen
+
+        def given(**fields):
+            return lambda done, seen: {**seen, **fields}
+
+        def without(key):
+            return lambda done, seen: {name: value for name, value in seen.items() if name != key}
+
+        asked = []
+        first = packed(lambda done, seen: seen)
+        editions = "edition" in self.inspected(image)                            # by this MUN OS's own answer
+        self.assertEqual(first["image_sha256"], checks.sha256_file(image))       # the bytes' own, read here
+        self.assertEqual(first["image_bytes"], image.stat().st_size)
+        cases = {
+            "the inspection failed": (status, "E-CARD-TOOL", "status 1"),
+            "not an object": (lambda done, seen: [seen], "E-CARD-TOOL", "could not be read"),
+            "valid, as a word": (given(valid="yes"), "E-CARD-TOOL", "valid is 'yes'"),
+            "no card": (given(card="mun.hello"), "E-CARD-TOOL", "describes no card"),
+            "no sha256": (without("sha256"), "E-CARD-TOOL", "no SHA-256"),
+            "a short sha256": (given(sha256="abc"), "E-CARD-TOOL", "no SHA-256"),
+            "the sha256 of other bytes": (given(sha256="0" * 64), "E-CARD-INVALID",
+                                          "the file holds"),
+            "a short edition": (given(edition="abc"), "E-CARD-TOOL", "edition"),
+            "an edition that is no digest": (given(edition="Z" * 64), "E-CARD-TOOL", "edition"),
+            "an edition that is no text": (given(edition=7), "E-CARD-TOOL", "edition"),
+            "the Shape account, as a word": (given(shape="ready"), "E-CARD-TOOL", "Shape"),
+        }
+        if editions:
+            cases["no edition"] = (without("edition"), "E-CARD-TOOL", "no edition")
+        (target / "build" / "content" / "more.txt").write_text("the game changed since the last pack")
+        before = self.files_in(target / "build")
+        for case, (change, code, said) in cases.items():
+            with self.subTest(case=case):
+                with self.assertRaises(MdkError) as refused:
+                    packed(change)
+                self.assertEqual(refused.exception.code, code)
+                self.assertIn(said, refused.exception.message)
+                self.assertEqual(self.files_in(target / "build"), before)
+        again = packed(lambda done, seen: seen)                                  # the control: the same route packs
+        self.assertNotEqual(again["image_sha256"], first["image_sha256"])
+        self.assertEqual(again["image_sha256"], checks.sha256_file(image))
+        self.assertEqual(json.loads(record.read_text(encoding="utf-8")), again)
+        self.assertEqual("edition" in again, editions)
+
+    def test_a_size_that_is_no_whole_number_of_mib_is_refused_when_the_project_is_read(self):
+        """card.size_mib is a whole number of MiB, no less than the smallest
+        image MUN OS's card tool makes (read from it here too). Anything
+        else is refused by `mdk check`, before a build is looked at or an
+        image made, and the earlier package and record stay; a real number
+        is still the size the image gets."""
+        least = osrepo.mun_card(MUN_OS).image.MIN_SIZE_MIB
+        target = self.project_copy()
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        description = target / "mun-project.toml"
+        original = description.read_text(encoding="utf-8")
+        self.assertEqual(original.count("size_mib = 64"), 1)
+        before = self.files_in(target / "build")
+        for written in ("true", "false", '"96"', '""', str(least - 1), "0", "-64", '["64"]'):
+            with self.subTest(size=written):
+                description.write_text(original.replace("size_mib = 64", f"size_mib = {written}"), encoding="utf-8")
+                for command in ("check", "pack"):
+                    done = self.mdk(command, "--project", str(target))
+                    self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+                    self.assertIn("E-PROJECT", done.stderr)
+                    self.assertIn("card.size_mib", done.stderr)
+                    self.assertNotIn("Traceback", done.stderr)
+                self.assertEqual(self.files_in(target / "build"), before)
+        for size in (least, 96):
+            with self.subTest(size=size):
+                description.write_text(original.replace("size_mib = 64", f"size_mib = {size}"), encoding="utf-8")
+                done = self.mdk("pack", "--project", str(target))
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual((target / "build" / HELLO).stat().st_size, size * 1024 * 1024)
+
+    def test_content_past_what_a_console_reads_is_refused_by_check(self):
+        """MUN OS bounds how deep a game's content goes; the figure is read
+        from it. One folder inside the bound passes; one past it is refused
+        by `mdk check` with MUN OS's own code, and `mdk pack` leaves the
+        earlier package and record as they were. A MUN OS that states no
+        such bound says nothing, and its card tool has the only word."""
+        target = self.project_copy()
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        osrepo.mun_card(MUN_OS)
+        try:
+            import mun_card.edition as edition
+            deepest = getattr(edition, "MAX_DEPTH", None)
+        except ImportError:
+            deepest = None
+        if deepest is None:
+            self.assertIsNone(osrepo.content_bounds(MUN_OS))
+            return                                                               # with it, only the absence is shown
+        content = target / "build" / "content"
+        content.joinpath(*["d"] * deepest).mkdir(parents=True)                   # the root is level 0
+        inside = self.mdk("check", "--project", str(target))
+        self.assertEqual(inside.returncode, 0, inside.stdout + inside.stderr)
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        before = self.files_in(target / "build")
+        content.joinpath(*["d"] * (deepest + 1)).mkdir()
+        past = self.mdk("check", "--project", str(target))
+        self.assertEqual(past.returncode, 2, past.stdout + past.stderr)
+        self.assertIn("E-CONTENT-BOUNDS", past.stdout)
+        self.assertIn("[edition_too_large]", past.stdout)
+        done = self.mdk("pack", "--project", str(target))
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn("E-CONTENT-BOUNDS", done.stdout)
+        self.assertEqual(self.files_in(target / "build"), before)
+
+    def test_a_title_in_any_script_is_the_title_a_console_reads(self):
+        """A title is the game's own, in its language: the package's file
+        name has a rule, the title only MUN OS's (length, no control
+        characters). Each is read back from the package as written."""
+        target = self.project_copy()
+        description = target / "mun-project.toml"
+        original = description.read_text(encoding="utf-8")
+        self.assertEqual(original.count('title = "MUN Hello"'), 1)
+        for title in ("Música del año", "月の庭", "Ночь на Луне", "Ünïcödé — «ñ»"):
+            with self.subTest(title=title):
+                description.write_text(original.replace('title = "MUN Hello"', f'title = "{title}"'), encoding="utf-8")
+                done = self.mdk("pack", "--project", str(target))
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                self.assertEqual(self.inspected(target / "build" / HELLO)["card"]["title"], title)
+                recorded = json.loads((target / "build" / "hello-mun.card.json").read_text(encoding="utf-8"))
+                self.assertEqual(recorded["card"]["title"], title)
 
     def test_the_card_tool_s_refusal_is_passed_on(self):
         target = self.project_copy()

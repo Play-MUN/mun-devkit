@@ -114,6 +114,17 @@ def _menu_keys(options: Dict[str, Any]) -> None:
                            "An option of the menu has a label and, if it shows one, an icon.")
 
 
+def _size(value: Any, least: int) -> None:
+    """card.size_mib is a whole number of MiB, no less than the smallest
+    image MUN OS's card tool makes (`least`, read from it). Anything else is
+    refused here: true is no size, and a size in quotes is one the card
+    tool would never be given."""
+    if type(value) is not int or value < least:      # a boolean is an int to isinstance, and no size
+        raise MdkError("E-PROJECT", f"{FILE_NAME}: card.size_mib is a whole number of MiB, {least} or more, "
+                       f"written without quotes; it is {value!r}.",
+                       "Or leave it out: MUN OS's card tool then chooses the size.")
+
+
 def load(directory: Path, mun_os: Path) -> Project:
     directory = Path(directory).resolve()
     path = directory / FILE_NAME
@@ -145,6 +156,8 @@ def load(directory: Path, mun_os: Path) -> Project:
         raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape is the folder of a Shape package, as a path in the project.")
     if "shape_partial" in card and (not isinstance(card["shape_partial"], bool) or "shape" not in card):
         raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape_partial is true or false, and goes with card.shape.")
+    if "size_mib" in card:
+        _size(card["size_mib"], osrepo.mun_card(mun_os).image.MIN_SIZE_MIB)
     if data["build"].get("hardening", "report") not in ("required", "report"):
         raise MdkError("E-PROJECT", f'{FILE_NAME}: build.hardening is "required" or "report".')
     name = data["project"]["name"]

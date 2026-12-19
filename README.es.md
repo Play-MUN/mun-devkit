@@ -122,8 +122,8 @@ cd star-well
 `mdk pack` hace lo que lee el MUN OS en uso. Con uno cuya herramienta de
 tarjetas escribe paquetes de juego, es `build/NAME.mun`, el archivo que una
 consola toma de su biblioteca (`docs/library.md` de MUN OS); su nombre debe
-seguir la regla de la consola, que `mdk pack` pregunta a esa herramienta
-antes de escribir nada (`E-PACKAGE-NAME`). Con v0.1.0-dev.5 es la imagen de
+seguir la regla de la consola, que `mdk check` y `mdk pack` preguntan a esa
+herramienta antes de escribir nada (`E-PACKAGE-NAME`). Con v0.1.0-dev.5 es la imagen de
 disco `build/NAME.img`. El registro, `build/NAME.card.json`, nombra el
 archivo que describe, su SHA-256 y, cuando el MUN OS en uso la da, la
 edición del juego ([más abajo](#la-tarjeta)). Un proyecto empaquetado con

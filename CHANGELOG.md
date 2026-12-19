@@ -50,6 +50,12 @@ the README's [status](README.md#status).
   (`card.shape`, `E-SHAPE`, `W-SHAPE-PARTIAL`) are judged by MUN OS's own
   rules.
 - A card version longer than the MUN OS in use allows fails the check.
+- `mdk check` also judges what `mdk pack` would otherwise be the first to
+  refuse: the package's name (`E-PACKAGE-NAME`), the content's depth, entries
+  and paths against the bounds MUN OS states (`E-CONTENT-BOUNDS`), and
+  `card.size_mib`, a whole number of MiB no less than MUN OS's minimum
+  (`E-PROJECT`): `true` or a number in quotes is refused, where it was
+  passed over.
 - A damaged project lock is refused, not taken for a program in C.
 - Every code `mdk` can say is listed in [docs/errors.md](docs/errors.md).
 - A runtime profile is one record in `contracts/profiles/`, which also says
@@ -88,6 +94,12 @@ the README's [status](README.md#status).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
 - `mdk pack` makes no image for a beta profile (`E-PROFILE-BETA`).
+- `mdk pack` puts a package in place only when what MUN OS's card tool
+  read back from it can be relied on: the inspection ended well, the
+  SHA-256 it gives is that of the file's bytes, read again, and the edition
+  is a well-formed one whenever that MUN OS gives editions. Otherwise the
+  last package and its record stay as they were (`E-CARD-TOOL`,
+  `E-CARD-INVALID`).
 - With a MUN OS whose card tool writes game packages, `mdk pack` makes
   `build/NAME.mun`, the file a console reads from its library, and the
   record names it. A project name the console's rule refuses is refused

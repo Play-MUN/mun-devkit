@@ -19,6 +19,7 @@ that is refused or fails leaves the last one and its record as they were."""
 import hashlib
 import json
 import os
+import re
 import shutil
 import stat
 import subprocess  # nosec B404: runs MUN OS's card tool from the pinned checkout
@@ -50,7 +51,7 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
         raise MdkError("E-PROFILE-BETA", f"No image of the game can be made for the profile {project.profile['profile']}: "
                        f"{project.profile['status']}.",
                        "Build, check and simulate against it meanwhile; the image comes once MUN OS has the profile.")
-    target = output_file(project, mun_os)
+    target = checks.output_file(project, mun_os)
     project.output.mkdir(parents=True, exist_ok=True)
     record_path = project.output / f"{project.name}.card.json"
     work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output)))
@@ -81,24 +82,6 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
         print(f"         Shape {record['shape'].get('format')}, {record['shape']['state']}")
     print(f"record   {record_path}")
     return record
-
-
-def output_file(project: Project, mun_os: Path) -> Path:
-    """What `mdk pack` makes of `project` with the MUN OS at `mun_os`: the
-    game package `build/NAME.mun` when that MUN OS's card tool writes them,
-    which it shows by judging the name under the rule the console's library
-    reads; otherwise the disk image `build/NAME.img`. A name the rule
-    refuses is refused here, with one that would do, before anything is
-    written."""
-    judged = osrepo.package_name(mun_os, f"{project.name}.mun")
-    if judged is None:
-        return project.image
-    if not judged["valid"]:
-        suggested = judged.get("suggested")
-        raise MdkError("E-PACKAGE-NAME", f"The game package of this project cannot be called {judged['name']}: "
-                       f"{judged['problem']}.", "Rename the project (`name` under [project] in mun-project.toml) to one "
-                       "the console reads" + (f"; for instance {Path(suggested).stem}." if suggested else "."))
-    return project.output / judged["name"]
 
 
 class _EarlierPack(NamedTuple):
@@ -309,7 +292,7 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
                       f"--version={card['version']}", "--force"]       # =VALUE: a title may start with '-'
     if project.content is not None:
         command += ["--content", str(project.content)]
-    if isinstance(card.get("size_mib"), int):
+    if "size_mib" in card:                        # a whole number, checked when the project was read
         command += ["--size", str(card["size_mib"])]
     if project.saves is not None:                 # checked above, by MUN OS's own rule
         command += [f"--saves-directory={project.saves['directory']}", f"--saves-max-bytes={project.saves['max_bytes']}"]
@@ -330,29 +313,13 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
         raise MdkError("E-CARD-TOOL", "MUN OS's card tool refused to make the game's image.",
                        "Its message is above; the codes are listed in MUN OS's docs/game-cards.md.",
                        (created.stderr or created.stdout).strip())
-    inspected = subprocess.run(  # nosec B603: this Python and the pinned checkout's card tool, no shell, on the image just made
-        tool + ["inspect", str(image), "--json"], capture_output=True, text=True,
-        check=False)
-    try:
-        seen = json.loads(inspected.stdout)
-    except ValueError:
-        raise MdkError("E-CARD-TOOL", "The card tool's inspection of the new card could not be read.",
-                       detail=(inspected.stderr or inspected.stdout).strip())
-    if not seen.get("valid"):
-        error = seen.get("error", {})
-        raise MdkError("E-CARD-INVALID", f"The card was made, and a console would refuse it: [{error.get('code')}] "
-                       f"{error.get('message')}.", "See MUN OS's docs/game-cards.md for that code.",
-                       str(error.get("detail") or ""))
-    if seen.get("unchanged") is not True:
-        raise MdkError("E-CARD-INVALID", "The card changed while MUN OS's card tool was reading it back, so what it "
-                       "read is not known to be what the card holds.", "Run `mdk pack` again, with nothing else "
-                       "writing in the build folder.")
+    seen = _read_back(tool, image, osrepo.tells_editions(mun_os))
     _is_the_game_asked_for(project, seen["card"], _files_on(tool, image), report["entry"]["sha256"], report["menu"])
     tool_line = next((line.strip() for line in created.stdout.splitlines() if line.strip().startswith("mke2fs:")), "")
     record = {
         "format": "mdk-card-record/1",
         "image": image.name,
-        "image_sha256": seen["sha256"],
+        "image_sha256": seen["sha256"],           # the bytes' own: the read-back was held to it
         "image_bytes": image.stat().st_size,
         "card": {key: seen["card"].get(key) for key in ("id", "title", "version", "kind", "arch", "profile", "entry",
                                                          "access", "naming")},
@@ -368,19 +335,89 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
         record["saves"] = {key: seen["card"].get("saves_" + key) for key in ("directory", "units", "checks", "max_bytes")}
     # The content's own name, the same wherever the game is kept (MUN OS's docs/library.md). A MUN OS that
     # does not tell editions yet says nothing of it, and neither does the record.
-    if isinstance(seen.get("edition"), str):
+    if "edition" in seen:                         # 64 hexadecimal digits (_read_back)
         record["edition"] = seen["edition"]
     if snapshot is not None:
         # The package as a console reads it from the card itself, which must be what was checked: in
         # what a console would use of it, and file by file.
         on_card = seen.get("shape") or {"state": "none"}
-        if on_card["state"] != report["shape"]["state"]:
-            raise MdkError("E-SHAPE", f"The Shape package reads from the card as {on_card['state']}, and its folder "
+        if on_card.get("state") != report["shape"]["state"]:
+            raise MdkError("E-SHAPE", f"The Shape package reads from the card as {on_card.get('state')}, and its folder "
                            f"was checked as {report['shape']['state']}: the card does not carry what was checked.",
                            "Run `mdk pack` again; MUN OS's `mun-card shape check` on the image says what it finds.")
         _holds_as_checked(osrepo.mun_card(mun_os), image, seen["card"]["root"], snapshot)
         record["shape"] = on_card
     return record
+
+
+_SHA256 = re.compile(r"[0-9a-f]{64}")
+
+
+def _read_back(tool: List[str], image: Path, with_edition: bool) -> Dict[str, Any]:
+    """What MUN OS's card tool reads from the image it made (`inspect
+    --json`), once that answer can be relied on. The record is written from
+    it, so each part the record takes is held to what the tool promises
+    before anything is put in place:
+
+    - the inspection ended well and answered an object in which the image is
+      valid, was not written to while it was read, and has a card;
+    - the SHA-256 it gives is the SHA-256 of the file's bytes, read again
+      here: the record names the package by it;
+    - the edition is 64 hexadecimal digits, and is there whenever the tool
+      gives editions (`with_edition`). A MUN OS that gives none
+      (v0.1.0-dev.5) says nothing of it, and neither does the record. The
+      edition itself is MUN OS's to compute: none is computed here.
+
+    An answer that falls short is the tool's fault or the file's, never a
+    package: E-CARD-TOOL, or E-CARD-INVALID when the tool itself says a
+    console would refuse the image."""
+    inspected = subprocess.run(  # nosec B603: this Python and the checkout's card tool, no shell, on the image just made
+        tool + ["inspect", str(image), "--json"], capture_output=True, text=True, check=False)
+    try:
+        seen = json.loads(inspected.stdout)
+    except (ValueError, RecursionError):
+        seen = None
+    if not isinstance(seen, dict):
+        raise MdkError("E-CARD-TOOL", "The card tool's inspection of the new card could not be read.",
+                       detail=(inspected.stderr or inspected.stdout).strip())
+    if seen.get("valid") is False:
+        error = seen.get("error")
+        error = error if isinstance(error, dict) else {}
+        raise MdkError("E-CARD-INVALID", f"The card was made, and a console would refuse it: [{error.get('code')}] "
+                       f"{error.get('message')}.", "See MUN OS's docs/game-cards.md for that code.",
+                       str(error.get("detail") or ""))
+    faults = []
+    if inspected.returncode != 0:
+        faults.append(f"it ended with status {inspected.returncode}")
+    if seen.get("valid") is not True:
+        faults.append(f"valid is {seen.get('valid')!r}")
+    if not isinstance(seen.get("card"), dict):
+        faults.append("it describes no card")
+    if not isinstance(seen.get("sha256"), str) or not _SHA256.fullmatch(seen["sha256"]):
+        faults.append("it gives no SHA-256 of the image")
+    if seen.get("shape") is not None and not isinstance(seen["shape"], dict):
+        faults.append("its account of the Shape package is not one")
+    if "edition" in seen or with_edition:
+        if "edition" not in seen:
+            faults.append("it gives no edition, which this MUN OS gives every card")
+        elif not isinstance(seen["edition"], str) or not _SHA256.fullmatch(seen["edition"]):
+            faults.append(f"the edition it gives is not one ({seen['edition']!r})")
+    if faults:
+        raise MdkError("E-CARD-TOOL", "The card tool's inspection of the new card cannot be relied on: "
+                       + "; ".join(faults) + ".",
+                       "Nothing was put in place: the last image and its record are as they were. The MUN OS tools "
+                       "in use read it (`mdk doctor` names their revision): please report it.",
+                       inspected.stderr.strip())
+    if seen.get("unchanged") is not True:
+        raise MdkError("E-CARD-INVALID", "The card changed while MUN OS's card tool was reading it back, so what it "
+                       "read is not known to be what the card holds.", "Run `mdk pack` again, with nothing else "
+                       "writing in the build folder.")
+    held = checks.sha256_file(image)
+    if seen["sha256"] != held:
+        raise MdkError("E-CARD-INVALID", f"MUN OS's card tool read the new card as {seen['sha256']}, and the file "
+                       f"holds {held}: what it read is not known to be what the card holds.",
+                       "Nothing was put in place. Run `mdk pack` again, with nothing else writing in the build folder.")
+    return seen
 
 
 def _files_on(tool, image: Path) -> Dict[str, str]:
