@@ -77,8 +77,8 @@ class Godot3Probe(Sessions):
     """The stock build of the engine, started on the probe's folder: a
     development stand-in for a packed game."""
 
-    def session(self, script, *options, build="debug"):
-        (self.project / "mun-project.toml").write_text(PROJECT + 'entry = "run.sh"\n')
+    def session(self, script, *options, build="debug", menu=""):
+        (self.project / "mun-project.toml").write_text(PROJECT + 'entry = "run.sh"\n' + menu)
         (self.project / "run.sh").write_text(RUN.format(release=PIN["frt"], file=ENGINES[build].name))
         (self.project / "run.sh").chmod(0o755)
         return self.simulate("--env", f"MUN_HELLO_SCRIPT={script}", *options)
@@ -92,11 +92,18 @@ class Godot3Probe(Sessions):
         record, log = self.session("up up quit", "--display", "1280x720", build=build)
         self.assertIn(f"engine {PIN['godot']} (frt)", log)
         self.assertIn("in a MUN session; card mun.hellogodotthree, version 0.1.0, profile linux-arm64-gl-v0, "
-                      "display 1280x720;", log)
+                      "display 1280x720, menu entry -;", log)
         self.assertIn("restore: no_save (count 0, saves 0)", log)
         self.assertIn("exit 0; count 2, saves confirmed 0", log)
         self.assertNotIn("ERROR", log)
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+
+    def test_the_option_of_the_menu_the_game_was_started_from_reaches_gdscript(self):
+        # Play leaves MUN_MENU_ENTRY absent (the line above says "-"); an option gives its ID.
+        record, log = self.session("quit", "--menu-entry", "gallery", menu='[menu.gallery]\nlabel = "Gallery"\n')
+        self.assertIn(", menu entry gallery;", log)
+        self.assertNotIn("ERROR", log)
+        self.assertEqual((record["result"], record["menu_entry"]), ("exited", "gallery"))
 
     def test_the_save_on_the_card_is_restored(self):
         self.card_holds(json.dumps({"format": "mun-save/1", "schema": 1, "payload": {"count": 41, "saves": 7}}))

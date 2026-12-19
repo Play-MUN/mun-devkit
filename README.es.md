@@ -66,7 +66,8 @@ MUN OS aún no tiene: puede cambiar, y no se hace imagen del juego para él.
 | Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS después de v0.1.0-dev.5 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, el almacenamiento de una consola, la primera imagen en pantalla |
 | Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se escriben en el manifiesto del juego y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o un almacenamiento retirado |
 | Un paquete MUN Shape (`card.shape`) | **Disponible**: lo juzga el comprobador con el que lo lee una consola; la copia que se comprobó es la que va en la tarjeta ([más](#la-tarjeta)) | Cómo lo dibuja una consola |
-| El menú propio de un juego (`[menu.ID]`, `MUN_MENU_ENTRY`) y la pantalla frontal (`[front_display]`, `MUN_DISPLAY_SOCKET`), desde MUN OS v0.1.0-dev.6 | **Todavía no**: `mdk` no los declara ni los simula, y rechaza esas tablas en `mun-project.toml`. Un juego hecho con él solo ofrece Jugar y arranca sin ninguna de las dos variables, como en una consola | — |
+| El menú propio de un juego (`[menu.ID]`, `MUN_MENU_ENTRY`), desde MUN OS v0.1.0-dev.6 | **Disponible**: lo juzga la regla de MUN OS, lo escribe su herramienta de tarjetas en el manifiesto del juego en el orden declarado, se lee de vuelta en la imagen y se simula con la variable puesta para una opción y ausente para Jugar ([más](#la-tarjeta)). Con v0.1.0-dev.5, que no tiene menú, se rechaza un proyecto que lo declara (`E-MENU`) | La fila de opciones en una consola, y una opción elegida allí |
+| La pantalla frontal (`[front_display]`, `MUN_DISPLAY_SOCKET`), desde MUN OS v0.1.0-dev.6 | **Todavía no**: `mdk` no la declara ni la simula, y rechaza esa tabla en `mun-project.toml`. Un juego hecho con él arranca sin la variable, como en una consola | — |
 | Ejemplo `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | **Disponible**: compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa | Una pantalla, el sonido, un mando |
 | Godot 3 (`engines/godot3`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Disponible**, con una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, se empaqueta, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador ([más](engines/godot3/README.md)) | Una pantalla, el sonido, un mando, el almacenamiento de una consola |
 | Godot 4.7.2 (`engines/godot`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Beta**: una sola versión exacta, 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Un juego de Godot 4 necesita un servidor de pantalla, que solo da el perfil beta de abajo: no se hace imagen del juego para él ([más](engines/godot/README.md)) | Todo: todavía sin imagen |
@@ -296,6 +297,36 @@ un juego así ([más abajo](#guardados-por-directorio-en-el-simulador)). Un
 juego hecho con la biblioteca cliente o con el adaptador de un motor no
 declara nada de esto.
 
+Un juego puede ofrecer opciones además de Jugar en su pantalla previa: su
+propio menú (`docs/game-cards.md` de MUN OS, en inglés, "The game's menu").
+Cada opción es una tabla en `mun-project.toml`, con el ID con el que se
+arranca el juego y las claves del propio manifiesto:
+
+```toml
+[menu.gallery]
+label = "Gallery"
+icon = "gallery"               # optional: achievements, gallery or settings
+
+[menu.extras]
+label = "Extras: más niveles"  # a colon, accents: shown as written
+```
+
+La fila muestra Jugar y después las opciones en el orden en que están
+escritas. `mdk check` las juzga con la regla del propio MUN OS (`E-MENU`:
+hasta cuatro, un nombre de 1 a 24 caracteres, ni `play` ni `eject` como
+ID); una clave de una opción que no sea `label` ni `icon` se rechaza
+(`E-PROJECT`), para que una mal escrita nunca se pierda sin aviso.
+`mdk pack` entrega las opciones a la herramienta de tarjetas en ese orden y
+las lee de vuelta en la imagen, y el registro las repite (`card.menu`).
+Forman parte del manifiesto, y por tanto de la edición del juego: añadir,
+quitar, reordenar o renombrar una da otra edición. Un proyecto que no
+declara menú da el mismo paquete que antes. El MUN OS en uso debe tener el
+menú: con v0.1.0-dev.5, que no lo tiene, un proyecto que lo declara se
+rechaza (`E-MENU`) en vez de empaquetarse sin sus opciones. La consola
+arranca el juego desde una opción con su ID en `MUN_MENU_ENTRY`, y desde
+Jugar sin esa variable; lo leen `mun_get(session, MUN_FACT_MENU_ENTRY)` en
+C y `Mun.menu_entry` en los adaptadores de Godot.
+
 Una tarjeta también puede vestir la consola con la identidad del juego
 mientras está puesta: un paquete MUN Shape, datos que MUN OS dibuja con su
 propio código (su `docs/shape.md`). La carpeta del paquete se nombra en
@@ -340,6 +371,7 @@ mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el
 mdk sim --container --libraries          # lo que el juego carga al ejecutarse, y qué parte no promete el perfil
 mdk sim --container --screenshot build/screen.png --stop-when ready   # un perfil con servidor de pantalla: su propia imagen de la pantalla
 mdk sim --container --fresh              # empezar sin partida
+mdk sim --container --menu-entry gallery # arrancado desde esa opción del menú del juego: MUN_MENU_ENTRY=gallery
 ```
 
 Sin `--fresh`, la tarjeta simulada conserva su partida de una sesión a la
@@ -347,6 +379,14 @@ siguiente: esa es la orden de cada día, y `--fresh` la manera de empezar de
 nuevo. En un ordenador sin tarjeta de sonido (el entorno de compilación lo
 es) la sesión recibe un dispositivo de sonido silencioso, y el resumen lo
 dice.
+
+Sin `--menu-entry` una sesión arranca como lo hace Jugar, sin
+`MUN_MENU_ENTRY` en absoluto. Un ID que el menú del proyecto no declara se
+rechaza como lo rechaza el lanzador de una consola (`E-SIM-MENU`,
+`entry_unknown`), antes de tocar nada, y también `--env MUN_MENU_ENTRY=...`:
+esa variable la pone la consola. El registro dice desde qué opción arrancó
+la sesión (`menu_entry`, null para Jugar); el registro de lanzamiento de
+una consola no lo lleva.
 
 Cuando termina el propio proceso del juego, lo que dejó en marcha se
 termina como lo hace una consola (SIGTERM y, 3 s después, SIGKILL), y solo

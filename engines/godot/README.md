@@ -10,7 +10,7 @@ is welcome.
 
 | Part | State |
 | --- | --- |
-| `addons/mun/mun.gd`: session facts, restored save, acknowledged saves, in GDScript | Tested with the pinned engine build against the session simulator |
+| `addons/mun/mun.gd`: session facts (the option of the game's menu included), restored save, acknowledged saves, in GDScript | Tested with the pinned engine build against the session simulator |
 | `samples/hello-mun-godot`: the sample (count, sound, save, exit) | Builds with `mdk build`: the engine as entry, the exported pack as content. In the simulator it draws through the session's display server with the engine's Vulkan renderer on a software device, and the server's own screenshot shows it; never on a real display |
 | `template/`: the MUN build of the engine | Built from the release's source archive in the SDK environment. In the simulator it starts the game's pack from the card's content with no arguments, saves, and ends cleanly on SIGTERM; `mdk check` finds it hardened |
 | A game package for a console | **Not yet**: a Godot 4 game needs a display server, and the profile that would give one is a beta, the devkit's own reading of a profile MUN OS does not have yet. See below |
@@ -47,6 +47,10 @@ the editor and in desktop builds every call reports `UNAVAILABLE`.
 
 Numbers come back from a save as floating point, as JSON has one number
 type in the engine: convert with `int()` what was saved as an integer.
+
+A game that offers options of its own menu (the main README's
+[*The card*](../../README.md#the-card)) reads the one it was started from
+in `Mun.menu_entry`: the option's ID, or empty for Play.
 
 ## The MUN build of the engine
 

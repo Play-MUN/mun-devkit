@@ -60,6 +60,16 @@ the README's [status](README.md#status).
 
 ### Cards
 
+- A game's own menu: options besides Play, declared in `mun-project.toml`
+  as the manifest declares them (`[menu.ID]` with `label` and, if any,
+  `icon`). `mdk check` judges them by MUN OS's rule (`E-MENU`), `mdk pack`
+  writes them in their order through MUN OS's card tool, reads them back
+  and records them, and `mdk sim --menu-entry ID` starts the game from one
+  with `MUN_MENU_ENTRY` set, as a console does; without it the session
+  starts as Play, with no such variable. An option the project does not
+  declare, and `--env MUN_MENU_ENTRY`, are refused (`E-SIM-MENU`). With
+  v0.1.0-dev.5, which has no menu, a project that declares one is refused,
+  never packed without it. A project without a menu packs as before.
 - The devkit's pages, the samples' screens and the client's header no
   longer say "Game Card" or "MUN Disk": a game is called by its title, its
   file by what it is (the game package `NAME.mun`, or with v0.1.0-dev.5
@@ -127,6 +137,10 @@ the README's [status](README.md#status).
 
 ### C client
 
+- `MUN_FACT_MENU_ENTRY`: the option of the game's menu the player chose,
+  absent for Play. Added after the other facts, which keep their values;
+  `MUN_CLIENT_VERSION` is `0x000300`. The Godot adapters have it as
+  `menu_entry`.
 - A save, a payload or an answer whose strings are not UTF-8 text is
   refused, each with the client's own status (`client/c/mun.h`). The
   functions and their types are unchanged; a game has the new behaviour
@@ -139,10 +153,9 @@ the README's [status](README.md#status).
   strictly as against the published pin.
 - The devkit is checked against MUN OS v0.1.0-dev.6, a development
   revision on MUN OS's `dev` branch not yet tagged as a release
-  (`mun-os.lock.json`), whose card tool writes game packages. The game's own
-  menu and the front display that revision defines are not in the devkit
-  yet: `mdk` refuses their tables, and a game made with it is offered Play
-  alone. The simulator repeats that
+  (`mun-os.lock.json`), whose card tool writes game packages. The front
+  display that revision defines is not in the devkit yet: `mdk` refuses its
+  table. The simulator repeats that
   console's sentences for a save it refuses or a damaged one: it now says
   "tarjeta" where v0.1.0-dev.5 said "Game Card". The codes are unchanged.
 - `mdk doctor` and `mdk os` name the MUN OS revision they find by its exact

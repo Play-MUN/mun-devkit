@@ -47,6 +47,11 @@ class Client(Scratch):
         # An empty variable is an absent fact.
         self.assertEqual(self.run_munc(["facts"], session="")["in_session"], "0")
 
+    def test_the_option_of_the_menu_a_game_was_started_from(self):
+        # MUN OS's docs/runtime.md: the option's ID in MUN_MENU_ENTRY, and no such variable for Play.
+        self.assertEqual(self.run_munc(["facts"], session="s1")["menu_entry"], "(absent)")
+        self.assertEqual(self.run_munc(["facts"], session="s1", menu_entry="gallery")["menu_entry"], "gallery")
+
     def test_content_paths_stay_inside_the_content(self):
         self.assertEqual(self.run_munc(["path", "a.txt"])["status"], "unavailable")
         good = self.run_munc(["path", "sounds/blip.wav"], content_dir="/run/mun/card/content")

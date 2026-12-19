@@ -35,7 +35,7 @@ extern "C" {
 #endif
 
 /* Version of this source: major << 16 | minor << 8 | patch. */
-#define MUN_CLIENT_VERSION 0x000200u
+#define MUN_CLIENT_VERSION 0x000300u
 
 /* The console's bound on a save's payload, in bytes (docs/saves.md). The
  * console measures the payload as compact JSON in UTF-8: no space between
@@ -84,6 +84,9 @@ typedef enum mun_fact {
     MUN_FACT_DISPLAY_MODE,    /* MUN_DISPLAY_MODE: "WIDTHxHEIGHT", GL profile only */
     MUN_FACT_SAVE_FILE,       /* MUN_SAVE_FILE */
     MUN_FACT_SAVE_SOCKET,     /* MUN_SAVE_SOCKET */
+    MUN_FACT_MENU_ENTRY,      /* MUN_MENU_ENTRY: the ID of the option of the game's menu the player chose;
+                                 absent for Play (docs/game-cards.md, "The game's menu"). Added in 0x000300,
+                                 after the others, which keep their values. */
     MUN_FACT_COUNT_
 } mun_fact;
 

@@ -39,7 +39,7 @@ func _ready() -> void:
 	add_child(_blip)
 	print("hello-mun-godot: ", "in a MUN session" if Mun.in_session else "not in a MUN session",
 			"; card ", Mun.card_id, ", version ", Mun.content_version, ", profile ", Mun.runtime_profile,
-			", display ", Mun.display_mode, "; engine ", Engine.get_version_info()["string"],
+			", display ", Mun.display_mode, ", menu entry ", Mun.menu_entry if Mun.menu_entry else "-", "; engine ", Engine.get_version_info()["string"],
 			", video ", DisplayServer.get_name(), ", audio ", AudioServer.get_driver_name())
 	_restore()
 	_script_steps = OS.get_environment("MUN_HELLO_SCRIPT").replace(",", " ").split(" ", false)

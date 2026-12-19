@@ -26,7 +26,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, checks, container, dirsaves, new, osrepo, pack, project, sim
+from . import __version__, checks, container, dirsaves, menu, new, osrepo, pack, project, sim
 from .errors import MdkError
 
 
@@ -165,7 +165,7 @@ def cmd_pack(args) -> int:
 def _sim_arguments(args) -> List[str]:
     """The simulator's own options, to repeat inside the environment."""
     passed: List[str] = []
-    for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot"):
+    for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot", "menu_entry"):
         value = getattr(args, name)
         if value is not None:
             passed += ["--" + name.replace("_", "-"), str(value)]
@@ -185,17 +185,21 @@ def cmd_sim(args) -> int:
         done = container.run(["python3", "/opt/mun-devkit/mdk", "sim", "--project", "/work", *_sim_arguments(args)],
                              found.directory, mun_os)
         return done.returncode
-    mun_card = osrepo.mun_card(mun_os)
-    # A declaration of directory saves chooses the kind of session by itself; one a console would not
-    # accept is refused here, before anything of the card is read.
-    card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], mun_card.saves,
-                       declared=dirsaves.declared(found.saves, mun_card))
     extra = {}
     for item in args.env or []:
         name, separator, value = item.partition("=")
         if not separator or not name:
             raise MdkError("E-ARGUMENT", f"--env needs NAME=VALUE, not {item!r}.")
         extra[name] = value
+    # The game's menu, as a console would take it: a menu it refuses refuses the card, Play included; an
+    # option it does not declare is never started; its variable is the console's alone to set.
+    menu.refuse_variable(extra)
+    entry = menu.chosen(menu.declared(found.menu, mun_os), args.menu_entry)
+    mun_card = osrepo.mun_card(mun_os)
+    # A declaration of directory saves chooses the kind of session by itself; one a console would not
+    # accept is refused here, before anything of the card is read.
+    card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], mun_card.saves,
+                       declared=dirsaves.declared(found.saves, mun_card))
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
     launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=args.display,
                         extra_env=extra, console_env=args.console_env, libraries=args.libraries,
@@ -203,7 +207,7 @@ def cmd_sim(args) -> int:
                         # prints goes with the rest of what is said to a person, on standard error.
                         game_output=sys.stderr if args.json else None,
                         screenshot=(found.directory / args.screenshot) if args.screenshot else None,
-                        lose_display=args.lose_display)
+                        lose_display=args.lose_display, menu_entry=entry)
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     # --fresh is the simulator's to carry out, once nothing else can refuse the session.
@@ -272,6 +276,9 @@ def parser() -> argparse.ArgumentParser:
                         "the save is written when the session ends")
     p.add_argument("--display", default="1920x1080", metavar="WxH", help="MUN_DISPLAY_MODE for a GL-profile game")
     p.add_argument("--env", action="append", metavar="NAME=VALUE", help="add a variable to the game's environment")
+    p.add_argument("--menu-entry", metavar="ID",
+                   help="start the game from that option of its menu ([menu.ID]), as a console does: MUN_MENU_ENTRY=ID. "
+                        "Without it, the session starts as Play does, with no such variable")
     p.add_argument("--screenshot", metavar="FILE",
                    help="for a profile with a display server: write the server's own picture of the screen to FILE "
                         "(a PNG, in the project's folder) once the game says it is ready; a picture not taken leaves "
