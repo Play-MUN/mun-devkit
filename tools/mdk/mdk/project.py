@@ -12,7 +12,10 @@ subset MUN OS reads a card's manifest with.
     title = "MUN Hello"
     version = "0.1.0"
     profile = "linux-arm64-gl-v0"
-    size_mib = 64                  # optional; the card tool's default otherwise
+    size_mib = 64                  # optional, and seldom wanted: without it MUN OS's card tool
+                                   # chooses the size, and since v0.1.0-dev.5 fits it to the
+                                   # game with room kept for its saves, which a size written
+                                   # here is not held to
     shape = "shape"                # optional: a MUN Shape package folder (MUN OS's docs/shape.md),
                                    # put on the card as the console finds it; checked by MUN OS's rule
     shape_partial = true           # optional: make the card even if a console would drop part of it

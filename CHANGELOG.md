@@ -29,6 +29,11 @@ the README's [status](README.md#status).
 
 ### Starting a project
 
+- A new project names no size for its package (`card.size_mib`): MUN OS's
+  card tool chooses it. After v0.1.0-dev.5 that tool fits the image to the
+  game and keeps room for its saves, which it does not check for a size
+  the project gives. A project that names a size keeps it.
+
 - `mdk new NAME --engine c|godot3|godot4` copies that engine's sample under
   the project's name. What it prints next is the whole first run, each
   command working as printed. It never replaces what is already in the

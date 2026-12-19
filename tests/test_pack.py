@@ -88,6 +88,13 @@ class Pack(Scratch):
     DECLARED = ('\n[saves]\ndirectory = ".hello/save"\nunits = ["*.sav", "screen-*.zsc"]\n'
                 'checks = ["zlib-xml", "zlib"]\nmax_bytes = 1048576\n')
 
+    PROFILE = 'profile = "linux-arm64-gl-v0"\n'
+
+    def sized(self, description: str, size: str) -> str:
+        """`description`, a project's that names no size, with card.size_mib written as `size`."""
+        self.assertEqual((description.count(self.PROFILE), description.count("size_mib")), (1, 0))
+        return description.replace(self.PROFILE, f"{self.PROFILE}size_mib = {size}\n")
+
     def declaring(self, text: str) -> Path:
         target = self.project_copy()
         with (target / "mun-project.toml").open("a", encoding="utf-8") as settings:
@@ -660,11 +667,10 @@ class Pack(Scratch):
         self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
         description = target / "mun-project.toml"
         original = description.read_text(encoding="utf-8")
-        self.assertEqual(original.count("size_mib = 64"), 1)
         before = self.files_in(target / "build")
         for written in ("true", "false", '"96"', '""', str(least - 1), "0", "-64", '["64"]'):
             with self.subTest(size=written):
-                description.write_text(original.replace("size_mib = 64", f"size_mib = {written}"), encoding="utf-8")
+                description.write_text(self.sized(original, written), encoding="utf-8")
                 for command in ("check", "pack"):
                     done = self.mdk(command, "--project", str(target))
                     self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
@@ -674,7 +680,7 @@ class Pack(Scratch):
                 self.assertEqual(self.files_in(target / "build"), before)
         for size in (least, 96):
             with self.subTest(size=size):
-                description.write_text(original.replace("size_mib = 64", f"size_mib = {size}"), encoding="utf-8")
+                description.write_text(self.sized(original, str(size)), encoding="utf-8")
                 done = self.mdk("pack", "--project", str(target))
                 self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
                 self.assertEqual((target / "build" / HELLO).stat().st_size, size * 1024 * 1024)
@@ -729,8 +735,53 @@ class Pack(Scratch):
                 recorded = json.loads((target / "build" / "hello-mun.card.json").read_text(encoding="utf-8"))
                 self.assertEqual(recorded["card"]["title"], title)
 
+    def free_on(self, image: Path):
+        """(bytes an ordinary writer may still use, free inodes) of an image, read here from its superblock
+        with e2fsprogs' own dumpe2fs: free blocks less the reserved ones, times the block size."""
+        tools = osrepo.mun_card(MUN_OS).image
+        done = subprocess.run(  # nosec B603: e2fsprogs' dumpe2fs, no shell, on an image the test made
+            [tools.find_tool("dumpe2fs"), "-h", str(image)], capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        said = {name.strip(): value.strip() for name, _, value in
+                (line.partition(":") for line in done.stdout.splitlines())}
+        blocks = int(said["Free blocks"]) - int(said["Reserved block count"])
+        return blocks * int(said["Block size"]), int(said["Free inodes"])
+
+    def test_a_project_that_names_no_size_gets_the_card_tool_s_with_room_for_its_saves(self):
+        """No sample names a size, so no project `mdk new` makes does: MUN
+        OS's card tool chooses. One that fits the image to the game keeps
+        room for its saves, by its own figures (`saves_room`,
+        `saves_inodes`), which are read from it here and compared with what
+        the image's superblock says is free; an earlier one makes its one
+        default size. A game that keeps its own save files, up to the
+        largest a console allows, gets the room those need."""
+        for sample in ("hello-mun", "hello-mun-godot3", "hello-mun-godot"):
+            self.assertNotIn("size_mib", (ROOT / "samples" / sample / "mun-project.toml").read_text(encoding="utf-8"))
+        tools = osrepo.mun_card(MUN_OS)
+        default = getattr(tools.image, "DEFAULT_SIZE_MIB", None)                 # only a tool that does not fit has one
+        largest = tools.validate.DIRECTORY_SAVES_MAX_BYTES
+        cases = {"saves through the session": ("", None, False),
+                 "its own save files": ('\n[saves]\ndirectory = ".hello/save"\nunits = ["*.sav"]\nchecks = ["any"]\n'
+                                        f"max_bytes = {largest}\n", largest, True)}
+        for case, (declared, max_bytes, in_files) in cases.items():
+            with self.subTest(case=case):
+                target = self.declaring(declared)
+                done = self.mdk("pack", "--project", str(target))
+                self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+                image = target / "build" / HELLO
+                size = image.stat().st_size
+                free = self.free_on(image) if default is None else None
+                shutil.rmtree(target)                                            # the next case's project goes there
+                if free is None:
+                    self.assertEqual(size, default * 1024 * 1024)
+                    continue
+                self.assertGreaterEqual(free[0], tools.image.saves_room(max_bytes))
+                self.assertGreaterEqual(free[1], tools.image.saves_inodes(in_files))
+
     def test_the_card_tool_s_refusal_is_passed_on(self):
         target = self.project_copy()
+        description = target / "mun-project.toml"
+        description.write_text(self.sized(description.read_text(encoding="utf-8"), "64"), encoding="utf-8")
         (target / "build" / "content" / "big.bin").write_bytes(b"\xa5" * (70 * 1024 * 1024))   # more than the card holds
         done = self.mdk("pack", "--project", str(target))
         self.assertEqual(done.returncode, 1)

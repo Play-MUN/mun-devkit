@@ -465,7 +465,8 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
         if need + 6 * MIB > size_mib * MIB:
             warnings.append(MdkError(
                 "W-CARD-SIZE", f"The entry and content take {need / MIB:.1f} MiB of a {size_mib} MiB card.",
-                "Leave room for the file system and the saves: raise card.size_mib."))
+                "Leave room for the file system and the saves: raise card.size_mib, or leave it out and MUN OS's "
+                "card tool chooses the size."))
     return {"ok": not errors, "errors": errors, "warnings": warnings, "entry": entry, "content": content, "card": card,
             "shape": shape, "menu": options}
 

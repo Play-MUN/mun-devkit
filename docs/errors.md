@@ -71,7 +71,7 @@ fails if `mdk` can say a code that is not here.
 | `W-SHAPE-PARTIAL` | With `card.shape_partial = true`: a console would use the package in part or not at all, and the card is made with what is used. The remark lists what is dropped |
 | `E-GODOT-PACK` | A Godot 3 project's `game.pck`, as it stands in the content, is not a pack the engine would start a game from: missing, empty, another kind of file, cut short, exported by a newer Godot or by Godot 4, or without the project's settings. Looked at by `mdk check` and so by `mdk pack`, also when the file changed after the build, for a project whose `mun-devkit.lock.json` says `"engine": "godot3"` (as `mdk new --engine godot3` writes it); never because of a file's name. It reads no resource: a pack that passes can still lack what the game loads |
 | `W-CODE` | The content holds program code; a console never runs or loads anything from there |
-| `W-CARD-SIZE` | The entry and content nearly fill the image's size |
+| `W-CARD-SIZE` | The entry and content nearly fill the size the project gives the image (`card.size_mib`). Without that key MUN OS's card tool chooses the size |
 | `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no MUN OS revision can read an image made for it yet |
 | `E-CHECK` | `mdk pack` did not make the game's image because the checks do not pass |
 | `E-PACKAGE-NAME` | `mdk check` and `mdk pack`, with a MUN OS that writes game packages: the project's name, as `NAME.mun`, is not a name the console's library reads. The rule is MUN OS's, asked of its card tool; the message says why, and gives a name that would do. Nothing is written |
