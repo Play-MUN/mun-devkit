@@ -21,16 +21,16 @@ at each run.
 
 What a game gets from each:
 
-| | v0.1.0-dev.5 | the pinned revision | MUN OS's `dev` after it |
-| --- | --- | --- | --- |
-| What `mdk pack` writes | the disk image `NAME.img` | the game package `NAME.mun` | `NAME.mun` |
-| The game's edition in the record | none: that release names none | yes | yes |
-| A size left out of the project | MUN OS's default, 64 MiB | 64 MiB | fitted to the content, with room for the saves |
-| A game's own menu (`[menu.ID]`) | refused (`E-MENU`): that release has none | yes | yes |
-| Directory saves (`[saves]`) | yes | yes | yes |
-| The content's depth, entries and paths checked by `mdk check` | not stated by that MUN OS, so not checked | not stated, so not checked | checked (`E-CONTENT-BOUNDS`) |
-| Quotation marks in a file's name | packed | refused when the package is read back (`E-CARD-INVALID`); nothing is put in place | packed |
-| The front display | — | not offered by the devkit yet | not offered by the devkit yet |
+| | v0.1.0-dev.5 | the pinned revision |
+| --- | --- | --- |
+| What `mdk pack` writes | the disk image `NAME.img` | the game package `NAME.mun` |
+| The game's edition in the record | none: that release names none | yes |
+| A size left out of the project | MUN OS's default, 64 MiB | fitted to the content, with room for the saves |
+| A game's own menu (`[menu.ID]`) | refused (`E-MENU`): that release has none | yes |
+| Directory saves (`[saves]`) | yes | yes |
+| The content's depth, entries and paths checked by `mdk check` | not stated by that MUN OS, so not checked | checked (`E-CONTENT-BOUNDS`) |
+| Quotation marks in a file's name | packed | packed, and read back name by name |
+| The front display | — | not offered by the devkit yet |
 
 A package made with one MUN OS is for consoles that run it or a later
 one. A project is not tied to one: the same `mun-project.toml` packs with
