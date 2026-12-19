@@ -123,6 +123,21 @@ the next build. The order is:
    written.
 4. After a change to the game, export again and build again.
 
+The same export from a terminal, from the project's folder:
+
+```sh
+godot --no-window --path game --export-pack "Linux/X11" ../export/game.pck
+```
+
+`godot` is the Godot editor of the version in [`engine.pin`](engine.pin) (on macOS,
+`Godot.app/Contents/MacOS/Godot`); a newer Godot 3 exports a pack this
+engine refuses. `Linux/X11` is the name of one of the project's export
+presets, which the editor keeps in `game/export_presets.cfg` once one is
+added in Project > Export. The pack's path is read from `game/`, hence the
+`../`. Whatever the editor has not imported yet it imports first. The
+editor opens a connection to a display even with `--no-window`: on Linux
+it needs a desktop session.
+
 A file that is not a pack the engine would open is refused, by the build
 and again by `mdk check` and `mdk pack` on the copy in `build/content/`
 (`E-GODOT-PACK`): an empty file, another kind of file, one cut short, one
@@ -142,9 +157,15 @@ another way gets the second look by adding that line. A lock that is
 damaged or names an unknown engine is an error (`E-DEVKIT-LOCK`), not a
 program in C.
 
-This order is tested with a pack made by the devkit's packer standing in
-for the editor's; an export of imported resources by a real Godot 3 editor
-was not tried here.
+The devkit's tests run this order with a pack made by its own packer
+standing in for the editor's: their Linux environment has no display for an
+editor. An export by the official Godot editor of that version for macOS, with the
+command above, was run through it once, from a project `mdk new --engine
+godot3` made and given a picture, a sound and a font to import. The pack
+passed both looks. In the simulator the engine loaded from it the picture,
+with the pixels it was given, the sound, with its rate and length, and the
+font, and the game saved and then restored its save. Exported a second
+time, the pack was the same bytes. It was not tried on a console.
 
 The editor keeps its own state in `game/.import/`. It belongs to one
 computer: the sample and a project made by `mdk new` leave it out of Git,

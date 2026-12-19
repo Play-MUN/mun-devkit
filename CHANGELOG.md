@@ -161,6 +161,11 @@ the README's [status](README.md#status).
   the same package builds in two clean folders and compares them, with a
   control that must differ. Before, it built again in the same folder,
   where make found nothing to do.
+- The Godot 3 waits that have a limit, the module's blocking read and the
+  adapter's save, are checked across the moment the engine's 32-bit count
+  of milliseconds starts again, 49.7 days after it started: with the engine
+  games ship, and its clock moved forward for the test by a library loaded
+  into it.
 - The full check runs with both engines built from their verified sources
   in the same run, each in a job of its own, so what it runs is what the
   revision builds.
