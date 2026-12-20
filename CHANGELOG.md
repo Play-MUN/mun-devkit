@@ -184,8 +184,10 @@ the README's [status](README.md#status).
   slower; and a terminal of eight words whose guesses are scored by the
   letters in place, where a word tried again costs nothing and four
   different wrong ones lock it. Each has its rules' own test
-  (`make test`) and plays in English or Spanish; their drawing on the
-  main screen has not been tried on a console yet.
+  (`make test`), plays in the console's language (`MUN_LANGUAGE`, English
+  without it) or in the one a check chooses, and goes on on the main
+  screen when the panel goes mid-play; their drawing on the main screen
+  has not been tried on a console yet.
 - `docs/compatibility.md` says what the checks establish about the front
   display and what only a console can show.
 

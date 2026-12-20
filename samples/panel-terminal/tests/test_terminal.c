@@ -183,6 +183,18 @@ static void the_picture_shows_the_choice_and_what_was_tried(void)
     CHECK(lit > 0);
 }
 
+/* The game's own choice first, then the console's language, then English. */
+static void the_language_is_the_game_s_then_the_console_s(void)
+{
+    CHECK(terminal_words_for(NULL, NULL) == &TERMINAL_ENGLISH); /* a console that does not tell it */
+    CHECK(terminal_words_for(NULL, "es") == &TERMINAL_SPANISH);
+    CHECK(terminal_words_for(NULL, "en") == &TERMINAL_ENGLISH);
+    CHECK(terminal_words_for("", "es") == &TERMINAL_SPANISH); /* an empty choice is none */
+    CHECK(terminal_words_for("en", "es") == &TERMINAL_ENGLISH);
+    CHECK(terminal_words_for("es", NULL) == &TERMINAL_SPANISH);
+    CHECK(terminal_words_for(NULL, "fr") == &TERMINAL_ENGLISH); /* a language it has no words for */
+}
+
 int main(void)
 {
     a_guess_scores_the_letters_in_place();
@@ -192,6 +204,7 @@ int main(void)
     the_next_round_has_another_password();
     words_that_cannot_be_played_are_refused();
     the_picture_shows_the_choice_and_what_was_tried();
+    the_language_is_the_game_s_then_the_console_s();
     printf(failures ? "terminal: %d check(s) failed\n" : "terminal: all checks passed\n", failures);
     return failures ? 1 : 0;
 }

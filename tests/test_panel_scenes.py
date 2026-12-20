@@ -10,6 +10,7 @@ sample's header, worked out beside it."""
 
 import json
 import math
+import re
 import shutil
 import subprocess  # nosec B404: runs each sample's own makefile as a developer would
 import tempfile
@@ -19,6 +20,14 @@ from pathlib import Path
 from pictures import read_grey_png
 from support import ROOT, needs
 from test_panel_client import HAS_PANEL, environment, mdk
+
+
+def fnv1a(rows):
+    """FNV-1a, 32 bits, of a picture's rows: the digest the samples tell of what they draw."""
+    value = 2166136261
+    for byte in b"".join(rows):
+        value = ((value ^ byte) * 16777619) & 0xFFFFFFFF
+    return f"{value:08x}"
 
 
 class Scene:
@@ -45,14 +54,46 @@ class Scene:
                    "--env", f"{self.PREFIX}_INPUT={script}", "--env", f"{self.PREFIX}_LANGUAGE={language}", *options)
         return done, (json.loads(done.stdout) if done.stdout.startswith("{") else None)
 
+    def lines(self, done):
+        return [line for line in done.stderr.splitlines() if line.startswith(f"{self.NAME}:")]
+
     def played(self, done):
-        """What the game said of its play: its own lines, but the one on whether it has a panel."""
-        return [line for line in done.stderr.splitlines() if line.startswith(f"{self.NAME}:") and "front display" not in line]
+        """What the game said of its play: its own lines but the first, on whether it has a panel,
+        and the digests of what it drew."""
+        return [line for line in self.lines(done)[1:] if " drawn, " not in line]
+
+    def drawn(self, done):
+        """The digest of each picture the game drew, by step, as it tells them without a window."""
+        found = (re.fullmatch(rf"{self.NAME}: step (\d+) drawn, ([0-9a-f]{{8}})", line) for line in self.lines(done))
+        return [(int(match[1]), match[2]) for match in found if match]
 
     def pictures(self, record):
-        folder = self.project / "build" / "panel" / "run-0001"
+        """The pictures the panel was given, one for each that differed from the one before."""
+        panel = record["front_display"]
+        folder = self.project / "build" / "panel" / Path(panel["pictures"]["folder"]).name
         return [read_grey_png((folder / f"{n:04d}.png").read_bytes())[2]
-                for n in range(1, record["front_display"]["frames"]["different"] + 1)]
+                for n in range(1, panel["frames"]["different"] + 1)]
+
+    def lose_the_panel(self, steps, script, step, language):
+        """The same play twice: once with a panel that stays, its pictures kept; once with one the
+        console takes away once the game says it is ready (step 30), the game waiting for that at
+        `step`. What the game said of its play in each, as played() gives it."""
+        lost = ",".join(sorted([*script.split(","), f"{step}:p"], key=lambda event: int(event.split(":")[0])))
+        there, seen = self.session(steps, script, "--front-display", "build/panel", language=language)
+        gone, record = self.session(steps, lost, "--front-display-state", "lost", language=language)
+        for done in (there, gone):
+            self.assertEqual(done.returncode, 0, done.stderr)
+        panel = record["front_display"]
+        self.assertEqual(panel["loss"], {"requested": True, "triggered": True})
+        # It had one picture, step 30's, handed again while the game waited for it to go.
+        self.assertEqual(panel["frames"]["different"], 1)
+        # Every picture drawn, the main screen's, is the same with the panel gone as with it there,
+        # and each change is a picture the panel was given in the session where it stayed.
+        self.assertEqual([at for at, _ in self.drawn(gone)], list(range(30, steps + 1, 30)))
+        self.assertEqual(self.drawn(gone), self.drawn(there))
+        changes = [digest for n, (_, digest) in enumerate(self.drawn(gone)) if n == 0 or digest != self.drawn(gone)[n - 1][1]]
+        self.assertEqual(changes, [fnv1a(picture) for picture in self.pictures(seen)])
+        return self.played(there), self.played(gone)
 
     def test_its_own_rules_hold_on_this_computer(self):
         done = subprocess.run(["make", "-C", str(self.project), "test", f"MUN_DEVKIT={ROOT}"],  # nosec B603, B607: the sample's own makefile with this computer's make, no shell
@@ -102,6 +143,18 @@ class LockSample(Scene, unittest.TestCase):
                 self.assertEqual(played[:-1], expected)
                 self.assertIn("left after 240 steps; 1 lock(s) opened;", played[-1])
 
+    def test_the_panel_gone_mid_turn_the_lock_is_played_on_the_main_screen(self):
+        """With A held since step 40, the panel goes at step 45: the lock opens and the next comes
+        as they do with a panel, and the main screen shows each picture the panel would have."""
+        if not HAS_PANEL:
+            return self.assertIn("E-FRONT-DISPLAY", self.session(240, self.PLAY)[0].stderr)
+        expected = self.expected()
+        there, gone = self.lose_the_panel(240, self.PLAY, 45, "es")
+        self.assertEqual(there[:-1], expected)
+        self.assertEqual(gone[:-1], [expected[0], "panel-lock: the front display went at step 45; the main screen has it all",
+                                     *expected[1:]])
+        self.assertIn("left after 240 steps; 1 lock(s) opened;", gone[-1])
+
     def test_with_the_panel_its_pictures_are_the_lock_s(self):
         if not HAS_PANEL:
             return self.assertIn("E-FRONT-DISPLAY", self.session(240, self.PLAY)[0].stderr)
@@ -141,17 +194,22 @@ class TerminalSample(Scene, unittest.TestCase):
         """The letters of `word` in the same place as in `key`, over its length."""
         return f"{sum(a == b for a, b in zip(word, key))}/{len(word)}"
 
-    def won(self):
+    # WIN with the moves after the first two guesses thirty steps later: one try spent, the rest
+    # after step 30.
+    LATE = "1:r,2:a,3:a,34:l,35:d2,36:a,37:d,38:a,39:r,40:u,41:a"
+
+    def won(self, at=(2, 3, 6, 8, 11)):
         """The Spanish round: clase, clase again (no try spent), cable, llave and the password, clave,
-        on the fourth try. A round's end shows for 156 steps; the next begins 157 after it."""
+        on the fourth try, at the steps `at`. A round's end shows for 156 steps; the next begins 157
+        after it."""
         w, key = self.SPANISH, "clave"
         self.assertEqual([self.score(w[n], key) for n in (4, 2, 3)], ["4/5", "2/5", "4/5"])
-        return [f"panel-terminal: {w[4]} {self.score(w[4], key)} at step 2, 3 left",
-                f"panel-terminal: {w[4]} again at step 3, no try spent, 3 left",
-                f"panel-terminal: {w[2]} {self.score(w[2], key)} at step 6, 2 left",
-                f"panel-terminal: {w[3]} {self.score(w[3], key)} at step 8, 1 left",
-                f"panel-terminal: {w[6]} {self.score(w[6], key)} at step 11: round 1 solved",
-                f"panel-terminal: round 2 at step {11 + 157}"]
+        return [f"panel-terminal: {w[4]} {self.score(w[4], key)} at step {at[0]}, 3 left",
+                f"panel-terminal: {w[4]} again at step {at[1]}, no try spent, 3 left",
+                f"panel-terminal: {w[2]} {self.score(w[2], key)} at step {at[2]}, 2 left",
+                f"panel-terminal: {w[3]} {self.score(w[3], key)} at step {at[3]}, 1 left",
+                f"panel-terminal: {w[6]} {self.score(w[6], key)} at step {at[4]}: round 1 solved",
+                f"panel-terminal: round 2 at step {at[4] + 157}"]
 
     def test_the_game_is_the_same_game_whatever_the_panel_does(self):
         if not HAS_PANEL:
@@ -180,6 +238,18 @@ class TerminalSample(Scene, unittest.TestCase):
             f"panel-terminal: {w[2]} {self.score(w[2], key)} at step 5, 1 left",
             f"panel-terminal: {w[3]} {self.score(w[3], key)} at step 7: round 1 locked",
             f"panel-terminal: round 2 at step {7 + 157}"])
+
+    def test_the_panel_gone_mid_round_the_round_is_played_on_the_main_screen(self):
+        """One try spent, the panel goes at step 31: the three guesses left are answered as they are
+        with a panel, and the main screen shows each picture the panel would have."""
+        if not HAS_PANEL:
+            return self.assertIn("E-FRONT-DISPLAY", self.session(240, self.LATE, language="es")[0].stderr)
+        won = self.won((2, 3, 36, 38, 41))
+        there, gone = self.lose_the_panel(240, self.LATE, 31, "es")
+        self.assertEqual(there[:-1], won)
+        self.assertEqual(gone[:-1], [*won[:2], "panel-terminal: the front display went at step 31; the main screen has it all",
+                                     *won[2:]])
+        self.assertIn("left after 240 steps; 1 round(s) solved, 0 locked;", gone[-1])
 
     def test_with_the_panel_its_pictures_are_the_terminal_s(self):
         if not HAS_PANEL:

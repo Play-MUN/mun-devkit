@@ -35,6 +35,12 @@ struct terminal_words {
 
 extern const struct terminal_words TERMINAL_ENGLISH, TERMINAL_SPANISH;
 
+/* The words for a language: `own`, the game's own choice, when it makes
+ * one; else `console`, the console's language ("en" or "es", NULL from a
+ * console that does not tell it); else English. "es" is Spanish and any
+ * other value English. */
+const struct terminal_words *terminal_words_for(const char *own, const char *console);
+
 enum terminal_state { TERMINAL_PLAYING, TERMINAL_GRANTED, TERMINAL_LOCKED };
 
 struct terminal {

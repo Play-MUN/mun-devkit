@@ -4,11 +4,18 @@
 #include "lock.h"
 
 #include <math.h>
+#include <string.h>
 
 #include "draw.h"
 
 const struct lock_words LOCK_ENGLISH = {"lock", "open", "toggle", "slow"};
 const struct lock_words LOCK_SPANISH = {"cerradura", "abierta", "alternar", "lento"};
+
+const struct lock_words *lock_words_for(const char *own, const char *console)
+{
+    const char *language = own && *own ? own : console;
+    return language && strcmp(language, "es") == 0 ? &LOCK_SPANISH : &LOCK_ENGLISH;
+}
 
 double lock_spot(unsigned n)
 {

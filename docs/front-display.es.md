@@ -189,6 +189,14 @@ jugador:
 - **Dos maneras de jugarla.** X hace que A empiece y pare el giro con una
   pulsación en vez de mantenerlo, e Y apunta más despacio: 0,02 radianes
   por pulsación en vez de 0,05.
+- **Un panel que se va se comunica una vez, y la partida sigue.** La
+  pantalla principal tiene todo lo que tenía el panel, así que una
+  cerradura a medio girar o una ronda a medio jugar se terminan en ella.
+  En una comprobación, la letra de entrada `p` espera hasta que el
+  simulador ha retirado el panel (`--front-display-state lost` lo retira
+  en cuanto el juego dice que está listo); las pruebas lo retiran a mitad
+  de un giro y de una ronda, y cada imagen dibujada después es la que
+  recibió un panel en la misma partida.
 - **La terminal está en `terminal.c`.** Ocho palabras en dos columnas, una
   de ellas la contraseña. La cruceta mueve la elección (arriba y abajo
   dando la vuelta a una columna, izquierda y derecha de una a otra), A
@@ -220,10 +228,14 @@ de la primera cerradura, y mantiene A desde el segundo paso: la
 cerradura se abre en el paso 41. La segunda juega una ronda en español,
 cuya contraseña es *clave*: *clase*, probada dos veces por un solo
 intento, saca 4 de 5, *cable* 2 y *llave* 4, y *clave* la abre en el
-cuarto intento. Sin `MUN_LOCK_LANGUAGE=es` ni `MUN_TERMINAL_LANGUAGE=es`
-se juegan en inglés: cada juego elige su propio idioma. Su dibujo en la
-pantalla principal solo se ha mirado con un renderizador por software,
-no en una consola.
+cuarto intento.
+
+Se juegan en el idioma de la consola, `MUN_LANGUAGE` (`es` o `en`),
+cuando la consola lo indica. La revisión de MUN OS con la que se comprueba
+este devkit no lo hace, ni tampoco el simulador, y sin él se juegan en
+inglés. `MUN_LOCK_LANGUAGE` y `MUN_TERMINAL_LANGUAGE` (`es` o `en`) eligen
+en su lugar, para una comprobación. Su dibujo en la pantalla principal
+solo se ha mirado con un renderizador por software, no en una consola.
 
 ## Qué se rechaza, y por qué
 

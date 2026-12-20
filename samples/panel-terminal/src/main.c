@@ -11,7 +11,9 @@
  *     outcome of each guess is decided there, once;
  *   - the same picture goes to the panel and, enlarged, to the main screen;
  *   - the words are the game's data: a list in each language, refused with
- *     the reason when they cannot be played.
+ *     the reason when they cannot be played;
+ *   - a panel that goes during play is said once, and the game goes on:
+ *     the main screen shows everything the panel did.
  *
  * Controls: the arrow keys or the pad's D-pad move the choice (up and down
  * round a column, left and right across); A (the south button), Space or
@@ -25,11 +27,18 @@
  *   MUN_TERMINAL_INPUT="1:r,2:a"
  *                            what the player does, and at which step
  *                            (counted from 1): u, d, l and r move, a tries
- *                            the word; a count after the letter does it
- *                            that many times;
+ *                            the word, p waits, five seconds at most, until
+ *                            the console has taken the panel away (a check
+ *                            whose panel goes once the game is ready); a
+ *                            count after the letter does it that many times;
  *   MUN_TERMINAL_WINDOW=WxH  a window of that size instead of the whole
  *                            screen, for a look on a desktop.
- * MUN_TERMINAL_LANGUAGE=es plays in Spanish. It creates the file named in
+ * Without a window, every picture drawn is also told by a digest (FNV-1a):
+ * the picture the main screen would show, for a check to compare.
+ *
+ * It plays in the console's language, MUN_LANGUAGE ("es" or "en"; English
+ * from a console that does not tell it); MUN_TERMINAL_LANGUAGE=es or en
+ * chooses instead, for a check. It creates the file named in
  * MUN_SIM_READY_FILE, if the simulator set it, once its first picture is
  * drawn.
  *
@@ -37,6 +46,7 @@
  * that cannot be played.
  */
 #include <SDL.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -53,6 +63,8 @@ enum {
 struct game {
     struct terminal terminal;
     mun_display *panel;
+    int panel_up;     /* the panel answered at the start and has not gone since */
+    uint8_t *picture; /* the last picture drawn */
     int quit;
     unsigned solved, locked, handed, dropped;
     const char *script; /* MUN_TERMINAL_INPUT, read as the steps come */
@@ -86,6 +98,29 @@ static void guess(struct game *game)
     }
 }
 
+/* Hands the picture to the panel. A panel that goes is said once; the game
+ * goes on, its main screen showing everything as before. */
+static mun_status to_the_panel(struct game *game, const uint8_t *picture, unsigned long at)
+{
+    mun_status status = mun_display_show(game->panel, picture, PANEL_EXPIRY_MS);
+    game->handed += status == MUN_OK;
+    game->dropped += status == MUN_BUSY;
+    if (status == MUN_UNAVAILABLE && game->panel_up) {
+        game->panel_up = 0;
+        printf("panel-terminal: the front display went at step %lu; the main screen has it all\n", at);
+    }
+    return status;
+}
+
+/* 'p' in a check: waits, five seconds at most, until the console has taken
+ * the panel away, handing it meanwhile the picture it already has. */
+static void panel_taken(struct game *game, unsigned long at)
+{
+    for (int tries = 0; game->panel_up && tries < 500; tries++)
+        if (to_the_panel(game, game->picture, at) != MUN_UNAVAILABLE)
+            SDL_Delay(10);
+}
+
 /* One thing the player does, by its letter in MUN_TERMINAL_INPUT. */
 static void act(struct game *game, char what)
 {
@@ -95,6 +130,7 @@ static void act(struct game *game, char what)
     case 'l': terminal_move(&game->terminal, -1, 0); break;
     case 'r': terminal_move(&game->terminal, 1, 0); break;
     case 'a': guess(game); break;
+    case 'p': panel_taken(game, game->terminal.steps + 1); break;
     default: break;
     }
 }
@@ -127,11 +163,13 @@ static void step(struct game *game)
         printf("panel-terminal: round %u at step %lu\n", game->terminal.round + 1, game->terminal.steps);
 }
 
-static void to_the_panel(struct game *game, const uint8_t *picture)
+/* FNV-1a, 32 bits. */
+static uint32_t digest(const uint8_t *bytes, size_t count)
 {
-    mun_status status = mun_display_show(game->panel, picture, PANEL_EXPIRY_MS);
-    game->handed += status == MUN_OK;
-    game->dropped += status == MUN_BUSY;
+    uint32_t hash = 2166136261u;
+    for (size_t n = 0; n < count; n++)
+        hash = (hash ^ bytes[n]) * 16777619u;
+    return hash;
 }
 
 static void key(struct game *game, const SDL_KeyboardEvent *key)
@@ -185,7 +223,9 @@ static void play_headless(struct game *game, unsigned long last_step, uint8_t *p
         step(game);
         if (game->terminal.steps % 30 == 0) {
             terminal_draw(&game->terminal, picture);
-            to_the_panel(game, picture);
+            printf("panel-terminal: step %lu drawn, %08" PRIx32 "\n", game->terminal.steps,
+                   digest(picture, TERMINAL_WIDTH * TERMINAL_HEIGHT));
+            to_the_panel(game, picture, game->terminal.steps);
             if (game->terminal.steps == 30)
                 screen_say_ready();
         }
@@ -215,7 +255,7 @@ static int play(struct game *game, unsigned long last_step, uint8_t *picture)
             owed -= 1.0 / TERMINAL_STEPS_A_SECOND;
             if (game->terminal.steps % PANEL_EVERY_STEPS == 0) {
                 terminal_draw(&game->terminal, picture);
-                to_the_panel(game, picture);
+                to_the_panel(game, picture, game->terminal.steps);
             }
         }
         terminal_draw(&game->terminal, picture);
@@ -235,18 +275,19 @@ int main(int argc, char **argv)
     (void)argv;
     static uint8_t picture[TERMINAL_WIDTH * TERMINAL_HEIGHT];
     const char *headless = getenv("MUN_TERMINAL_HEADLESS"), *limit = getenv("MUN_TERMINAL_STEPS");
-    const char *language = getenv("MUN_TERMINAL_LANGUAGE");
-    const struct terminal_words *words = language && strcmp(language, "es") == 0 ? &TERMINAL_SPANISH : &TERMINAL_ENGLISH;
+    const struct terminal_words *words = terminal_words_for(getenv("MUN_TERMINAL_LANGUAGE"), getenv("MUN_LANGUAGE"));
     unsigned long last_step = limit ? strtoul(limit, NULL, 10) : 0;
     struct game game;
     memset(&game, 0, sizeof game);
     game.script = getenv("MUN_TERMINAL_INPUT");
+    game.picture = picture;
     if (terminal_start(&game.terminal, words) != 0) {
         fprintf(stderr, "panel-terminal: these words cannot be played: %s\n", terminal_problem(words));
         return 3;
     }
 
     mun_status opened = mun_display_open(&game.panel);
+    game.panel_up = opened == MUN_OK || opened == MUN_BUSY;
     printf("panel-terminal: %s\n", opened == MUN_OK ? "the front display is there" : "no front display; the main screen has it all");
     int status = 0;
     if (headless && *headless == '1')

@@ -13,6 +13,8 @@
  *   - the same picture goes to the panel and, enlarged, to the main screen;
  *   - a game that loses the player (its window loses focus, the pad goes)
  *     lets the lock go: it never opens for a press nobody is making;
+ *   - a panel that goes during play is said once, and the game goes on:
+ *     the main screen shows everything the panel did;
  *   - the player can turn with a press instead of a hold, and aim slower.
  *
  * Controls: left and right (the arrow keys, the pad's D-pad or its left
@@ -30,17 +32,25 @@
  *                         from 1): r and l aim right and left a step, d and
  *                         u press and let go A, t and s switch toggle and
  *                         slow aim, f is the game losing the player, q
- *                         leaves; a count after the letter does it that
- *                         many times;
+ *                         leaves; p waits, five seconds at most, until the
+ *                         console has taken the panel away (a check whose
+ *                         panel goes once the game is ready); a count
+ *                         after the letter does it that many times;
  *   MUN_LOCK_WINDOW=WxH   a window of that size instead of the whole
  *                         screen, for a look on a desktop.
- * MUN_LOCK_LANGUAGE=es writes the picture's words in Spanish. It creates the
- * file named in MUN_SIM_READY_FILE, if the simulator set it, once its first
- * picture is drawn.
+ * Without a window, every picture drawn is also told by a digest (FNV-1a):
+ * the picture the main screen would show, for a check to compare.
+ *
+ * The picture's words are in the console's language, MUN_LANGUAGE ("es" or
+ * "en"; English from a console that does not tell it); MUN_LOCK_LANGUAGE=es
+ * or en chooses instead, for a check. It creates the file named in
+ * MUN_SIM_READY_FILE, if the simulator set it, once its first picture is
+ * drawn.
  *
  * Exit codes: 0 after leaving as asked; 2 no window or no OpenGL.
  */
 #include <SDL.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -60,11 +70,36 @@ struct game {
     struct lock lock;
     const struct lock_words *words;
     mun_display *panel;
+    int panel_up;        /* the panel answered at the start and has not gone since */
+    uint8_t *picture;    /* the last picture drawn */
     int quit;
     unsigned opened, handed, dropped;
     double stick;        /* the left stick's tilt beyond its dead zone, -1 to 1 */
     const char *script;  /* MUN_LOCK_INPUT, read as the steps come */
 };
+
+/* Hands the picture to the panel. A panel that goes is said once; the game
+ * goes on, its main screen showing everything as before. */
+static mun_status to_the_panel(struct game *game, const uint8_t *picture, unsigned long at)
+{
+    mun_status status = mun_display_show(game->panel, picture, PANEL_EXPIRY_MS);
+    game->handed += status == MUN_OK;
+    game->dropped += status == MUN_BUSY;
+    if (status == MUN_UNAVAILABLE && game->panel_up) {
+        game->panel_up = 0;
+        printf("panel-lock: the front display went at step %lu; the main screen has it all\n", at);
+    }
+    return status;
+}
+
+/* 'p' in a check: waits, five seconds at most, until the console has taken
+ * the panel away, handing it meanwhile the picture it already has. */
+static void panel_taken(struct game *game, unsigned long at)
+{
+    for (int tries = 0; game->panel_up && tries < 500; tries++)
+        if (to_the_panel(game, game->picture, at) != MUN_UNAVAILABLE)
+            SDL_Delay(10);
+}
 
 /* One thing the player does, by its letter in MUN_LOCK_INPUT. */
 static void act(struct game *game, char what)
@@ -78,6 +113,7 @@ static void act(struct game *game, char what)
     case 't': lock_choose(lock, !lock->toggle, lock->slow); break;
     case 's': lock_choose(lock, lock->toggle, !lock->slow); break;
     case 'q': game->quit = 1; break;
+    case 'p': panel_taken(game, lock->steps + 1); break;
     case 'f':
         lock_let_go(lock);
         game->stick = 0.0;
@@ -123,11 +159,13 @@ static void step(struct game *game)
     }
 }
 
-static void to_the_panel(struct game *game, const uint8_t *picture)
+/* FNV-1a, 32 bits. */
+static uint32_t digest(const uint8_t *bytes, size_t count)
 {
-    mun_status status = mun_display_show(game->panel, picture, PANEL_EXPIRY_MS);
-    game->handed += status == MUN_OK;
-    game->dropped += status == MUN_BUSY;
+    uint32_t hash = 2166136261u;
+    for (size_t n = 0; n < count; n++)
+        hash = (hash ^ bytes[n]) * 16777619u;
+    return hash;
 }
 
 /* What a key or a pad's button does, as the letter of act() for its press
@@ -211,7 +249,8 @@ static void play_headless(struct game *game, unsigned long last_step, uint8_t *p
         step(game);
         if (game->lock.steps % 30 == 0) {
             lock_draw(&game->lock, game->words, picture);
-            to_the_panel(game, picture);
+            printf("panel-lock: step %lu drawn, %08" PRIx32 "\n", game->lock.steps, digest(picture, LOCK_WIDTH * LOCK_HEIGHT));
+            to_the_panel(game, picture, game->lock.steps);
             if (game->lock.steps == 30)
                 screen_say_ready();
         }
@@ -241,7 +280,7 @@ static int play(struct game *game, unsigned long last_step, uint8_t *picture)
             owed -= LOCK_STEP;
             if (game->lock.steps % PANEL_EVERY_STEPS == 0) {
                 lock_draw(&game->lock, game->words, picture);
-                to_the_panel(game, picture);
+                to_the_panel(game, picture, game->lock.steps);
             }
         }
         lock_draw(&game->lock, game->words, picture);
@@ -261,15 +300,16 @@ int main(int argc, char **argv)
     (void)argv;
     static uint8_t picture[LOCK_WIDTH * LOCK_HEIGHT];
     const char *headless = getenv("MUN_LOCK_HEADLESS"), *limit = getenv("MUN_LOCK_STEPS");
-    const char *language = getenv("MUN_LOCK_LANGUAGE");
     unsigned long last_step = limit ? strtoul(limit, NULL, 10) : 0;
     struct game game;
     memset(&game, 0, sizeof game);
-    game.words = language && strcmp(language, "es") == 0 ? &LOCK_SPANISH : &LOCK_ENGLISH;
+    game.words = lock_words_for(getenv("MUN_LOCK_LANGUAGE"), getenv("MUN_LANGUAGE"));
     game.script = getenv("MUN_LOCK_INPUT");
+    game.picture = picture;
     lock_start(&game.lock);
 
     mun_status opened = mun_display_open(&game.panel);
+    game.panel_up = opened == MUN_OK || opened == MUN_BUSY;
     printf("panel-lock: %s\n", opened == MUN_OK ? "the front display is there" : "no front display; the main screen has it all");
     int status = 0;
     if (headless && *headless == '1')

@@ -61,7 +61,7 @@ establecer una consola:
 | La declaración (`[front_display]`) se juzga con la regla de MUN OS, se empaqueta y se lee de vuelta del paquete | sí | cualquier ordenador, con las herramientas de MUN OS |
 | El panel simulado acepta y descarta cada mensaje como el servicio de pantalla de MUN OS, y responde igual | sí | el entorno SDK (Linux), contra el código del propio servicio |
 | El cliente en C entrega al servicio y al panel simulado las imágenes que recibió, sin panel, con uno ocupado, uno que desaparece, uno en reposo, y con una respuesta errónea o tardía | sí | el entorno SDK, compilado con los sanitizadores de direcciones y de comportamiento indefinido |
-| `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` y `samples/panel-terminal` en sesiones con el panel presente, ausente, ocupado y en reposo, y la rampa con el panel perdido | sí | `mdk sim --container` |
+| `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` y `samples/panel-terminal` en sesiones con el panel presente, ausente, ocupado y en reposo; la rampa con el panel perdido, y la cerradura y la terminal con el panel perdido a mitad de partida | sí | `mdk sim --container` |
 | Las reglas del sonar, la cerradura y la terminal (`make test`) | sí | cualquier ordenador |
 | El dibujo del sonar, la cerradura y la terminal en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual | fuera de las comprobaciones |
 | Una imagen en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad | no | hace falta una consola |

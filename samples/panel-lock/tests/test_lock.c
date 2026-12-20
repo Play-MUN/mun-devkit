@@ -204,6 +204,18 @@ static void the_picture_shows_the_turn_and_never_the_spot(void)
     CHECK(one[3 * PICTURE_WIDTH + 52] == 12 * 17 && one[10 * PICTURE_WIDTH + 52] == 0);
 }
 
+/* The game's own choice first, then the console's language, then English. */
+static void the_language_is_the_game_s_then_the_console_s(void)
+{
+    CHECK(lock_words_for(NULL, NULL) == &LOCK_ENGLISH); /* a console that does not tell it */
+    CHECK(lock_words_for(NULL, "es") == &LOCK_SPANISH);
+    CHECK(lock_words_for(NULL, "en") == &LOCK_ENGLISH);
+    CHECK(lock_words_for("", "es") == &LOCK_SPANISH); /* an empty choice is none */
+    CHECK(lock_words_for("en", "es") == &LOCK_ENGLISH);
+    CHECK(lock_words_for("es", NULL) == &LOCK_SPANISH);
+    CHECK(lock_words_for(NULL, "fr") == &LOCK_ENGLISH); /* a language it has no words for */
+}
+
 int main(void)
 {
     on_its_spot_it_opens_in_the_40th_step();
@@ -213,6 +225,7 @@ int main(void)
     toggle_and_slow_aim();
     every_spot_is_in_reach_and_far_from_the_last();
     the_picture_shows_the_turn_and_never_the_spot();
+    the_language_is_the_game_s_then_the_console_s();
     printf(failures ? "lock: %d check(s) failed\n" : "lock: all checks passed\n", failures);
     return failures ? 1 : 0;
 }

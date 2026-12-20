@@ -179,6 +179,13 @@ the player needs:
 - **Two ways to play it.** X makes A start and stop the turn on a press
   instead of a hold, and Y aims slower: 0.02 radians a press instead of
   0.05.
+- **A panel that goes is said once, and play goes on.** The main screen
+  has everything the panel had, so a lock half turned or a round half
+  played is finished there. In a check, the input letter `p` waits until
+  the simulator has taken the panel away (`--front-display-state lost`
+  takes it once the game says it is ready); the tests take it in the
+  middle of a turn and of a round, and every picture drawn afterwards is
+  the one a panel was given in the same play.
 - **The terminal is in `terminal.c`.** Eight words in two columns, one of
   them the password. The D-pad moves the choice (up and down round a
   column, left and right across), A tries the word, and the answer is how
@@ -207,10 +214,14 @@ The first aims the pick 33 steps to the right, onto the first lock's
 spot, and holds A from the second step: the lock opens in step 41. The
 second plays a round in Spanish, whose password is *clave*: *clase*,
 tried twice for one try, scores 4 of 5, *cable* 2 and *llave* 4, and
-*clave* opens it on the fourth try. Without `MUN_LOCK_LANGUAGE=es` or
-`MUN_TERMINAL_LANGUAGE=es` they play in English: a game chooses its own
-language. Their drawing on the main screen has been looked at with a
-software renderer only, not on a console.
+*clave* opens it on the fourth try.
+
+They play in the console's language, `MUN_LANGUAGE` (`es` or `en`), when
+the console tells it. The MUN OS revision this devkit is checked against
+does not, nor does the simulator, and without it they play in English.
+`MUN_LOCK_LANGUAGE` and `MUN_TERMINAL_LANGUAGE` (`es` or `en`) choose
+instead, for a check. Their drawing on the main screen has been looked at
+with a software renderer only, not on a console.
 
 ## What is refused, and why
 

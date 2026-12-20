@@ -16,6 +16,12 @@ const struct terminal_words TERMINAL_SPANISH = {
     "terminal de 3mb1", "intentos", "acceso concedido", "bloqueada",
     {"carta", "plano", "cable", "llave", "clase", "suave", "clave", "calle"}, "clave"};
 
+const struct terminal_words *terminal_words_for(const char *own, const char *console)
+{
+    const char *language = own && *own ? own : console;
+    return language && strcmp(language, "es") == 0 ? &TERMINAL_SPANISH : &TERMINAL_ENGLISH;
+}
+
 int terminal_likeness(const char *guess, const char *key)
 {
     int same = 0;

@@ -110,6 +110,12 @@ struct lock_words {
 
 extern const struct lock_words LOCK_ENGLISH, LOCK_SPANISH;
 
+/* The words for a language: `own`, the game's own choice, when it makes
+ * one; else `console`, the console's language ("en" or "es", NULL from a
+ * console that does not tell it); else English. "es" is Spanish and any
+ * other value English. */
+const struct lock_words *lock_words_for(const char *own, const char *console);
+
 /* The picture: LOCK_WIDTH x LOCK_HEIGHT bytes, row by row, 0 dark to 255
  * full, each a multiple of 17 (the panel's sixteen levels). It shows how far
  * the lock turns, never where its spot is. */
