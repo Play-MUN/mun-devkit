@@ -15,7 +15,7 @@ fails if `mdk` can say a code that is not here.
 | `E-ENV-RUNTIME` | A container runtime is installed and not running. Start it |
 | `E-ENV` | The SDK build environment has not been built here yet: `mdk env build` |
 | `E-ENV-BUILD` | Building that environment failed; the reason is printed above the report |
-| `E-OS-TOOLS` | No MUN OS checkout was found: `mdk os fetch` |
+| `E-OS-TOOLS` | No MUN OS checkout was found, or the one named lacks what `mdk` reads of it (`tools/mun-card`, the list of a profile's packages): `mdk os fetch` |
 | `E-OS-FETCH` | Git failed while fetching MUN OS |
 | `E-OS-PIN` | With `MDK_STRICT_PIN=1`: the MUN OS found is not the very commit the lock names, whether its tools differ or only the commit does. Also after a fetch that did not bring what the lock describes |
 | `E-TOOL` | A tool `mdk` runs (Git, the container runtime) ended with an error it did not expect; its own message follows |

@@ -61,6 +61,18 @@ the README's [status](README.md#status).
 
 ### Checks
 
+- **A profile promises what the MUN OS in use lists.** `mdk check` and
+  `mdk sim --libraries` keep of the devkit's record of a profile only the
+  libraries and packages that MUN OS's list of the profile's packages
+  names (`services/mun-launchd/deploy/runtime-NAME.packages`): a library
+  a later MUN OS adds is not taken as promised by an earlier one, and a
+  game checked with an earlier MUN OS is judged as that one's consoles
+  would judge it. The GL profile's record knows OpenGL ES
+  (`libGLESv2.so.2`, package `libgles2`), udev's library
+  (`libudev.so.1`, `libudev1`) and the drivers the GL libraries load
+  (`libgl1-mesa-dri`). A MUN OS checkout without the list is refused
+  (`E-OS-TOOLS`); with `--container` the list is read where MUN OS keeps
+  it, read-only.
 - Directory saves (`[saves]`, `E-SAVES`) and a MUN Shape package
   (`card.shape`, `E-SHAPE`, `W-SHAPE-PARTIAL`) are judged by MUN OS's own
   rules.

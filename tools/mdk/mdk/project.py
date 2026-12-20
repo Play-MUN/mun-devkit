@@ -44,7 +44,7 @@ subset MUN OS reads a card's manifest with.
 
 import json
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, Optional, Set
 
 from . import frontdisplay, osrepo
 from .errors import MdkError
@@ -59,17 +59,40 @@ MENU_KEYS = {"label", "icon"}
 REQUIRED = {"project": ("name",), "card": ("id", "title", "version", "profile"), "build": ("run", "entry")}
 
 
-def profile_record(name: str) -> Dict[str, Any]:
+def profile_record(name: str, mun_os: Optional[Path] = None) -> Dict[str, Any]:
+    """The devkit's record of the runtime profile `name`. With `mun_os`, as
+    that MUN OS promises it: a library or package of the record stays only
+    where that MUN OS's list of the profile's packages (the record's
+    `source`) names the package, so what a later MUN OS added is not taken
+    as promised by an earlier one. A record that names no list (the C
+    library's profile, a beta one) is the same with or without it."""
     path = osrepo.DEVKIT_ROOT / "contracts" / "profiles" / f"{name}.json"
     if not path.is_file():
         known = sorted(p.stem for p in path.parent.glob("*.json"))
         raise MdkError("E-PROFILE", f"mdk has no record of the runtime profile {name!r}.",
                        "Profiles a console implements today: " + ", ".join(known) + ".")
-    return json.loads(path.read_text(encoding="utf-8"))
+    record: Dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
+    if mun_os is not None and record["source"]:
+        listed = packages_listed(mun_os, record["source"])
+        record["libraries"] = {library: package for library, package in record["libraries"].items() if package in listed}
+        record["packages"] = [package for package in record["packages"] if package in listed]
+    return record
+
+
+def packages_listed(mun_os: Path, source: str) -> Set[str]:
+    """The packages MUN OS's list `source` names, one a line after any `#`
+    comment is taken off."""
+    try:
+        text = (mun_os / source).read_text(encoding="utf-8")
+    except OSError as exc:
+        raise MdkError("E-OS-TOOLS", f"The MUN OS at {mun_os} has no readable list of a profile's packages ({source}).",
+                       "Point --mun-os or MUN_OS_DIR at a whole checkout of MUN OS: `mdk os fetch` makes one.",
+                       str(exc)) from exc
+    return {line.split("#", 1)[0].strip() for line in text.splitlines()} - {""}
 
 
 class Project:
-    def __init__(self, directory: Path, data: Dict[str, Any]):
+    def __init__(self, directory: Path, data: Dict[str, Any], mun_os: Optional[Path] = None):
         self.directory = directory
         self.name: str = data["project"]["name"]
         self.card: Dict[str, Any] = data["card"]
@@ -81,7 +104,7 @@ class Project:
         # The front display's table as written, or None; what it must be is MUN OS's to say (frontdisplay.py).
         # An empty table is still a declaration, and a wrong one.
         self.front_display: Optional[Dict[str, Any]] = data.get("front_display")
-        self.profile = profile_record(self.card["profile"])
+        self.profile = profile_record(self.card["profile"], mun_os)
 
     def path(self, relative: str) -> Path:
         """A path named in the description: relative and inside the project."""
@@ -176,4 +199,4 @@ def load(directory: Path, mun_os: Path) -> Project:
     name = data["project"]["name"]
     if not name.replace("-", "").replace("_", "").isalnum():
         raise MdkError("E-PROJECT", f"{FILE_NAME}: project.name must be letters, digits, '-' or '_'.")
-    return Project(directory, data)
+    return Project(directory, data, mun_os)

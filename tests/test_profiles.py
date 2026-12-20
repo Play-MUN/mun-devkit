@@ -14,6 +14,7 @@ are the owner's, read from its source, never written here."""
 import ast
 import json
 import re
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -128,6 +129,42 @@ class Records(unittest.TestCase):
                     "shm": amount(theirs["shm_max"]),
                 }
                 self.assertEqual(ours["limits"], stated)
+
+    def test_every_package_mun_os_lists_is_one_the_record_knows(self):
+        # MUN OS's list of a profile's packages is what a console promises a game. The record names
+        # each package as one a game's library comes from, or among the rest (drivers): a package the
+        # list gained and the record did not would be on the console and refused by mdk check.
+        for name, ours in RECORDS.items():
+            with self.subTest(profile=name):
+                if ours["source"] is None:  # a profile of the C library alone: MUN OS lists nothing for it
+                    self.assertEqual((ours["libraries"], ours["packages"]), ({}, []))
+                    continue
+                text = (MUN_OS / ours["source"]).read_text(encoding="utf-8")
+                listed = {line.split("#")[0].strip() for line in text.splitlines()} - {""}
+                known = set(ours["base_packages"]) | set(ours["libraries"].values()) | set(ours["packages"])
+                self.assertEqual(sorted(listed - known), [])
+
+    def test_a_library_a_mun_os_does_not_list_is_not_promised_by_it(self):
+        # The record as a MUN OS whose list lacks one of its packages: that package's library is not
+        # promised there, and nothing else changes. The list here is the one at the tests' revision with
+        # libgles2 taken out, as MUN OS's lists were before they named it.
+        from mdk import project
+
+        ours = EVERY["linux-arm64-gl-v0"]
+        lines = (MUN_OS / ours["source"]).read_text(encoding="utf-8").splitlines()
+        with tempfile.TemporaryDirectory() as folder:
+            earlier = Path(folder) / ours["source"]
+            earlier.parent.mkdir(parents=True)
+            earlier.write_text("".join(line + "\n" for line in lines if line.strip() != "libgles2"), encoding="utf-8")
+            there = project.profile_record("linux-arm64-gl-v0", Path(folder))
+        here = project.profile_record("linux-arm64-gl-v0", MUN_OS)
+        listed = {line.split("#")[0].strip() for line in lines} - {""}
+        self.assertEqual(
+            sorted(here["libraries"]), sorted(lib for lib, package in ours["libraries"].items() if package in listed)
+        )
+        self.assertEqual(sorted(there["libraries"]), sorted(set(here["libraries"]) - {"libGLESv2.so.2"}))
+        self.assertEqual(there["packages"], here["packages"])
+        self.assertEqual(project.profile_record("linux-arm64-gl-v0"), ours)  # without a MUN OS: the record
 
     def test_the_entry_s_bound_and_the_launch_store_are_the_console_s(self):
         # The card service's bound on what it copies into memory, and the size of the store it copies

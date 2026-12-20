@@ -29,7 +29,8 @@ import unittest
 from pathlib import Path
 
 from godot3 import GAME, LOCAL, PIN, PROJECT, Sessions, environment, fingerprint
-from support import ROOT, needs
+from mdk.project import profile_record
+from support import MUN_OS, ROOT, needs
 
 TEMPLATE = ROOT / "engines" / "godot3" / "template"
 BUILT = {"release": LOCAL / "mun" / "mun-godot3", "debug": LOCAL / "mun" / "mun-godot3-debug"}
@@ -304,15 +305,21 @@ class Godot3Card(Sessions):
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         self.assertEqual(self.on_the_card()["payload"], {"count": 2, "saves": 1})
 
-    def test_the_library_the_engine_opens_to_draw_is_reported_as_outside_the_profile(self):
+    def test_the_library_the_engine_opens_to_draw_is_judged_by_the_mun_os_list(self):
         # The engine asks SDL for OpenGL ES, and SDL opens libGLESv2.so.2 by
-        # name: nothing in the program says so, and the profile's packages do
-        # not bring it. The session's library report is what shows it.
+        # name: nothing in the program says so. Whether a console has it is
+        # MUN OS's list of the profile's packages, which names libgles2 from
+        # the revision the devkit is pinned to and not before. The session's
+        # library report puts it outside the profile exactly when the list of
+        # the MUN OS in use does not name its package.
         record, _ = self.session("quit", "--libraries", build="release")
         account = record["libraries"]
         self.assertTrue(account["judged"])
+        self.assertIn("libGLESv2.so.2", account["loaded"])
         outside = {found["library"]: found["package"] for found in account["outside_profile"]}
-        self.assertEqual(outside.get("libGLESv2.so.2"), "libgles2")
+        source = MUN_OS / profile_record("linux-arm64-gl-v0")["source"]
+        listed = {line.split("#")[0].strip() for line in source.read_text(encoding="utf-8").splitlines()}
+        self.assertEqual(outside.get("libGLESv2.so.2"), None if "libgles2" in listed else "libgles2")
         self.assertNotIn("libSDL2-2.0.so.0", outside)
 
     def test_content_without_a_pack_is_said_and_the_engine_does_not_start_a_game(self):
