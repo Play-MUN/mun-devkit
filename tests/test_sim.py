@@ -139,9 +139,25 @@ class FreshCard(Scratch):
             with self.subTest(options=options):
                 self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
                 self.assertIn("E-SIM-TEMPORARY", done.stderr)
+                self.assertIn("100 bytes", done.stderr)
                 self.assertNotIn("Traceback", done.stderr)
                 self.assertEqual(self.holds(), self.held)
                 self.assertEqual(list(long.iterdir()), [])
+
+    def test_a_socket_the_system_refuses_is_not_blamed_on_the_folder_s_length(self):
+        """A refusal by the system (no permission here) names its cause and
+        asks for a folder where a socket may be made: a shorter path would
+        change nothing. The save stays as it was."""
+        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch)
+        refused = PermissionError(errno.EPERM, os.strerror(errno.EPERM))
+        with mock.patch.object(sim, "SaveGate", side_effect=refused), self.assertRaises(MdkError) as failed:
+            sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
+        self.assertEqual(failed.exception.code, "E-SIM-TEMPORARY")
+        self.assertIn(os.strerror(errno.EPERM), failed.exception.message)
+        self.assertIn("may make a UNIX socket", failed.exception.remedy)
+        self.assertNotIn("100 bytes", failed.exception.remedy)
+        self.assertEqual(self.holds(), self.held)
 
     def test_a_session_that_begins_starts_from_no_save_and_the_earlier_one_is_gone(self):
         status, record, _ = self.sim("--fresh")

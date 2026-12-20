@@ -863,12 +863,16 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                 gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
                                 hold=faults.hold, log=said)
             except OSError as exc:
-                # The usual cause: a UNIX socket's path is limited to about 100 bytes, and the session's
-                # folder is made under the temporary folder this computer names (TMPDIR).
+                # The session's folder is made under the temporary folder this computer names (TMPDIR).
+                # Python refuses a path past a UNIX socket's limit itself, with no error number; the
+                # system's own refusals (no permission, a file system without sockets) carry one, and
+                # a shorter path would not help them.
+                remedy = ("A UNIX socket's path is limited to about 100 bytes: point TMPDIR at a folder "
+                          "with a shorter path" if exc.errno is None else
+                          "Point TMPDIR at a folder where this user may make a UNIX socket")
                 raise MdkError("E-SIM-TEMPORARY", f"The session's save socket could not be made at "
                                f"{dest / 'save.sock'} ({exc.strerror or exc}).",
-                               "A UNIX socket's path is limited to about 100 bytes: point TMPDIR at a folder "
-                               "with a shorter path and run it again. No session was run.") from exc
+                               f"{remedy} and run it again. No session was run.") from exc
         if tracked:
             processes = ended.Session()
             try:
