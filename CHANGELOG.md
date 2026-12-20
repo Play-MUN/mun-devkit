@@ -170,6 +170,10 @@ the README's [status](README.md#status).
   panel and leaves the first unharmed. `mun.h` gains the status `MUN_BUSY`
   for it (a picture dropped by a panel that is not keeping up); no other
   status changes its value.
+- The client's header said that the console takes a game's picture down
+  at `mun_display_close()`. It does not: a picture stays until its expiry,
+  a clear or the end of the session, as in MUN OS and the simulator. Clear
+  first to take it down at once.
 - `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
   the first picture to put on it.
 - `samples/panel-sonar`: a sweeping beam, pings and contacts, drawn on

@@ -112,7 +112,9 @@ mun_status mun_display_clear(mun_display *panel);
  * answer yet. */
 int mun_display_rate(mun_display *panel);
 
-/* Closes the panel; its picture is taken down by the console. NULL is allowed. */
+/* Closes the connection. A picture that is up stays until its expiry or the
+ * end of the session: call mun_display_clear() first to take it down now.
+ * NULL is allowed. */
 void mun_display_close(mun_display *panel);
 
 #ifdef __cplusplus
