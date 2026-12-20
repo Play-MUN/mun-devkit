@@ -20,7 +20,7 @@ check:
 # skipped. Needs the SDK environment, the sample's build, the engine and the
 # analysers (`make env sample dev-tools`, `engines/godot/fetch.sh`,
 # `engines/godot3/fetch.sh`, `engines/godot3/template/build.sh`,
-# `engines/godot/template/build.sh`).
+# `engines/godot/template/build.sh`, `tests/godot4-engine/build.sh`).
 check-full:
 	MDK_REQUIRE_ALL=1 $(PYTHON) -m unittest discover -s tests -p 'test_*.py'
 	$(MAKE) -C samples/hello-mun test
