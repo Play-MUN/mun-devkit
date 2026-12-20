@@ -326,5 +326,100 @@ class RampSample(unittest.TestCase):
                     self.assertEqual(panel["frames"]["received"], 0)
 
 
+
+@needs(environment())
+class SonarSample(unittest.TestCase):
+    """samples/panel-sonar: its own rules on this computer, and the game in
+    sessions with the panel in each state. In its mode for checks it runs
+    its steps one after another, with no window and no clock."""
+
+    @classmethod
+    def setUpClass(cls):
+        (ROOT / ".local").mkdir(exist_ok=True)
+        holder = Path(tempfile.mkdtemp(prefix="sonar-", dir=str(ROOT / ".local")))
+        cls.addClassCleanup(shutil.rmtree, holder, True)
+        cls.project = holder / "panel-sonar"
+        shutil.copytree(ROOT / "samples" / "panel-sonar", cls.project, ignore=shutil.ignore_patterns("build*"))
+        cls.built = mdk("build", "--project", str(cls.project))
+        cls.said = cls.built.stdout + cls.built.stderr
+
+    def session(self, *options, presses="1"):
+        done = mdk("sim", "--container", "--project", str(self.project), "--json", "--timeout", "60",
+                   "--env", "MUN_SONAR_HEADLESS=1", "--env", "MUN_SONAR_STEPS=150", "--env", f"MUN_SONAR_PRESSES={presses}",
+                   *options)
+        return done, (json.loads(done.stdout) if done.stdout.startswith("{") else None)
+
+    @staticmethod
+    def reached():
+        """What a ping sent at the first step reaches, from the sample's three contacts and the
+        constants of its sonar.h: the ring is 80 * k / 60 pixels wide after step k, a contact that
+        started at `range` pixels and moves at `speed` a second is then at range + speed * k / 60,
+        and it is reached in the first step whose ring is at least that wide; a pixel is 5 m."""
+        said = []
+        for contact, (start, speed) in enumerate(((34.0, 0.0), (52.0, -2.5), (20.0, 1.5))):
+            step = next(k for k in range(1, 151) if 80 * k / 60 >= start + speed * k / 60)
+            said.append((step, f"panel-sonar: a ping reached contact {contact} at step {step}, "
+                               f"{int((start + speed * step / 60) * 5 + 0.5)} m away"))
+        return [line for _, line in sorted(said)]
+
+    def test_its_own_rules_hold_on_this_computer(self):
+        done = subprocess.run(["make", "-C", str(self.project), "test", f"MUN_DEVKIT={ROOT}"],  # nosec B603, B607: the sample's own makefile with this computer's make, no shell
+                              capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("sonar: all checks passed", done.stdout)
+
+    def test_it_builds_with_the_console_s_options(self):
+        self.assertIn("needs libSDL2-2.0.so.0, libm.so.6, libc.so.6", self.said)
+        if not HAS_PANEL:       # the program is made; the check that follows refuses the declaration
+            self.assertNotEqual(self.built.returncode, 0)
+            return self.assertIn("E-FRONT-DISPLAY", self.said)
+        self.assertEqual(self.built.returncode, 0, self.said)
+
+    def test_the_game_is_the_same_game_whatever_the_panel_does(self):
+        if not HAS_PANEL:
+            return self.assertIn("E-FRONT-DISPLAY", self.session()[0].stderr)
+        expected = ["panel-sonar: ping at step 1", *self.reached()]
+        self.assertEqual(expected[1:], ["panel-sonar: a ping reached contact 2 at step 16, 102 m away",
+                                        "panel-sonar: a ping reached contact 0 at step 26, 170 m away",
+                                        "panel-sonar: a ping reached contact 1 at step 38, 252 m away"])
+        # At the end, step 150, the nearest thing in sight is contact 2: it started 20 pixels away and
+        # moves off at 1.5 a second, so it is 20 + 1.5 * 150 / 60 = 23.75 pixels away, 118.75 m, shown
+        # as 119. It is in sight because the beam passed its bearing (0.6 of the half turn's pi, so
+        # step 0.6 / pi * 144 = 27.5, the 28th) and what the beam passes is remembered for 132 steps.
+        nearest = round((20 + 1.5 * 150 / 60) * 5)
+        self.assertEqual((nearest, 28 + 132 > 150), (119, True))
+        # A panel that goes in the middle is not among these: in this mode the game has run all its
+        # steps before anything could be taken from it. The ramp sample and the client's own tests
+        # have that case.
+        for state in ("present", "absent", "busy", "asleep"):
+            with self.subTest(state=state):
+                done, record = self.session("--front-display-state", state)
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+                played = [line for line in done.stderr.splitlines()
+                          if line.startswith("panel-sonar:") and ("ping" in line or "left after" in line)]
+                self.assertEqual(played[:-1], expected)
+                self.assertIn(f"left after 150 steps; nearest in sight {nearest} m;", played[-1])
+
+    def test_with_the_panel_its_pictures_are_the_sonar_s(self):
+        if not HAS_PANEL:
+            return self.assertIn("E-FRONT-DISPLAY", self.session()[0].stderr)
+        done, record = self.session("--front-display", "build/panel")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        panel = record["front_display"]
+        # A picture every thirty steps of a hundred and fifty: five, each different (the beam moves),
+        # all taken, and the panel cleared as the game left.
+        self.assertEqual((panel["frames"]["received"], panel["frames"]["different"], panel["frames"]["refused"],
+                          panel["cleared"], panel["up_at_the_end"]["frame"]), (5, 5, 0, 1, False))
+        self.assertIn("5 pictures handed to the panel, 0 dropped", done.stderr)
+        width, height, rows = read_grey_png((self.project / "build" / "panel" / "run-0001" / "0001.png").read_bytes())
+        self.assertEqual((width, height), (WIDTH, HEIGHT))
+        self.assertEqual({value % 17 for row in rows for value in row}, {0})       # the panel's sixteen levels only
+        # The outer ring passes straight above the ship: (128, 63 - 58), at the rings' level 4 or brighter;
+        # the corners of the picture, outside the range, are dark.
+        self.assertGreaterEqual(rows[63 - 58][128], 4 * 17)
+        self.assertEqual((rows[63][0], rows[63][255], rows[30][0]), (0, 0, 0))
+
+
 if __name__ == "__main__":
     unittest.main()

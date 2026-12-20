@@ -162,6 +162,11 @@ the README's [status](README.md#status).
   status changes its value.
 - `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
   the first picture to put on it.
+- `samples/panel-sonar`: a sweeping beam, pings and contacts, drawn on
+  the panel and on the main screen from one game that moves in fixed
+  steps and plays the same with no panel. Its rules have their own test
+  (`make test`); its drawing on the main screen has not been tried on a
+  console yet.
 
 ### Simulator
 

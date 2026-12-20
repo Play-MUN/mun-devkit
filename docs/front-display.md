@@ -130,6 +130,34 @@ its pictures: `/work` there is the project's folder, so the first run's
 are in `samples/panel-ramp/build/panel/run-0001/`. Then run it with `--front-display-state absent`, `busy`, `lost` and `asleep`:
 it runs the same in each, which is the one thing a game owes the panel.
 
+### A scene: `samples/panel-sonar`
+
+A beam sweeps the water ahead, A sends a ping, and what either reaches
+shows for a moment with the distance to the nearest thing in sight. It is
+the shape of a game that uses the panel well:
+
+- **The game is in `sonar.c`, which knows nothing of screens.** It moves
+  in steps of a sixtieth of a second, and what a ping reaches is decided
+  there. `make -C samples/panel-sonar test` tries its rules on any
+  computer: a ping reaches a still contact 34 pixels away in its 26th
+  step, 170 m, whatever is drawn or dropped.
+- **The same picture goes to the panel and, enlarged, to the main
+  screen.** With no panel, or with it off, busy or gone, nothing of the
+  game is missing.
+- **The panel is sent a picture thirty times a second**, each with an
+  expiry of a second. Whether one arrives changes nothing in the game.
+
+```sh
+./mdk build --project samples/panel-sonar
+./mdk sim   --project samples/panel-sonar --container --front-display build/panel \
+            --env MUN_SONAR_HEADLESS=1 --env MUN_SONAR_STEPS=300 --env MUN_SONAR_PRESSES=1,60
+```
+
+That runs it as the tests do, with no window: three hundred steps, A
+pressed at the first and the sixtieth. Its drawing on the main screen
+needs a console or a desktop with OpenGL, and has not been tried on a
+console yet.
+
 ## What is refused, and why
 
 All with `E-FRONT-DISPLAY`, before any package is made:

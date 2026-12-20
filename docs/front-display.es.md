@@ -137,6 +137,35 @@ primera ejecución están en `samples/panel-ramp/build/panel/run-0001/`.
 Luego ejecútalo con `--front-display-state absent`, `busy`, `lost` y `asleep`:
 se ejecuta igual en todos, que es lo único que un juego le debe al panel.
 
+### Una escena: `samples/panel-sonar`
+
+Un haz barre el agua por delante, A envía un pulso, y lo que cualquiera
+de los dos alcanza se muestra un momento junto con la distancia a lo más
+cercano a la vista. Tiene la forma de un juego que usa bien el panel:
+
+- **El juego está en `sonar.c`, que no sabe nada de pantallas.** Avanza
+  en pasos de una sesentava de segundo, y ahí se decide lo que alcanza
+  un pulso. `make -C samples/panel-sonar test` prueba sus reglas en
+  cualquier ordenador: un pulso alcanza un contacto quieto a 34 píxeles
+  en su paso 26, a 170 m, se dibuje o se descarte lo que sea.
+- **La misma imagen va al panel y, ampliada, a la pantalla principal.**
+  Sin panel, o con él apagado, ocupado o desaparecido, no falta nada del
+  juego.
+- **Al panel se le envía una imagen treinta veces por segundo**, cada
+  una con una caducidad de un segundo. Que llegue o no, no cambia nada
+  en el juego.
+
+```sh
+./mdk build --project samples/panel-sonar
+./mdk sim   --project samples/panel-sonar --container --front-display build/panel \
+            --env MUN_SONAR_HEADLESS=1 --env MUN_SONAR_STEPS=300 --env MUN_SONAR_PRESSES=1,60
+```
+
+Así se ejecuta como en las pruebas, sin ventana: trescientos pasos, con
+A pulsado en el primero y en el sexagésimo. Su dibujo en la pantalla
+principal necesita una consola o un escritorio con OpenGL, y todavía no
+se ha probado en una consola.
+
 ## Qué se rechaza, y por qué
 
 Todo con `E-FRONT-DISPLAY`, antes de hacer ningún paquete:
