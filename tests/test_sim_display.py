@@ -365,6 +365,26 @@ class Screenshot(Standing):
                 self.assertEqual(target.read_bytes(), b"from an earlier run")
                 self.assertEqual([path.name for path in self.scratch.glob(f"blocked-{step}.png*")], [target.name])
 
+    def test_a_word_said_between_two_looks_is_answered_before_the_stop_it_asks_for(self):
+        # The game says it is ready just as the simulator looks: the first look that could see its file
+        # does not, and any look after it does. A stop at that word (--stop-when ready) comes after the
+        # picture the word asks for, never in its place, whenever in a round the word came.
+        honest = sim.STOP_STATES["ready"]
+        looks = []
+
+        def just_after(gate, path):
+            looks.append(honest(gate, path))
+            return looks[-1] and looks.count(True) > 1
+
+        target = self.scratch / "screen.png"
+        with mock.patch.dict(sim.STOP_STATES, {"ready": just_after}):
+            target, outcome = self.picture(WRITES, target)
+        record = outcome["record"]
+        self.assertEqual(record["display"]["screenshot"], {"file": str(target), "taken": True})
+        self.assertEqual(target.read_bytes(), PICTURE)
+        self.assertIsNotNone(record["ready"])
+        self.assertEqual((record["stop"]["reason"], sim.status(record)), ("stop", 0))
+
     def test_two_pictures_asked_for_at_once_leave_one_whole_picture_and_nothing_beside_it(self):
         with self.tool(WRITES):
             server = display.start(self.scratch / "runtime", "64x64")

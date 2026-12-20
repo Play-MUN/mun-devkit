@@ -194,6 +194,12 @@ the README's [status](README.md#status).
   ended in a traceback.
 - `--stop-when ready` stops a session once the game has created the file
   named in `MUN_SIM_READY_FILE`.
+- A game that said it was ready just as the simulator looked could be
+  stopped by `--stop-when ready` before what that word asks for was done:
+  the picture of `--screenshot`, the loss of `--lose-display`, or the front
+  display's `lost` state. The run then failed with `E-SIM-SCREENSHOT` or
+  `E-SIM-NOT-DONE` although the game had done everything right. The
+  simulator now looks once a round, for both.
 - `--libraries` reports what the game loads while it runs, and what of it
   the profile does not promise (`W-LIB-LOADED`).
 - A library the loader names by a relative path is no longer matched to a
