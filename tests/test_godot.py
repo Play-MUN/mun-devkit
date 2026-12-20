@@ -25,7 +25,7 @@ from unittest import mock
 
 from godot3 import fingerprint
 from pictures import pixel, read_png
-from support import MUN_OS, ROOT, isolate_git, needs
+from support import HAS_MENU, MUN_OS, ROOT, isolate_git, needs, refused_for_its_menu
 
 from mdk import container, new
 from mdk.errors import MdkError
@@ -210,6 +210,7 @@ entry = "build/mun-godot4"
 content = "build/content"
 hardening = "required"
 """
+GALLERY = '\n[menu.gallery]\nlabel = "Gallery"\n'
 
 
 def built() -> str:
@@ -237,7 +238,9 @@ class GodotCard(unittest.TestCase):
         settings.write_text(text.replace('driver.linuxbsd="wayland"', 'driver.linuxbsd="headless"')
                             + '\n[audio]\n\ndriver/driver="Dummy"\n', encoding="utf-8")
         # With one option of its own menu, which only the test below chooses: every other session starts as Play.
-        (cls.project / "mun-project.toml").write_text(CARD_PROJECT + '\n[menu.gallery]\nlabel = "Gallery"\n')
+        # A MUN OS with Play alone refuses a project that declares one, so there the project declares none
+        # and that test adds it for itself.
+        (cls.project / "mun-project.toml").write_text(CARD_PROJECT + (GALLERY if HAS_MENU else ""))
         (cls.project / "build").mkdir()
         shutil.copyfile(MUN_BUILD, cls.project / "build" / "mun-godot4")
         (cls.project / "build" / "mun-godot4").chmod(0o755)
@@ -281,6 +284,11 @@ class GodotCard(unittest.TestCase):
         self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 4, "saves": 2})
 
     def test_the_option_of_the_menu_it_was_started_from_reaches_gdscript(self):
+        if not HAS_MENU:
+            settings = self.project / "mun-project.toml"
+            self.addCleanup(settings.write_text, CARD_PROJECT)          # the other tests' project, as they found it
+            settings.write_text(CARD_PROJECT + GALLERY)
+            return refused_for_its_menu(self, self.project, "--container", "--env", "MUN_HELLO_SCRIPT=quit")
         record, log = self.session("quit", "--menu-entry", "gallery")
         self.assertIn(", menu entry gallery;", log)
         self.assertEqual((record["result"], record["menu_entry"]), ("exited", "gallery"))

@@ -14,7 +14,7 @@ import sys
 import unittest
 from unittest import mock
 
-from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, save_line
+from support import HAS_MENU, MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, save_line
 
 from mdk import checks, cli, menu, osrepo, project, sim
 from mdk.errors import MdkError
@@ -22,7 +22,9 @@ from mdk.errors import MdkError
 VALIDATE = osrepo.mun_card(MUN_OS).validate
 # The bounds are MUN OS's (docs/game-cards.md: at most 4 options, labels of 1-24 characters, IDs
 # [a-z][a-z0-9_-]{0,31}, three icons); the test reads them where the rule keeps them, and so follows them.
-MAX, LABEL_MAX = VALIDATE.MENU_MAX, VALIDATE.MENU_LABEL_MAX_CHARS
+# A MUN OS without the menu (v0.1.0-dev.5) has none of them: there every test shows what such a MUN OS
+# supports instead, Play alone and a declared menu refused whole (HAS_MENU in support.py).
+MAX, LABEL_MAX = getattr(VALIDATE, "MENU_MAX", None), getattr(VALIDATE, "MENU_LABEL_MAX_CHARS", None)
 BASE = ('[project]\nname = "menu-demo"\n[card]\nid = "org.example.menu"\ntitle = "Menu"\nversion = "1.0.0"\n'
         'profile = "linux-arm64-v0"\n[build]\nrun = "true"\nentry = "build/game"\n')
 # The stand-in game says what it was started with, and nothing else.
@@ -52,9 +54,19 @@ class Declared(Scratch):
         report = checks.check_project(self.load(menu_text), MUN_OS)
         return [error for error in report["errors"] if error.code == "E-MENU"], report["menu"]
 
+    def refused_whole(self, text):
+        """With a MUN OS that has no menu: the project that declares one is
+        refused, naming that MUN OS, and no option is read from it."""
+        errors, options = self.judged(text)
+        self.assertEqual(([error.code for error in errors], options), (["E-MENU"], []))
+        self.assertIn(osrepo.identity(MUN_OS)["describe"], errors[0].message)
+        self.assertTrue(errors[0].remedy)
+
     def test_the_options_are_those_written_in_the_file_s_order(self):
         # Extras before Gallery here, the other way from the alphabet: the row keeps the file's order.
         text = '\n[menu.extras]\nlabel = "Extras: más niveles"\n\n[menu.gallery]\nlabel = "Gallery"\nicon = "gallery"\n'
+        if not HAS_MENU:
+            return self.refused_whole(text)
         errors, options = self.judged(text)
         self.assertEqual(errors, [])
         self.assertEqual(options, [option("extras", "Extras: más niveles"), option("gallery", "Gallery", "gallery")])
@@ -70,6 +82,8 @@ class Declared(Scratch):
                 self.assertNotIn("menu ", checks.render(checks.check_project(self.load(text), MUN_OS)))
 
     def test_the_most_a_console_takes(self):
+        if not HAS_MENU:
+            return self.refused_whole(tables(1))            # one option is already more than such a console takes
         # MAX options, each with a label of the longest length and an ID of 32 characters, every icon used.
         icons = list(VALIDATE.MENU_ICONS) + [None] * MAX
         text = "".join(f'\n[menu.{chr(97 + n) * 32}]\nlabel = "{str(n) * LABEL_MAX}"\n'
@@ -79,6 +93,8 @@ class Declared(Scratch):
         self.assertEqual(options, [option(chr(97 + n) * 32, str(n) * LABEL_MAX, icons[n]) for n in range(MAX)])
 
     def test_menus_a_console_refuses_are_refused_with_its_reason(self):
+        if not HAS_MENU:
+            return self.refused_whole('\n[menu.play]\nlabel = "Play"\n')
         # One thing each, against the rules in MUN OS's docs/game-cards.md.
         refused = {
             "one option too many": tables(MAX + 1),
@@ -112,6 +128,9 @@ class Declared(Scratch):
     def test_a_mun_os_without_the_menu_refuses_a_project_that_declares_one(self):
         # A revision that predates the menu (v0.1.0-dev.5 and earlier) has no such rule: its console would offer
         # Play alone, so a card made with it would lose the options without a word.
+        if not HAS_MENU:                                                 # the MUN OS in use is such a revision
+            self.refused_whole(GALLERY_AND_EXTRAS)
+            return self.assertEqual(self.judged(""), ([], []))
         with mock.patch.dict(VALIDATE.__dict__):
             del VALIDATE.__dict__["_menu"]
             errors, options = self.judged(GALLERY_AND_EXTRAS)
@@ -164,12 +183,30 @@ class Started(Scratch):
             return done.returncode, done.stdout, done.stderr
         return done.returncode, (json.loads(done.stdout) if done.stdout.strip() else None), done.stderr
 
+    def only_play_here(self, *options):
+        """With a MUN OS that has no menu: the project, which declares one,
+        runs no session with `options`, the card stays as it was, and the
+        same project without its menu starts as Play does."""
+        status, record, said = self.sim(*options)
+        self.assertEqual((status, record), (1, None))
+        self.assertIn("E-MENU", said)
+        self.assertNotIn("entry:", said)                                # no game was started
+        self.assertEqual(self.holds(), self.held)
+        self.write_project("")
+        status, record, said = self.sim()
+        self.assertEqual((status, record["result"], record["menu_entry"]), (0, "exited", None))
+        self.assertIn("entry: ABSENT unset", said)
+
     def test_play_starts_the_game_with_no_such_variable(self):
+        if not HAS_MENU:
+            return self.only_play_here()
         status, record, said = self.sim()
         self.assertEqual((status, record["result"], record["menu_entry"]), (0, "exited", None))
         self.assertIn("entry: ABSENT unset", said)
 
     def test_an_option_starts_the_game_with_its_id(self):
+        if not HAS_MENU:
+            return self.only_play_here("--menu-entry", "gallery")
         for ident in ("gallery", "extras"):
             with self.subTest(option=ident):
                 status, record, said = self.sim("--menu-entry", ident)
@@ -186,6 +223,11 @@ class Started(Scratch):
             "the console's variable, set by hand": (["--env", "MUN_MENU_ENTRY=gallery"], "E-SIM-MENU"),
             "the same, empty": (["--env", "MUN_MENU_ENTRY="], "E-SIM-MENU"),
         }
+        if not HAS_MENU:
+            # The console's variable is refused as anywhere; whatever names an option meets a project
+            # whose menu this MUN OS does not have, which is refused first.
+            refused = {case: (options, code if options[0] == "--env" else "E-MENU")
+                       for case, (options, code) in refused.items()}
         for case, (options, code) in refused.items():
             with self.subTest(case=case):
                 status, record, said = self.sim(*options)
@@ -193,6 +235,8 @@ class Started(Scratch):
                 self.assertIn(code, said)
                 self.assertNotIn("entry:", said)                        # no game was started
                 self.assertEqual(self.holds(), self.held)
+        if not HAS_MENU:
+            return
         status, _, said = self.sim("--menu-entry", "settings")
         self.assertIn("entry_unknown", said)
         self.assertIn("gallery, extras", said)

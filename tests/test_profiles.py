@@ -121,12 +121,13 @@ class Records(unittest.TestCase):
             with self.subTest(profile=name):
                 ours = RECORDS[name]
                 self.assertEqual(ours["session"]["environment"], theirs["environment"])
-                stated = {"memory": amount(theirs["memory_max"]), "tasks": int(theirs["tasks_max"])}
-                # A launcher before v0.1.0-dev.6 gave a session no /dev/shm of its own, so it states none.
-                if "shm_max" in theirs:
-                    stated["shm"] = amount(theirs["shm_max"])
-                self.assertEqual({key: ours["limits"][key] for key in stated}, stated)
-                self.assertEqual(sorted(ours["limits"]), ["memory", "shm", "tasks"])
+                self.assertIn("shm_max", theirs)
+                stated = {
+                    "memory": amount(theirs["memory_max"]),
+                    "tasks": int(theirs["tasks_max"]),
+                    "shm": amount(theirs["shm_max"]),
+                }
+                self.assertEqual(ours["limits"], stated)
 
     def test_the_entry_s_bound_and_the_launch_store_are_the_console_s(self):
         # The card service's bound on what it copies into memory, and the size of the store it copies
