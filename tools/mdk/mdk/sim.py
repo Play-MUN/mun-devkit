@@ -793,6 +793,31 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     A card that declares directory saves gets the session dirsaves.py
     describes: no save file and no save service, its units given back before
     the game starts and one capture once every process of the game is gone."""
+    plan = _judge(card, launch, policy, faults)
+    session = _Session(card, launch, plan, log)
+    try:
+        environment = session.prepare(fresh, faults)
+        stop = session.run(environment, policy)
+        session.account(stop)
+    finally:
+        # Whatever ended this function (an error, an interruption), no game is
+        # left running, no display server, no socket and no folder.
+        session.close()
+    return session.record
+
+
+@dataclass(frozen=True)
+class _Plan:
+    """What a session may be, found by _judge before anything is touched."""
+    by_directory: bool              # the card declares directory saves (dirsaves.py)
+    tracked: bool                   # every process of the game is followed to its end (ended.py)
+    no_panel: str                   # why a game that declares the front display gets none, or ""
+    record_of: Dict[str, Any]       # the runtime profile's record (project.profile_record)
+
+
+def _judge(card: SimCard, launch: Launch, policy: StopPolicy, faults: SaveFaults) -> _Plan:
+    """Refuse a session that cannot be run as asked, before anything is
+    touched: the save, the card and this computer stay as they were."""
     profile, stop_when = launch.profile, policy.when
     if stop_when not in STOP_STATES:
         raise MdkError("E-ARGUMENT", f"Unknown state to stop at: {stop_when!r}.",
@@ -814,210 +839,331 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
                            "--screenshot is for a profile whose games draw through one.")
         display_server.screenshot_target(Path(launch.screenshot))
-    # A short path: a UNIX socket's name is limited to about 100 bytes.
-    holder = tempfile.mkdtemp(prefix="mun-", dir=str(launch.root) if launch.root else None)
-    session = "s" + uuid.uuid4().hex[:10]
-    dest = Path(holder) / session
-    work = dest / "work"
-    work.mkdir(parents=True)
-    record: Dict[str, Any] = {"session": session, "profile": profile, "card": card.info["id"],
-                              "menu_entry": launch.menu_entry}
-    # The steps the simulator takes, in seconds from here, named as the console's launch record names
-    # the same steps (docs/runtime.md). The game's word that it is ready is kept apart, and no first
-    # picture is ever noted (FIRST_IMAGE_UNSEEN).
-    begun = time.monotonic()
-    stages: Dict[str, float] = {}
-    record.update(stages=stages, ready=None,
-                  first_image={"seen": False, "why": FIRST_IMAGE_UNSEEN[session_of["display"]]})
+    return _Plan(by_directory, tracked, no_panel, record_of)
 
-    def reached(stage: str) -> None:
-        stages[stage] = round(time.monotonic() - begun, 3)
-    gate = None
-    panel = None
-    compositor = None
-    process = None
-    earlier = None                                  # what the card held, while it can still be given back
-    kept = None                                     # the directory saves of a card that declares them
-    processes = None                                # and the processes of its game
 
-    def said(line: str) -> None:
-        log(f"session {session}: {line}")
-    try:
-        game = dest / "game"
-        shutil.copyfile(entry, game)
+class _Session:
+    """One session, from the folder it is given to its record. Each step
+    keeps what it makes on the object (the game's copy, the save set aside,
+    the save service, the panel, the display server, the game's processes),
+    so that close() takes all of it away whatever ended the session: an
+    error, an interruption or its end. Used once, from one thread."""
+
+    def __init__(self, card: SimCard, launch: Launch, plan: _Plan, log: Callable[[str], None]):
+        self.card, self.launch, self.plan, self.log = card, launch, plan, log
+        self.session_of = plan.record_of["session"]
+        # A short path: a UNIX socket's name is limited to about 100 bytes.
+        self.holder = tempfile.mkdtemp(prefix="mun-", dir=str(launch.root) if launch.root else None)
+        self.name = "s" + uuid.uuid4().hex[:10]
+        self.dest = Path(self.holder) / self.name
+        self.work = self.dest / "work"
+        self.work.mkdir(parents=True)
+        self.ready = self.dest / "ready"
+        self.record: Dict[str, Any] = {"session": self.name, "profile": launch.profile, "card": card.info["id"],
+                                       "menu_entry": launch.menu_entry}
+        # The steps the simulator takes, in seconds from here, named as the console's launch record names
+        # the same steps (docs/runtime.md). The game's word that it is ready is kept apart, and no first
+        # picture is ever noted (FIRST_IMAGE_UNSEEN).
+        self.begun = time.monotonic()
+        self.started = self.begun                   # the game's start, once run() has started it
+        self.stages: Dict[str, float] = {}
+        self.record.update(stages=self.stages, ready=None,
+                           first_image={"seen": False, "why": FIRST_IMAGE_UNSEEN[self.session_of["display"]]})
+        self.gate: Optional[SaveGate] = None
+        self.panel: Optional[frontpanel.Panel] = None
+        self.compositor: Optional["display_server.Compositor"] = None
+        self.process: Optional["subprocess.Popen[bytes]"] = None
+        self.earlier: Optional[Path] = None                     # what the card held, while it can still be given back
+        self.kept: Optional[dirsaves.DirectorySaves] = None     # the directory saves of a card that declares them
+        self.processes: Optional[ended.Session] = None          # and the processes of its game
+        self.taken: Dict[str, Any] = {}                         # what was done of the display server, as asked
+
+    def said(self, line: str) -> None:
+        self.log(f"session {self.name}: {line}")
+
+    def reached(self, stage: str) -> None:
+        self.stages[stage] = round(time.monotonic() - self.begun, 3)
+
+    def prepare(self, fresh: bool, faults: SaveFaults) -> Dict[str, str]:
+        """Stage the game and what a console gives its session, and return the
+        game's environment. A fresh session's save is set aside here and given
+        up only once the game has started (run())."""
+        game = self.dest / "game"
+        shutil.copyfile(Path(self.launch.entry), game)
         os.chmod(game, 0o500)                       # the console's copy is read-only; here, the user's alone
-        reached("staged")
+        self.reached("staged")
         if fresh:
             try:
-                earlier = card.set_aside(session)
+                self.earlier = self.card.set_aside(self.name)
             except OSError as exc:
-                raise MdkError("E-SIM-FRESH", f"The save in {card.root} could not be set aside to start from none: "
-                               f"{exc.strerror or exc}.", "It was left as it was. Check that the folder that holds "
-                               "it can be written to, or run without --fresh to go on from that save.")
-        facts = {"CARD_ID": card.info["id"], "CONTENT_VERSION": card.info["version"], "SESSION": session,
-                 "RUNTIME_PROFILE": profile}
-        if by_directory:
+                raise MdkError("E-SIM-FRESH", f"The save in {self.card.root} could not be set aside to start from "
+                               f"none: {exc.strerror or exc}.", "It was left as it was. Check that the folder that "
+                               "holds it can be written to, or run without --fresh to go on from that save.")
+        environment = self._environment(self._facts())
+        self._services(environment, faults)
+        return environment
+
+    def _facts(self) -> Dict[str, str]:
+        """What the console tells the game (MUN_*, without the prefix), with
+        the save it gives it: a save file and the save service, or the game's
+        directory saves."""
+        card, launch, work = self.card, self.launch, self.work
+        facts = {"CARD_ID": card.info["id"], "CONTENT_VERSION": card.info["version"], "SESSION": self.name,
+                 "RUNTIME_PROFILE": launch.profile}
+        if self.plan.by_directory:
             # Said before the game runs, and kept in the record: what this session does not show.
-            said(dirsaves.LIMITS)
-            kept = dirsaves.DirectorySaves(card, said)
-            record["directory_saves"] = {"mode": dirsaves.MODE, "limits": dirsaves.LIMITS,
-                                         "directory": card.info["saves_directory"], "restore": kept.prepare(work)}
+            self.said(dirsaves.LIMITS)
+            self.kept = dirsaves.DirectorySaves(card, self.said)
+            self.record["directory_saves"] = {"mode": dirsaves.MODE, "limits": dirsaves.LIMITS,
+                                              "directory": card.info["saves_directory"],
+                                              "restore": self.kept.prepare(work)}
         else:
-            record["restore"] = card.restore(work / "save.json")
-            facts.update(SAVE_FILE=str(work / "save.json"), SAVE_SOCKET=str(dest / "save.sock"))
+            self.record["restore"] = card.restore(work / "save.json")
+            facts.update(SAVE_FILE=str(work / "save.json"), SAVE_SOCKET=str(self.dest / "save.sock"))
         if launch.content is not None:
             facts["CONTENT_DIR"] = str(Path(launch.content).resolve())
-        if launch.display and session_of["display_mode"]:
+        if launch.display and self.session_of["display_mode"]:
             facts["DISPLAY_MODE"] = launch.display
         if launch.menu_entry is not None:           # Play sets no such variable, not even an empty one
             facts["MENU_ENTRY"] = launch.menu_entry
+        return facts
+
+    def _environment(self, facts: Dict[str, str]) -> Dict[str, str]:
+        """The game's whole environment from the console's facts, and the
+        display server a profile whose games draw through one gives them."""
+        launch, work = self.launch, self.work
         environment = {"MUN_" + name: value for name, value in facts.items()}
         environment["HOME"] = str(work)
-        ready = dest / "ready"
-        environment[READY_VARIABLE] = str(ready)
+        environment[READY_VARIABLE] = str(self.ready)
         environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         if launch.console_env:
-            environment.update(session_of["environment"])
-        for name, value in _silent_sound(dest, record).items():
+            environment.update(self.session_of["environment"])
+        for name, value in _silent_sound(self.dest, self.record).items():
             environment.setdefault(name, value)             # what the console's session says stays
         environment.update(launch.extra_env or {})          # the game's own, and what it reads of SDL's or OpenAL's
         if launch.libraries:
-            environment.update(loaded.environment(dest))
-        if session_of["display"] == "wayland":
+            environment.update(loaded.environment(self.dest))
+        if self.session_of["display"] == "wayland":
             # The console gives such a game a display server of its own; so does the simulator.
-            compositor = display_server.start(dest / "runtime", launch.display or "1920x1080")
-            environment.update(compositor.environment())
+            self.compositor = display_server.start(self.dest / "runtime", launch.display or "1920x1080")
+            environment.update(self.compositor.environment())
             environment["XDG_CACHE_HOME"] = str(work / ".cache")
-        if kept is None:
-            try:
-                gate = SaveGate(dest / "save.sock", card, session, fail=faults.fail, save_delay=faults.delay,
-                                hold=faults.hold, log=said)
-            except OSError as exc:
-                # The session's folder is made under the temporary folder this computer names (TMPDIR).
-                # Python refuses a path past a UNIX socket's limit itself, with no error number; the
-                # system's own refusals (no permission, a file system without sockets) carry one, and
-                # a shorter path would not help them.
-                remedy = ("A UNIX socket's path is limited to about 100 bytes: point TMPDIR at a folder "
-                          "with a shorter path" if exc.errno is None else
-                          "Point TMPDIR at a folder where this user may make a UNIX socket")
-                raise MdkError("E-SIM-TEMPORARY", f"The session's save socket could not be made at "
-                               f"{dest / 'save.sock'} ({exc.strerror or exc}).",
-                               f"{remedy} and run it again. No session was run.") from exc
-        if launch.panel and no_panel:
+        return environment
+
+    def _services(self, environment: Dict[str, str], faults: SaveFaults) -> None:
+        """The save service, the front display and the following of the game's
+        processes, each added to `environment` as it needs."""
+        if self.kept is None:
+            self._save_service(faults)
+        if self.launch.panel:
+            self._front_display(environment)
+        if self.plan.tracked:
+            self._follow_processes()
+
+    def _save_service(self, faults: SaveFaults) -> None:
+        """The session's save service, for a game that saves through it."""
+        try:
+            self.gate = SaveGate(self.dest / "save.sock", self.card, self.name, fail=faults.fail,
+                                 save_delay=faults.delay, hold=faults.hold, log=self.said)
+        except OSError as exc:
+            # The session's folder is made under the temporary folder this computer names (TMPDIR).
+            # Python refuses a path past a UNIX socket's limit itself, with no error number; the
+            # system's own refusals (no permission, a file system without sockets) carry one, and
+            # a shorter path would not help them.
+            remedy = ("A UNIX socket's path is limited to about 100 bytes: point TMPDIR at a folder "
+                      "with a shorter path" if exc.errno is None else
+                      "Point TMPDIR at a folder where this user may make a UNIX socket")
+            raise MdkError("E-SIM-TEMPORARY", f"The session's save socket could not be made at "
+                           f"{self.dest / 'save.sock'} ({exc.strerror or exc}).",
+                           f"{remedy} and run it again. No session was run.") from exc
+
+    def _front_display(self, environment: Dict[str, str]) -> None:
+        """The panel of a game that declares one, or the record of why it has
+        none this session."""
+        launch, no_panel = self.launch, self.plan.no_panel
+        if no_panel:
             # A console without a panel, or one that gives this game none: no variable at all.
-            said(f"front display: none this session ({no_panel}); the game runs as on a console without one")
-            record["front_display"] = {"api": launch.panel, "given": False, "state": "absent", "why": no_panel}
-        elif launch.panel:
-            try:
-                panel = frontpanel.Panel(dest / "display.sock", launch.panel_state or "present", _pictures_folder(launch))
-            except OSError as exc:
-                raise MdkError("E-SIM-FRONT-DISPLAY", f"The session's front display could not be made "
-                               f"({exc.strerror or exc}).", "No session was run and the save is as it was. Check "
-                               "that the folder for the pictures can be written to.") from exc
-            environment.update(panel.environment())
-        if tracked:
-            processes = ended.Session()
-            try:
-                processes.begin()                   # what runs now (the display server) is not the game's
-            except OSError as exc:
-                raise MdkError("E-SIM-PROCESSES", f"The game's processes cannot be told apart from the others: "
-                               f"the process table could not be read before the game started ({exc}).",
-                               "No session was run and the save is as it was. Run it again once the process "
-                               "table can be read.") from exc
-        started = time.monotonic()
+            self.said(f"front display: none this session ({no_panel}); the game runs as on a console without one")
+            self.record["front_display"] = {"api": launch.panel, "given": False, "state": "absent", "why": no_panel}
+            return
+        try:
+            self.panel = frontpanel.Panel(self.dest / "display.sock", launch.panel_state or "present",
+                                          _pictures_folder(launch))
+        except OSError as exc:
+            raise MdkError("E-SIM-FRONT-DISPLAY", f"The session's front display could not be made "
+                           f"({exc.strerror or exc}).", "No session was run and the save is as it was. Check "
+                           "that the folder for the pictures can be written to.") from exc
+        environment.update(self.panel.environment())
+
+    def _follow_processes(self) -> None:
+        """Begin following the game's processes: everything already running
+        (the display server) is not the game's."""
+        self.processes = ended.Session()
+        try:
+            self.processes.begin()
+        except OSError as exc:
+            raise MdkError("E-SIM-PROCESSES", f"The game's processes cannot be told apart from the others: "
+                           f"the process table could not be read before the game started ({exc}).",
+                           "No session was run and the save is as it was. Run it again once the process "
+                           "table can be read.") from exc
+
+    def run(self, environment: Dict[str, str], policy: StopPolicy) -> Dict[str, Any]:
+        """Start the game and wait for it to end, stopping it as `policy` says;
+        return how it was stopped. Once the game has started, the save a fresh
+        session set aside is given up."""
+        entry = Path(self.launch.entry)
+        self.started = time.monotonic()
         try:
             process = subprocess.Popen(  # nosec B603: the developer's own entry, no arguments, no shell: running it is what a session is
-                [str(game)], cwd=str(work), env=environment, stdin=subprocess.DEVNULL, stdout=launch.game_output)
+                [str(self.dest / "game")], cwd=str(self.work), env=environment, stdin=subprocess.DEVNULL,
+                stdout=self.launch.game_output)
         except OSError as exc:
             if exc.errno == errno.ENOEXEC:
                 raise MdkError("E-HOST-ARCH", f"{entry} cannot run on this computer.",
                                "A MUN game is an AArch64 Linux program; run it in the SDK's environment "
                                "with `mdk sim --container`.", str(exc))
             raise MdkError("E-START", f"The game could not be started: {exc}.")
-        reached("running")
-        if earlier is not None:                     # the session has begun: the earlier save is given up
-            shutil.rmtree(earlier, ignore_errors=True)
-        taken: Dict[str, Any] = {}
+        self.process = process
+        self.reached("running")
+        if self.earlier is not None:                # the session has begun: the earlier save is given up
+            shutil.rmtree(self.earlier, ignore_errors=True)
+        return self._wait(process, policy, self._when_ready())
+
+    def _when_ready(self) -> Callable[[], None]:
+        """What is done once, when the game says it is ready: the moment noted,
+        and the picture taken, the display server or the panel lost, as the
+        run asked."""
+        launch, compositor = self.launch, self.compositor
         shot: Optional[Callable[[], Any]] = None
         if compositor is not None and launch.screenshot is not None:
-            shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), taken)
+            shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), self.taken)
         if compositor is not None and launch.lose_display:
-            shot = functools.partial(_then, shot, functools.partial(_lose, compositor, taken))
+            shot = functools.partial(_then, shot, functools.partial(_lose, compositor, self.taken))
 
         def when_ready() -> None:
-            record["ready"] = round(time.monotonic() - begun, 3)
+            self.record["ready"] = round(time.monotonic() - self.begun, 3)
             if shot is not None:
                 shot()
-            if panel is not None and panel.state == "lost":
-                panel.lose()
-        stop = _wait_for_exit(process, started, policy, gate, ready, when_ready, compositor)
-        if panel is not None:
-            panel.finish()              # the game has ended: what it left in the socket is counted too
-            record["front_display"] = panel.record(panel.since())
-        if gate is not None:
+            if self.panel is not None and self.panel.state == "lost":
+                self.panel.lose()
+        return when_ready
+
+    def _wait(self, process: "subprocess.Popen[bytes]", policy: StopPolicy,
+              when_ready: Optional[Callable[[], Any]]) -> Dict[str, Any]:
+        """Wait for the game to end, stopping it as `policy` says. `when_ready`
+        is called once, when the game has said it is ready (the file is looked
+        for every 20 ms while the game runs) and before any stop.
+
+        A session's display server is watched while the game runs. If it is
+        lost, the session is over whatever the game goes on doing: the game is
+        ended as on any stop, with the reason "display_lost", and never waited
+        for longer than the grace period."""
+        gate, ready, compositor = self.gate, self.ready, self.compositor
+        reached = STOP_STATES[policy.when]
+        stop: Dict[str, Any] = {"requested": False}
+        deadline = None if policy.after is None else self.started + policy.after
+        limit = None if policy.timeout is None else self.started + policy.timeout
+        while process.poll() is None:
+            now = time.monotonic()
+            if when_ready is not None and STOP_STATES["ready"](gate, ready):
+                when_ready()
+                when_ready = None
+            reason = "display_lost" if compositor is not None and not compositor.alive() else \
+                     "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
+                     "timeout" if limit is not None and now >= limit else None
+            if reason is None:
+                time.sleep(0.02)
+                continue
+            stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
+            asked = time.monotonic()
+            stop["killed"] = _end(process)
+            if not stop["killed"]:
+                stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
+        return stop
+
+    def account(self, stop: Dict[str, Any]) -> None:
+        """Write the session's record once the game has ended: its result and
+        stop, then each part the simulator gave it, every part judged only
+        once nothing of the game can still change it."""
+        record, launch = self.record, self.launch
+        if self.panel is not None:
+            self.panel.finish()             # the game has ended: what it left in the socket is counted too
+            record["front_display"] = self.panel.record(self.panel.since())
+        if self.gate is not None:
             # The session is over: a save asked for from now on is refused, and one the card has already
             # taken goes on, as on a console.
-            gate.end_session()
-        record.update(_result_of(process.returncode))
-        reached("result")
-        record["seconds"] = round(time.monotonic() - started, 3)
+            self.gate.end_session()
+        record.update(_result_of(cast("subprocess.Popen[bytes]", self.process).returncode))
+        self.reached("result")
+        record["seconds"] = round(time.monotonic() - self.started, 3)
         record["stop"] = stop
-        if processes is not None:
+        if self.processes is not None:
             # What the game left running is ended as a console ends it, before anything of the session
             # is accounted for: nothing of the game outlives the run.
-            record["ended"] = processes.end()
-            processes = None
-        if gate is not None:
-            gate.wait_idle()                        # a write under way finishes, as the console accounts for it
-        if kept is not None:
+            record["ended"] = self.processes.end()
+            self.processes = None
+        if self.gate is not None:
+            self.gate.wait_idle()                   # a write under way finishes, as the console accounts for it
+        if self.kept is not None:
             # The game's own result is above and stays as it is, whatever it was: what becomes of its
             # files is judged apart, and only once nothing of the game can still be writing them.
             part = record["directory_saves"]
             over = record["ended"]
-            part["capture"] = kept.capture(session) if over["verified"] else dirsaves.unverified(over)
+            part["capture"] = self.kept.capture(self.name) if over["verified"] else dirsaves.unverified(over)
             record["notes"] = part["notes"] = dirsaves.notes(part)
         if launch.libraries:
-            record["libraries"] = loaded.judge(loaded.read(dest), record_of)
-        if compositor is not None:
-            # Lost: gone while the game ran (the session was then ended), or found gone at its end.
-            record["display"] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
+            record["libraries"] = loaded.judge(loaded.read(self.dest), self.plan.record_of)
+        if self.compositor is not None:
+            record["display"] = self._display(self.compositor, stop)
+
+    def _display(self, compositor: "display_server.Compositor", stop: Dict[str, Any]) -> Dict[str, Any]:
+        """The display server's part of the record."""
+        launch = self.launch
+        # Lost: gone while the game ran (the session was then ended), or found gone at its end.
+        shown: Dict[str, Any] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
                                  "lost": stop.get("reason") == "display_lost" or not compositor.alive()}
-            if launch.lose_display:
-                # Asked for and done are two things: a game that ends before it
-                # says it is ready leaves the loss asked for and never tried.
-                record["display"]["loss"] = {"requested": True, "triggered": bool(taken.get("lost_on_request"))}
-            if launch.screenshot is not None:
-                # Asked for by name: it is there, whole and new, or the record says why it is not.
-                failed = taken["failed"] if taken.get("asked") else "the game ended before it said it was ready"
-                record["display"]["screenshot"] = {"file": str(launch.screenshot), "taken": failed is None,
-                                                   **({} if failed is None else {"reason": failed})}
-    finally:
-        # Whatever ended this function (an error, an interruption), no game is
-        # left running, no display server, no socket and no folder.
+        if launch.lose_display:
+            # Asked for and done are two things: a game that ends before it
+            # says it is ready leaves the loss asked for and never tried.
+            shown["loss"] = {"requested": True, "triggered": bool(self.taken.get("lost_on_request"))}
+        if launch.screenshot is not None:
+            # Asked for by name: it is there, whole and new, or the record says why it is not.
+            failed = self.taken["failed"] if self.taken.get("asked") else "the game ended before it said it was ready"
+            shown["screenshot"] = {"file": str(launch.screenshot), "taken": failed is None,
+                                   **({} if failed is None else {"reason": failed})}
+        return shown
+
+    def close(self) -> None:
+        """Take away what the session made: the game if it still runs, the
+        display server, the panel, the save service (its count goes into the
+        record), what the game left running, and the session's folder. A
+        fresh session's save goes back on the card when the game never
+        started."""
+        process, record = self.process, self.record
         if process is not None and process.poll() is None:
             _end(process)
-        if compositor is not None:
-            compositor.stop()
-        if panel is not None:
-            panel.close()
-        if gate is not None:
+        if self.compositor is not None:
+            self.compositor.stop()
+        if self.panel is not None:
+            self.panel.close()
+        if self.gate is not None:
             # The saves are counted once the service has stopped: a request it was still refusing is
             # among them. If it was not seen to stop, the count may be short, and the record says so.
-            gate.close()
-            record["save_service"] = {"stopped": gate.stopped}
-            record["saves"] = list(gate.saves)
-            record["notes"] = saving_notes(record["restore"], gate.asked())
-        if processes is not None and process is not None:
-            processes.end()                         # nothing of the game outlives an interrupted session either
-        if kept is not None:
-            kept.close()
-        if earlier is not None and process is None:
+            self.gate.close()
+            record["save_service"] = {"stopped": self.gate.stopped}
+            record["saves"] = list(self.gate.saves)
+            record["notes"] = saving_notes(record["restore"], self.gate.asked())
+        if self.processes is not None and process is not None:
+            self.processes.end()                    # nothing of the game outlives an interrupted session either
+        if self.kept is not None:
+            self.kept.close()
+        if self.earlier is not None and process is None:
             try:
-                card.put_back(earlier)
+                self.card.put_back(self.earlier)
             except OSError as exc:                  # said, and never in the place of what ended the session
-                log(f"session {session}: the save the card held could not be put back ({exc}); it is in {earlier}")
-        shutil.rmtree(holder, ignore_errors=True)
-    return record
+                self.log(f"session {self.name}: the save the card held could not be put back ({exc}); "
+                         f"it is in {self.earlier}")
+        shutil.rmtree(self.holder, ignore_errors=True)
 
 
 def status(record: Dict[str, Any]) -> int:
@@ -1175,40 +1321,6 @@ def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None
 
 def _take_picture(server: "display_server.Compositor", target: Path, taken: Dict[str, Any]) -> None:
     taken["asked"], taken["failed"] = True, server.screenshot(target)
-
-
-def _wait_for_exit(process, started: float, policy: StopPolicy, gate: Optional[SaveGate], ready: Path,
-                   when_ready: Optional[Callable[[], Any]] = None,
-                   compositor: Optional["display_server.Compositor"] = None) -> Dict[str, Any]:
-    """Wait for the game to end, stopping it as `policy` says. `when_ready`
-    is called once, when the game has said it is ready (the file is looked
-    for every 20 ms while the game runs) and before any stop.
-
-    A session's display server is watched while the game runs. If it is
-    lost, the session is over whatever the game goes on doing: the game is
-    ended as on any stop, with the reason "display_lost", and never waited
-    for longer than the grace period."""
-    reached = STOP_STATES[policy.when]
-    stop: Dict[str, Any] = {"requested": False}
-    deadline = None if policy.after is None else started + policy.after
-    limit = None if policy.timeout is None else started + policy.timeout
-    while process.poll() is None:
-        now = time.monotonic()
-        if when_ready is not None and STOP_STATES["ready"](gate, ready):
-            when_ready()
-            when_ready = None
-        reason = "display_lost" if compositor is not None and not compositor.alive() else \
-                 "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
-                 "timeout" if limit is not None and now >= limit else None
-        if reason is None:
-            time.sleep(0.02)
-            continue
-        stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
-        asked = time.monotonic()
-        stop["killed"] = _end(process)
-        if not stop["killed"]:
-            stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
-    return stop
 
 
 def parse_fail(values: Optional[List[str]]) -> Dict[str, int]:
