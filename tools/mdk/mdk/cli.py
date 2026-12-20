@@ -323,7 +323,7 @@ def parser() -> argparse.ArgumentParser:
                    help="the simulated card does not answer a save while the session lasts; "
                         "the save is written when the session ends")
     p.add_argument("--display", default="1920x1080", metavar="WxH", help="MUN_DISPLAY_MODE for a GL-profile game")
-    p.add_argument("--env", action="append", metavar="NAME=VALUE", help="add a variable to the game's environment")
+    p.add_argument("--env", action="append", metavar="NAME=VALUE", help="add a variable of the game's own to its environment; one the session sets is refused")
     p.add_argument("--menu-entry", metavar="ID",
                    help="start the game from that option of its menu ([menu.ID]), as a console does: MUN_MENU_ENTRY=ID. "
                         "Without it, the session starts as Play does, with no such variable")

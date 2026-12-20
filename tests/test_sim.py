@@ -8,6 +8,7 @@ card holds afterwards, and what a session is handed back."""
 import errno
 import json
 import os
+import re
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 import threading
@@ -88,6 +89,60 @@ class FreshCard(Scratch):
                     self.assertEqual(self.holds(), self.held)
                     self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()),
                                      ["sim-card", "star-well"])
+
+    def of_the_session(self):
+        """The variables a console sets for a game, as MUN OS's own page lists them."""
+        page = (MUN_OS / "docs" / "runtime.md").read_text(encoding="utf-8")
+        named = set()
+        for row in page.splitlines():
+            first = row.split("|")[1] if row.startswith("| `") else ""
+            named.update(name for name in re.findall(r"`([A-Z][A-Z_]*)`", first) if name == "HOME" or name[:4] == "MUN_")
+        self.assertTrue({"MUN_CARD_ID", "MUN_SESSION", "MUN_SAVE_SOCKET", "HOME"} <= named, named)
+        return named
+
+    def test_a_variable_of_the_session_s_own_is_not_the_run_s_to_set(self):
+        """Every variable MUN OS says a console sets, the simulator's own
+        ready file, and one this kind of session leaves absent: asked for
+        with --env, each ends the run before the save is touched (--fresh
+        would have given it up) and before any game starts."""
+        started = self.scratch / "started"
+        self.entry.write_text(f"#!{sys.executable}\nopen({str(started)!r}, 'w').close()\n")
+        for name in sorted(self.of_the_session() | {"MUN_DISPLAY_SOCKET", sim.READY_VARIABLE}):
+            for value in ("mine", ""):
+                with self.subTest(name=name, value=value):
+                    status, record, errors = self.sim("--fresh", "--env", f"{name}={value}", "--env", "MINE=1")
+                    self.assertEqual((status, record), (1, None), errors)
+                    # The menu's variable has had its own, older refusal, which names the option to use.
+                    self.assertIn("E-SIM-MENU" if name == "MUN_MENU_ENTRY" else "E-SIM-ENV", errors)
+                    self.assertIn(name, errors)
+                    self.assertFalse(started.exists())
+                    self.assertEqual(self.holds(), self.held)
+        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        for name in ("HOME", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET"):      # asked of the simulator directly
+            launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch, extra_env={name: "x"})
+            with self.subTest(direct=name), self.assertRaises(MdkError) as failed:
+                sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
+            self.assertEqual(failed.exception.code, "E-SIM-ENV")
+            self.assertEqual(self.holds(), self.held)
+        self.assertFalse(started.exists())
+
+    def test_a_game_s_own_variables_reach_it_whatever_their_names(self):
+        """--env is for the game's variables, and a name that begins like
+        the session's is still the game's. What the session sets is what
+        the session chose, with the run's variables beside it."""
+        told = self.scratch / "told"
+        own = {"MUN_HELLO_SCRIPT": "up quit", "MUN_HELLO_HEADLESS": "1", "MUN_CARD_IDS": "two", "HOMEWORK": "",
+               "SDL_VIDEODRIVER": "offscreen"}
+        self.entry.write_text(f"#!{sys.executable}\nimport json, os\n"
+                              f"json.dump(dict(os.environ), open({str(told)!r}, 'w'))\n")
+        status, record, errors = self.sim(*(part for name, value in own.items() for part in ("--env", f"{name}={value}")))
+        self.assertEqual((status, record["result"]), (0, "exited"), errors)
+        seen = json.loads(told.read_text())
+        self.assertEqual({name: seen.get(name) for name in own}, own)
+        self.assertEqual((seen["MUN_CARD_ID"], seen["MUN_SESSION"]), ("game.starwell", record["session"]))
+        self.assertEqual(Path(seen["MUN_SAVE_SOCKET"]).name, "save.sock")
+        self.assertNotIn("MUN_MENU_ENTRY", seen)
+        self.assertNotIn("MUN_DISPLAY_SOCKET", seen)
 
     def test_a_project_that_is_not_built_keeps_the_save(self):
         self.entry.unlink()
