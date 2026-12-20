@@ -14,7 +14,8 @@ de MUN OS es la referencia del panel y del protocolo que habla un juego.
 
 Esta página cubre lo que el devkit hace hoy: un proyecto puede decir que
 su juego usa el panel, y `mdk check` y `mdk pack` llevan esa declaración
-al paquete del juego. Un panel simulado y un cliente en C vienen después.
+al paquete del juego, y `mdk sim` da al juego un panel simulado. Un
+cliente en C y ejemplos vienen después.
 
 ## El panel es un extra
 
@@ -79,10 +80,63 @@ Todo con `E-FRONT-DISPLAY`, antes de hacer ningún paquete:
 
 ## En el simulador
 
-`mdk sim` todavía no tiene un panel que dar a un juego. A un juego que lo
-declara se le dice, y se ejecuta como en una consola sin panel: la
-variable `MUN_DISPLAY_SOCKET` está ausente. Es una sesión que todo juego
-así debe superar de todos modos.
+`mdk sim` da a un juego que declara el panel uno propio, en la ruta de
+`MUN_DISPLAY_SOCKET`, que habla el protocolo de la página de MUN OS. Es
+código del devkit, y las pruebas lo contrastan con el servicio de MUN OS:
+los mismos mensajes aceptados y descartados, las mismas respuestas. A un
+juego que no declara el panel no se le pide nada.
+
+```sh
+./mdk sim --container --front-display build/panel
+```
+
+```text
+  front display: mun-display/1, experimental; the panel took 17 frame(s), 16 of them different
+    pictures in /work/build/panel/run-0001: 16 written, each with a copy 4 times the size, and last.png, the one up at the end
+    not shown here: a console's brightness, dimming, pixel shift and sleep
+```
+
+- **Hace falta Linux.** El socket del panel es de un tipo que macOS no
+  tiene, así que allí usa `--container`. Sin él el juego se ejecuta
+  igualmente, como en una consola sin panel, y la ejecución dice por qué;
+  `--front-display` y `--front-display-state` se rechazan entonces en vez
+  de ignorarse (`E-SIM-FRONT-DISPLAY`).
+- **`--front-display DIR`** escribe cada imagen distinta que envía el
+  juego como `0001.png`, `0002.png`, ... cada una con una copia cuatro
+  veces mayor (`0001@4x.png`), en una carpeta propia de esta ejecución:
+  `DIR/run-0001`, luego `DIR/run-0002` en la siguiente, y así. `DIR` debe
+  estar dentro del proyecto. Nada de lo que ya hay en ella se borra ni se
+  sustituye nunca, una ejecución que no envía ninguna imagen no crea
+  nada, y se guardan como mucho 600 imágenes por sesión. `last.png` es la
+  imagen que había cuando el juego terminó. Solo se escribe si había
+  alguna: no tras un borrado, no cuando ya pasó la caducidad del último
+  fotograma, no con el panel en reposo o desaparecido. La ejecución dice
+  cuál, y `--json` lo trae en `front_display.up_at_the_end`.
+- **`--front-display-state`** convierte la sesión en una que el juego
+  también debe superar sin inmutarse:
+
+  | Estado | Qué encuentra el juego |
+  | --- | --- |
+  | `present` (por defecto) | El panel responde al saludo y acepta fotogramas |
+  | `absent` | No hay `MUN_DISPLAY_SOCKET`: una consola sin panel, o un juego que no lo declaró |
+  | `busy` | El panel no lee nada: sin respuesta al saludo, y envíos que se bloquearían cuando el socket se llena. Un juego nunca debe esperarlo |
+  | `lost` | El panel desaparece cuando el juego dice que está listo: los envíos fallan desde entonces, y el juego no tiene panel el resto de la sesión |
+  | `asleep` | Los fotogramas se aceptan y no se muestra ninguno. Al juego no se le avisa, y nada falla: no es un panel perdido |
+
+- **Lo que informa** sale de lo que la sesión contó: fotogramas aceptados
+  y cuántos eran distintos, cuántos pueden haberse mostrado a los 30 por
+  segundo del panel (un fotograma más reciente sustituye al que aún no se
+  mostró, así que enviar más rápido no muestra nada más), mensajes que
+  una consola descartaría y por qué, una segunda conexión (una sesión
+  tiene una; la primera no sufre), un fotograma dejado sin caducidad.
+  `--json` lo trae todo en `front_display`.
+- **Lo que no muestra**: el brillo, la atenuación, los pequeños
+  desplazamientos que una consola da a una imagen fija, y el reposo. Son
+  de la consola, y ningún juego los controla.
+
+Una sesión termina con estado 4 cuando la ejecución pidió algo que no se
+hizo: `lost` con un juego que terminó antes de estar listo
+(`E-SIM-NOT-DONE`), o imágenes que no se pudieron escribir.
 
 `--env MUN_DISPLAY_SOCKET=...` se rechaza (`E-SIM-ENV`): esa variable la
 pone la sesión, como en una consola.

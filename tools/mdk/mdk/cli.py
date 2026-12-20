@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, checks, container, dirsaves, frontdisplay, menu, new, osrepo, pack, project, sim
+from . import __version__, checks, container, dirsaves, frontdisplay, frontpanel, menu, new, osrepo, pack, project, sim
 from .errors import MdkError
 
 
@@ -209,7 +209,8 @@ def _no_more_answers() -> None:
 def _sim_arguments(args) -> List[str]:
     """The simulator's own options, to repeat inside the environment."""
     passed: List[str] = []
-    for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot", "menu_entry"):
+    for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot", "menu_entry",
+                 "front_display", "front_display_state"):
         value = getattr(args, name)
         if value is not None:
             passed += ["--" + name.replace("_", "-"), str(value)]
@@ -247,15 +248,16 @@ def cmd_sim(args) -> int:
     card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], mun_card.saves,
                        declared=dirsaves.declared(found.saves, mun_card))
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
-    if panel:
-        log(frontdisplay.NOT_SIMULATED.format(api=panel, variable=frontdisplay.record()["variable"]))
     launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=args.display,
                         extra_env=extra, console_env=args.console_env, libraries=args.libraries,
                         # With --json, standard output is the record and nothing else: what the game
                         # prints goes with the rest of what is said to a person, on standard error.
                         game_output=sys.stderr if args.json else None,
                         screenshot=(found.directory / args.screenshot) if args.screenshot else None,
-                        lose_display=args.lose_display, menu_entry=entry)
+                        lose_display=args.lose_display, menu_entry=entry, panel=panel,
+                        panel_state=args.front_display_state,
+                        panel_pictures=(found.directory / args.front_display) if args.front_display else None,
+                        panel_within=found.directory)
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     # --fresh is the simulator's to carry out, once nothing else can refuse the session.
@@ -328,6 +330,14 @@ def parser() -> argparse.ArgumentParser:
                         "the save is written when the session ends")
     p.add_argument("--display", default="1920x1080", metavar="WxH", help="MUN_DISPLAY_MODE for a GL-profile game")
     p.add_argument("--env", action="append", metavar="NAME=VALUE", help="add a variable of the game's own to its environment; one the session sets is refused")
+    p.add_argument("--front-display", metavar="DIR",
+                   help="for a game that declares the front display (experimental): write the pictures it sends "
+                        "as PNG files in a new folder of this run, DIR/run-NNNN; DIR is a folder inside the "
+                        "project, and nothing already in it is removed or replaced")
+    p.add_argument("--front-display-state", choices=[*frontpanel.STATES, "absent"],
+                   help="what the front display does this session: present (the default), absent (a console "
+                        "without one), busy (it reads nothing), lost (it goes once the game is ready) or asleep "
+                        "(frames are taken and not shown)")
     p.add_argument("--menu-entry", metavar="ID",
                    help="start the game from that option of its menu ([menu.ID]), as a console does: MUN_MENU_ENTRY=ID. "
                         "Without it, the session starts as Play does, with no such variable")

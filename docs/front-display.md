@@ -14,7 +14,8 @@ is the reference for the panel and for the protocol a game speaks.
 
 This page covers what the devkit does today: a project can say that its
 game uses the panel, and `mdk check` and `mdk pack` carry that into the
-game package. A simulated panel and a C client come next.
+game package, and `mdk sim` gives the game a simulated panel. A C client
+and examples come next.
 
 ## The panel is an extra
 
@@ -76,10 +77,62 @@ All with `E-FRONT-DISPLAY`, before any package is made:
 
 ## In the simulator
 
-`mdk sim` has no panel to give a game yet. A game that declares one is
-told so and runs as it does on a console without a panel: the variable
-`MUN_DISPLAY_SOCKET` is absent. That is a session every such game must
-pass anyway.
+`mdk sim` gives a game that declares the panel one of its own, at the path
+in `MUN_DISPLAY_SOCKET`, speaking the protocol of MUN OS's page. It is
+the devkit's code, held to MUN OS's service by the tests: the same
+messages taken and dropped, the same answers. Nothing is asked of a game
+that declares no panel.
+
+```sh
+./mdk sim --container --front-display build/panel
+```
+
+```text
+  front display: mun-display/1, experimental; the panel took 17 frame(s), 16 of them different
+    pictures in /work/build/panel/run-0001: 16 written, each with a copy 4 times the size, and last.png, the one up at the end
+    not shown here: a console's brightness, dimming, pixel shift and sleep
+```
+
+- **It needs Linux.** The panel's socket is of a kind macOS does not
+  have, so use `--container` there. Without it the game still runs, as on
+  a console without a panel, and the run says why; `--front-display` and
+  `--front-display-state` are then refused instead of ignored
+  (`E-SIM-FRONT-DISPLAY`).
+- **`--front-display DIR`** writes each different picture the game sends
+  as `0001.png`, `0002.png`, ... each with a copy four times the size
+  (`0001@4x.png`), in a folder of this run's own: `DIR/run-0001`, then
+  `DIR/run-0002` for the next run, and so on. `DIR` must be inside the
+  project. Nothing already in it is ever removed or replaced, a run that
+  sends no picture makes nothing, and at most 600 pictures are kept a
+  session. `last.png` is the picture that was up when the game ended. It
+  is written only if one was: not after a clear, not once the last
+  frame's expiry has passed, not with the panel asleep or gone. The run
+  says which, and `--json` has it as `front_display.up_at_the_end`.
+- **`--front-display-state`** makes the session one a game must also
+  take in its stride:
+
+  | State | What the game meets |
+  | --- | --- |
+  | `present` (the default) | The panel answers the hello and takes frames |
+  | `absent` | No `MUN_DISPLAY_SOCKET`: a console without a panel, or a game that declared none |
+  | `busy` | The panel reads nothing: no answer to the hello, and sends that would block once the socket is full. A game must never wait for it |
+  | `lost` | The panel goes once the game says it is ready: sends fail from then on, and the game has no panel for the rest of the session |
+  | `asleep` | Frames are taken and none is shown. The game is not told, and nothing fails: this is not a lost panel |
+
+- **What it reports** comes from what the session counted: frames taken
+  and how many were different, how many can have been shown at the
+  panel's 30 a second (a newer frame replaces one not yet shown, so
+  sending faster shows nothing more), messages a console would drop and
+  why, a second connection (a session has one; the first is unharmed), a
+  frame left up with no expiry. `--json` has it all under
+  `front_display`.
+- **What it does not show**: brightness, dimming, the small shifts a
+  console gives a still picture, and sleep. Those are the console's, and
+  no game controls them.
+
+A session ends with status 4 when the run asked for something that was
+not done: `lost` with a game that ended before it was ready
+(`E-SIM-NOT-DONE`), or pictures that could not be written.
 
 `--env MUN_DISPLAY_SOCKET=...` is refused (`E-SIM-ENV`): the variable is
 the session's to set, as on a console.

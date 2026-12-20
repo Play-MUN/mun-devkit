@@ -19,7 +19,7 @@ from unittest import mock
 
 from support import MUN_OS, PATIENCE, ROOT, Scratch
 
-from mdk import checks, frontdisplay, new, osrepo, project
+from mdk import checks, frontdisplay, frontpanel, new, osrepo, project
 from mdk.errors import MdkError
 
 VALIDATE = osrepo.mun_card(MUN_OS).validate
@@ -132,8 +132,10 @@ class Record(Scratch):
 
 
 class Simulated(Scratch):
-    """Until the simulator has a panel, a game that declares one gets a
-    session as on a console without it, and is told so."""
+    """A game that declares the panel, run with nothing asked of it: with
+    the panel where this computer can give one (test_front_panel.py has
+    what the panel then does), and otherwise as on a console without it,
+    told why."""
 
     def setUp(self):
         super().setUp()
@@ -151,16 +153,35 @@ class Simulated(Scratch):
             [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--mun-os", str(MUN_OS),
              "--json", "--timeout", str(PATIENCE), *options], capture_output=True, text=True, timeout=600)
 
-    def test_the_session_has_no_panel_and_says_so(self):
+    def test_the_session_says_whether_it_has_the_panel(self):
         done = self.sim()
         if not HAS_PANEL:
             self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
             self.assertIn("E-FRONT-DISPLAY", done.stderr)
             return self.assertFalse(self.told.exists())
         self.assertEqual(done.returncode, 0, done.stderr)
-        self.assertNotIn(RECORD["variable"], json.loads(self.told.read_text()))
-        self.assertIn(f"front display: the game declares {RECORD['api']}", done.stderr)
-        self.assertIn(f"{RECORD['variable']} absent", done.stderr)
+        part = json.loads(done.stdout)["front_display"]
+        why = frontpanel.unavailable()
+        self.assertEqual((part["api"], part["given"]), (RECORD["api"], not why))
+        self.assertEqual(RECORD["variable"] in json.loads(self.told.read_text()), not why)
+        if why:
+            self.assertEqual(part["why"], why)
+            return self.assertIn(f"front display: none this session ({why})", done.stderr)
+        self.assertIn(f"front display: {RECORD['api']}, experimental", done.stderr)
+
+    def test_pictures_asked_for_outside_the_project_start_no_game_and_touch_nothing(self):
+        other = self.scratch / "other-art"
+        other.mkdir()
+        (other / "0001.png").write_text("mine")
+        (other / "last.png").write_text("mine")
+        for where in ("../other-art", str(other), "."):
+            with self.subTest(where=where):
+                done = self.sim("--front-display", where)
+                self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
+                self.assertIn("E-FRONT-DISPLAY" if not HAS_PANEL else "E-SIM-FRONT-DISPLAY", done.stderr)
+                self.assertFalse(self.told.exists())
+        self.assertEqual(sorted(path.name for path in other.iterdir()), ["0001.png", "last.png"])
+        self.assertEqual({(other / name).read_text() for name in ("0001.png", "last.png")}, {"mine"})
 
     def test_a_declaration_a_console_would_not_take_starts_no_game(self):
         text = (self.project / "mun-project.toml").read_text(encoding="utf-8")

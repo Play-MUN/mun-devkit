@@ -52,6 +52,7 @@ from typing import Any, Callable, Dict, List, Optional, cast
 from . import dirsaves
 from . import display as display_server
 from . import ended
+from . import frontpanel
 from . import loaded
 from .errors import MdkError
 from .project import profile_record
@@ -737,6 +738,10 @@ class Launch:
     screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
     lose_display: bool = False          # stop the display server once the game says it is ready: what does the game do?
     menu_entry: Optional[str] = None    # the option of the game's menu chosen (menu.chosen); None: Play
+    panel: Optional[str] = None         # the front display's API the game declares (frontdisplay.declared), or None
+    panel_state: Optional[str] = None   # what the panel does this session (frontpanel.STATES) or "absent"; None: present
+    panel_pictures: Optional[Path] = None   # the folder to write the game's pictures in (--front-display)
+    panel_within: Optional[Path] = None     # the project that folder must be inside
 
 
 @dataclass(frozen=True)
@@ -795,6 +800,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     by_directory = bool(card.info.get("saves_directory"))
     tracked = _ends_tracked(by_directory, policy, faults, launch)
     refuse_session_variables(launch.extra_env or {})
+    no_panel = _front_display_asked(launch)
     record_of = profile_record(profile)
     session_of = record_of["session"]
     entry = Path(launch.entry)
@@ -827,6 +833,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     def reached(stage: str) -> None:
         stages[stage] = round(time.monotonic() - begun, 3)
     gate = None
+    panel = None
     compositor = None
     process = None
     earlier = None                                  # what the card held, while it can still be given back
@@ -896,6 +903,18 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                 raise MdkError("E-SIM-TEMPORARY", f"The session's save socket could not be made at "
                                f"{dest / 'save.sock'} ({exc.strerror or exc}).",
                                f"{remedy} and run it again. No session was run.") from exc
+        if launch.panel and no_panel:
+            # A console without a panel, or one that gives this game none: no variable at all.
+            said(f"front display: none this session ({no_panel}); the game runs as on a console without one")
+            record["front_display"] = {"api": launch.panel, "given": False, "state": "absent", "why": no_panel}
+        elif launch.panel:
+            try:
+                panel = frontpanel.Panel(dest / "display.sock", launch.panel_state or "present", _pictures_folder(launch))
+            except OSError as exc:
+                raise MdkError("E-SIM-FRONT-DISPLAY", f"The session's front display could not be made "
+                               f"({exc.strerror or exc}).", "No session was run and the save is as it was. Check "
+                               "that the folder for the pictures can be written to.") from exc
+            environment.update(panel.environment())
         if tracked:
             processes = ended.Session()
             try:
@@ -929,7 +948,12 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             record["ready"] = round(time.monotonic() - begun, 3)
             if shot is not None:
                 shot()
+            if panel is not None and panel.state == "lost":
+                panel.lose()
         stop = _wait_for_exit(process, started, policy, gate, ready, when_ready, compositor)
+        if panel is not None:
+            panel.finish()              # the game has ended: what it left in the socket is counted too
+            record["front_display"] = panel.record(panel.since())
         if gate is not None:
             # The session is over: a save asked for from now on is refused, and one the card has already
             # taken goes on, as on a console.
@@ -974,6 +998,8 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             _end(process)
         if compositor is not None:
             compositor.stop()
+        if panel is not None:
+            panel.close()
         if gate is not None:
             # The saves are counted once the service has stopped: a request it was still refusing is
             # among them. If it was not seen to stop, the count may be short, and the record says so.
@@ -1015,7 +1041,53 @@ def status(record: Dict[str, Any]) -> int:
             and record.get("save_service", {"stopped": True})["stopped"])
     if shown.get("lost") or unmet or not over or not dirsaves.trusted(record.get("directory_saves")):
         return 4
+    if not frontpanel.trusted(record.get("front_display")):     # asked of the panel and not done
+        return 4
     return 0
+
+
+def _front_display_asked(launch: Launch) -> str:
+    """Why this session has no front display, or "" when it has one or the
+    game declares none. What the run asks of a panel that cannot be there is
+    refused before anything is touched: a game that declares none has no
+    panel on a console either, and elsewhere than Linux there is no socket
+    of the kind to give it."""
+    asked = launch.panel_state is not None or launch.panel_pictures is not None
+    if launch.panel is None:
+        if asked:
+            raise MdkError("E-SIM-FRONT-DISPLAY", "The project declares no front display, so a console gives its "
+                           "game none and there is nothing to capture or to change the state of.",
+                           'Declare it in mun-project.toml ([front_display] api = "mun-display/1"), or run '
+                           "without --front-display and --front-display-state. No session was run.")
+        return ""
+    if launch.panel_state is not None and launch.panel_state != "absent" and launch.panel_state not in frontpanel.STATES:
+        raise MdkError("E-ARGUMENT", f"Unknown state of the front display: {launch.panel_state!r}.",
+                       "Known: " + ", ".join(frontpanel.STATES) + ", absent.")
+    if launch.panel_state == "absent":
+        if launch.panel_pictures is not None:
+            raise MdkError("E-SIM-FRONT-DISPLAY", "--front-display with --front-display-state absent: a session "
+                           "without a panel has no pictures to write.", "Ask for one or the other.")
+        return "asked for with --front-display-state absent"
+    if launch.panel_pictures is not None:
+        _pictures_folder(launch)
+    why = frontpanel.unavailable()
+    if why and asked:
+        raise MdkError("E-SIM-FRONT-DISPLAY", f"The front display cannot be simulated on this computer: {why}.",
+                       "Run it with --container: the SDK environment is Linux, where a console's panel socket "
+                       "exists. No session was run and the save is as it was.")
+    return why
+
+
+def _pictures_folder(launch: Launch) -> Optional[Path]:
+    """The folder --front-display names, resolved and judged (inside the
+    project, a folder or the name of one to make), or None when none was
+    asked for."""
+    if launch.panel_pictures is None:
+        return None
+    if launch.panel_within is None:
+        raise MdkError("E-SIM-FRONT-DISPLAY", "The front display's pictures need the project they belong to.",
+                       "Give the project's folder with the folder for the pictures.")
+    return frontpanel.pictures_target(Path(launch.panel_pictures), Path(launch.panel_within))
 
 
 def _ends_tracked(by_directory: bool, policy: StopPolicy, faults: SaveFaults, launch: Launch) -> bool:
@@ -1221,4 +1293,6 @@ def describe(record: Dict[str, Any]) -> str:
                      "is as it was")
     if "libraries" in record:
         lines += loaded.describe(record["libraries"], record["profile"])
+    if "front_display" in record:
+        lines += frontpanel.describe(record["front_display"])
     return "\n".join(lines)
