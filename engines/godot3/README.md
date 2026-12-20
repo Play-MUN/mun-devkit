@@ -204,8 +204,10 @@ Two things about how the engine behaves, both seen in the simulator:
   and in the simulator SDL then loads `libGLESv2.so.2`. That library is
   not in the record of `linux-arm64-gl-v0`, and `mdk check` does not see
   it: it reads what a program links against, not what it loads later.
-  `mdk sim --container --libraries` does, and reports it. Whether a
-  console has it is a question for MUN OS.
+  `mdk sim --container --libraries` does, and reports it. The system
+  image MUN OS builds today does not have it
+  ([compatibility](../../docs/compatibility.md#engines)); whether the
+  profile comes to promise it is a question for MUN OS.
 - **A display.** A console gives a game the display through SDL's KMS/DRM
   driver. FRT is made for that; it was not tried.
 - **Sound and a controller**: not tried.

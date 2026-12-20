@@ -13,7 +13,9 @@ are the owner's, read from its source, never written here."""
 
 import ast
 import json
+import re
 import unittest
+from pathlib import Path
 
 from support import MUN_OS, ROOT
 
@@ -63,6 +65,27 @@ def launcher_profiles():
     return profiles
 
 
+def product_of(source: Path, name: str) -> int:
+    """The whole number `source` assigns to `name` at its top level, written
+    there as a number or as a product of numbers (64 * 1024 * 1024)."""
+
+    def value(node) -> int:
+        if isinstance(node, ast.Constant) and type(node.value) is int:
+            return node.value
+        if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Mult):
+            return value(node.left) * value(node.right)
+        raise AssertionError(f"{source}: {name} is not a product of whole numbers: {ast.dump(node)}")
+
+    found = [
+        node.value
+        for node in ast.parse(source.read_text(encoding="utf-8")).body
+        if isinstance(node, ast.Assign) and [getattr(target, "id", None) for target in node.targets] == [name]
+    ]
+    if len(found) != 1:
+        raise AssertionError(f"{source} assigns {name} {len(found)} times at its top level; this test reads one")
+    return value(found[0])
+
+
 def amount(text: str) -> str:
     """The launcher's "512M" as a record writes it: "512 MiB"."""
     return f"{text[:-1]} {UNITS[text[-1]]}"
@@ -98,9 +121,24 @@ class Records(unittest.TestCase):
             with self.subTest(profile=name):
                 ours = RECORDS[name]
                 self.assertEqual(ours["session"]["environment"], theirs["environment"])
-                self.assertEqual(
-                    ours["limits"], {"memory": amount(theirs["memory_max"]), "tasks": int(theirs["tasks_max"])}
-                )
+                stated = {"memory": amount(theirs["memory_max"]), "tasks": int(theirs["tasks_max"])}
+                # A launcher before v0.1.0-dev.6 gave a session no /dev/shm of its own, so it states none.
+                if "shm_max" in theirs:
+                    stated["shm"] = amount(theirs["shm_max"])
+                self.assertEqual({key: ours["limits"][key] for key in stated}, stated)
+                self.assertEqual(sorted(ours["limits"]), ["memory", "shm", "tasks"])
+
+    def test_the_entry_s_bound_and_the_launch_store_are_the_console_s(self):
+        # The card service's bound on what it copies into memory, and the size of the store it copies
+        # into: each read from where MUN OS sets it (docs/runtime.md, "Bounds and their reasons").
+        staged = product_of(MUN_OS / "services" / "mun-cardd" / "cardd.py", "STAGE_MAX_BYTES")
+        mount = (MUN_OS / "services" / "mun-launchd" / "deploy" / "run-mun-launch.mount").read_text(encoding="utf-8")
+        sizes = re.findall(r"^Options=.*\bsize=(\d+)M\b", mount, re.MULTILINE)
+        self.assertEqual(len(sizes), 1, mount)
+        for name, ours in EVERY.items():
+            with self.subTest(profile=name):
+                self.assertEqual(ours["entry_max_bytes"], staged)
+                self.assertEqual(ours["launch_store_bytes"], int(sizes[0]) * 1024 * 1024)
 
     def test_no_module_of_mdk_names_a_profile(self):
         # Outside documentation strings: a name there is an example to read.

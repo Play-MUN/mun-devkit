@@ -5,6 +5,7 @@
   "stage": "accepted",
   "source": "services/mun-launchd/deploy/runtime-linux-arm64-gl-v0.packages",
   "entry_max_bytes": 67108864,
+  "launch_store_bytes": 134217728,
   "machine": "aarch64",
   "glibc": "2.41",
   "interpreter": "/lib/ld-linux-aarch64.so.1",
@@ -22,7 +23,7 @@
   },
   "packages": [],
   "graphics": {},
-  "limits": {"memory": "2 GiB", "tasks": 64},
+  "limits": {"memory": "2 GiB", "tasks": 64, "shm": "512 MiB"},
   "content": true,
   "session": {"display": "kms", "display_mode": true, "environment": {"SDL_VIDEODRIVER": "kmsdrm", "SDL_AUDIODRIVER": "alsa", "ALSOFT_DRIVERS": "alsa"}, "variables": []},
   "card_variant": "game-gl"

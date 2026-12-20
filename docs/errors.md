@@ -38,6 +38,7 @@ fails if `mdk` can say a code that is not here.
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
 | `E-SIM-FRESH` | `mdk sim --fresh`: the simulated save could not be set aside (its folder cannot be written to). No session was run and the save is as it was |
 | `E-SIM-MENU` | `mdk sim --menu-entry ID` names an option the project's menu does not have, which a console refuses to start (`entry_unknown`); or `--env MUN_MENU_ENTRY=...`, a variable only the console sets, from the option chosen. No session was run and the save is as it was |
+| `E-SIM-TEMPORARY` | `mdk sim`: the session's save socket could not be made under this computer's temporary folder, because that folder's path is too long for a UNIX socket (about 100 bytes) or because the system refused it there; the message says which. Point `TMPDIR` at a shorter one, or at one where a socket may be made. No session was run and the save is as it was |
 | `E-SIM-SAVES` | `mdk sim` on a project that declares directory saves (`[saves]`), refused before anything is touched: on a computer where the simulator cannot establish that every process of the game has ended (anything but Linux: run it with `--container`), or with an option that belongs to the save service of a game that saves through the session (`--stop-when saving` or `saved`, `--fail`, `--save-delay`, `--hold-saves`, `--env` for `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET` or `HOME`). No session was run |
 
 ## The build

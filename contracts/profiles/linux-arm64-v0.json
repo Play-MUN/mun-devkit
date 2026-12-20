@@ -5,6 +5,7 @@
   "stage": "accepted",
   "source": null,
   "entry_max_bytes": 67108864,
+  "launch_store_bytes": 134217728,
   "machine": "aarch64",
   "glibc": "2.41",
   "interpreter": "/lib/ld-linux-aarch64.so.1",
@@ -13,7 +14,7 @@
   "libraries": {},
   "packages": [],
   "graphics": {},
-  "limits": {"memory": "512 MiB", "tasks": 32},
+  "limits": {"memory": "512 MiB", "tasks": 32, "shm": "128 MiB"},
   "content": false,
   "session": {"display": "framebuffer", "display_mode": false, "environment": {}, "variables": []},
   "card_variant": "game"

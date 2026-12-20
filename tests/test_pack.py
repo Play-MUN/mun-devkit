@@ -85,6 +85,77 @@ class Pack(Scratch):
         self.assertNotEqual(changed["edition"], record["edition"])               # other content, another name
         self.assertEqual(changed["edition"], self.inspected(image)["edition"])
 
+    # Names a file system allows and a shell trips on. Every MUN OS the devkit packs with reads these.
+    AWKWARD = ("with space.txt", "música/音楽.dat", "tab\there.txt", "-dash first", "back\\slash",
+               "/".join(f"level{depth}" for depth in range(20)) + "/leaf")
+    # These, only a MUN OS that reads every name byte for byte (v0.1.0-dev.6 on).
+    QUOTED = ("quote's \"q\".txt",)
+
+    def with_names(self, names) -> Path:
+        target = self.project_copy()
+        for number, name in enumerate(names):
+            file = target / "build" / "content" / name
+            file.parent.mkdir(parents=True, exist_ok=True)
+            file.write_text(f"file {number}", encoding="utf-8")
+        return target
+
+    def test_content_under_awkward_names_is_packed_whole_and_named_alike_at_any_size(self):
+        """The edition is MUN OS's digest of what the game is and nothing
+        else (its docs/library.md): the same content in a package of another
+        size is the same edition, and each file's name is part of it, so a
+        name read wrongly would show as another edition. The reference is
+        MUN OS's own tool, asked apart from mdk."""
+        target = self.with_names(self.AWKWARD)
+        settings, image = target / "mun-project.toml", target / "build" / HELLO
+        description = settings.read_text(encoding="utf-8")
+        seen = {}
+        for size in (None, 32):
+            if size is not None:
+                settings.write_text(self.sized(description, str(size)), encoding="utf-8")
+            done = self.mdk("pack", "--project", str(target))
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            seen[size] = self.inspected(image)
+            self.assertTrue(seen[size]["valid"], seen[size])
+            record = json.loads((target / "build" / "hello-mun.card.json").read_text(encoding="utf-8"))
+            self.assertEqual(record.get("edition"), seen[size].get("edition"))
+        self.assertEqual(image.stat().st_size, 32 * 1024 * 1024)
+        self.assertEqual(seen[None].get("edition"), seen[32].get("edition"))
+        if "edition" not in seen[32]:
+            return                              # a MUN OS that tells no edition: the packs above are the test
+        # One of those names spelt otherwise is other content: were names not part of what is read, this would pass unseen.
+        (target / "build" / "content" / "with space.txt").rename(target / "build" / "content" / "with  space.txt")
+        done = self.mdk("pack", "--project", str(target))
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertNotEqual(self.inspected(image)["edition"], seen[32]["edition"])
+
+    def test_a_name_the_mun_os_in_use_cannot_read_back_is_refused_and_one_it_can_is_packed(self):
+        """Quotation marks in a name: MUN OS reads them from v0.1.0-dev.6 on,
+        and before that its tool refuses the image it has just made
+        (`source_unreadable`). Which of the two this MUN OS does is asked of
+        its own tool, on a card made by it alone; mdk must do the same and,
+        when it refuses, leave nothing in place."""
+        staged = self.scratch / "reference"
+        staged.mkdir()
+        (staged / self.QUOTED[0]).write_text("file", encoding="utf-8")
+        reference = self.scratch / "reference.img"
+        made = subprocess.run(  # nosec B603: this Python and the MUN OS checkout's card tool, no shell, on files the test wrote
+            osrepo.card_tool(MUN_OS) + ["create", str(reference), "--variant", "game-gl", "--game", str(ENTRY),
+                                        "--content", str(staged), "--size", "16", "--force"],
+            capture_output=True, text=True)
+        self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+        reads_it = self.inspected(reference).get("valid") is True
+
+        target = self.with_names(self.QUOTED)
+        done = self.mdk("pack", "--project", str(target))
+        build = sorted(path.name for path in (target / "build").iterdir())
+        if reads_it:
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            self.assertTrue(self.inspected(target / "build" / HELLO)["valid"])
+        else:
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn("E-CARD-INVALID", done.stderr)
+            self.assertEqual(build, ["content", "hello-mun"])
+
     DECLARED = ('\n[saves]\ndirectory = ".hello/save"\nunits = ["*.sav", "screen-*.zsc"]\n'
                 'checks = ["zlib-xml", "zlib"]\nmax_bytes = 1048576\n')
 

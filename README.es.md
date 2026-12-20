@@ -74,7 +74,9 @@ MUN OS aún no tiene: puede cambiar, y no se hace imagen del juego para él.
 | Servidor de pantalla y Vulkan 1.3 (perfil `linux-arm64-wayland-v0`, desactivado salvo que un proyecto lo nombre) | **Beta**: MUN OS aún no tiene este perfil, en el que un juego dibuja a través de un servidor de pantalla y puede usar Vulkan 1.3; el devkit tiene su propia lectura temprana de él. Un proyecto que lo nombra puede compilarse y comprobarse contra esa lectura, y `mdk sim --container` da a su sesión un servidor de pantalla propio (Weston, sin pantalla detrás) y un dispositivo Vulkan por software: `samples/hello-vulkan` y el ejemplo de Godot 4 dibujan ahí, y la captura del propio servidor lo muestra. `mdk pack` lo rechaza (`E-PROFILE-BETA`). OpenGL y los perfiles que tiene un MUN OS publicado no cambian | La GPU de una consola, su controlador y su velocidad: de esto no se sabe nada de ellos |
 | Otros motores | Nada todavía | |
 
-Qué cambió, y cuándo, está en el [registro de cambios](CHANGELOG.md).
+Qué cambió, y cuándo, está en el [registro de cambios](CHANGELOG.md). Con
+qué MUN OS funciona el devkit, y qué establece cada uno de sus pasos, está
+en [compatibilidad con MUN OS](docs/compatibility.es.md).
 
 Los perfiles de ejecución son de MUN OS y allí son provisionales: sus
 documentos dicen que solo se han medido en máquinas virtuales.
@@ -221,6 +223,11 @@ Cada hallazgo tiene un código estable, qué está mal y qué hacer. Todos los
 códigos que puede decir `mdk`, en cada una de sus órdenes, están en
 [docs/errors.md](docs/errors.md). La tarjeta en sí la valida la herramienta
 de MUN OS, cuyos códigos están en `docs/game-cards.md` de MUN OS.
+
+Termina con lo que una consola permite al perfil del juego y lo que el
+proyecto ocupa de ello. [Los límites que un juego encuentra en una
+consola](docs/limits.es.md) los lista todos: los que se comprueban antes
+de una consola y los que solo aplica una consola.
 
 ### Endurecimiento
 

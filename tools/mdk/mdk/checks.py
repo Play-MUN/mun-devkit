@@ -377,9 +377,27 @@ def check_menu(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[men
         return [refused], []
 
 
+def limits(profile: Dict[str, Any], entry: Dict[str, Any]) -> Dict[str, Any]:
+    """What a console allows a session of `profile`, as its record has it
+    (contracts/profiles/), and what the entry's copy leaves of the launch
+    store: the one share of it known before the game runs. The store also
+    holds the game's working directory and the saves being written (MUN OS's
+    docs/runtime.md, "Bounds and their reasons"). Memory, tasks and /dev/shm
+    are a console's own: nothing in mdk applies them, and `stage` says whose
+    figures they are (an accepted profile's are MUN OS's, provisional there;
+    a beta profile's are this devkit's reading)."""
+    store = profile["launch_store_bytes"]
+    said = {"entry_max_bytes": profile["entry_max_bytes"], "launch_store_bytes": store, **profile["limits"],
+            "stage": profile["stage"]}
+    if "size" in entry:
+        said["launch_store_left_bytes"] = max(store - entry["size"], 0)
+    return said
+
+
 def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path] = None) -> Dict[str, Any]:
     """Everything mdk checks for a project. Returns a report:
-    {"ok", "errors", "warnings", "entry", "content", "card", "shape", "menu"}.
+    {"ok", "errors", "warnings", "entry", "content", "card", "shape", "menu",
+    "limits"}.
     `shape_snapshot`: where to copy the Shape package to judge it (check_shape)."""
     validate = osrepo.mun_card(mun_os).validate
     errors: List[MdkError] = []
@@ -468,7 +486,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
                 "Leave room for the file system and the saves: raise card.size_mib, or leave it out and MUN OS's "
                 "card tool chooses the size."))
     return {"ok": not errors, "errors": errors, "warnings": warnings, "entry": entry, "content": content, "card": card,
-            "shape": shape, "menu": options}
+            "shape": shape, "menu": options, "limits": limits(project.profile, entry)}
 
 
 def render(report: Dict[str, Any]) -> str:
@@ -494,6 +512,17 @@ def render(report: Dict[str, Any]) -> str:
         lines.append(f"shape    {shape['folder']}: {shape['format'] or 'no format read'}, a console would use "
                      + {"ready": "all of it", "partial": "part of it", "unused": "none of it"}.get(shape["state"],
                                                                                                  "nothing"))
+    bounds = report.get("limits")
+    if bounds:
+        store = f"launch store {bounds['launch_store_bytes'] // MIB} MiB"
+        if "launch_store_left_bytes" in bounds:
+            lines.append(f"limits   entry {entry['size'] / MIB:.2f} of {bounds['entry_max_bytes'] // MIB} MiB; {store}: "
+                         f"{bounds['launch_store_left_bytes'] / MIB:.2f} MiB left once the entry is copied")
+        else:
+            lines.append(f"limits   entry of at most {bounds['entry_max_bytes'] // MIB} MiB; {store}")
+        whose = "provisional in MUN OS" if bounds["stage"] == "accepted" else "this devkit's reading of a beta profile"
+        lines.append(f"         memory {bounds['memory']}, tasks {bounds['tasks']}, /dev/shm {bounds['shm']}: {whose}, "
+                     "not applied by mdk sim")
     for finding in report["warnings"] + report["errors"]:
         lines.append(finding.render())
     lines.append("check: " + ("passed" if report["ok"] else f"{len(report['errors'])} error(s)")
