@@ -53,6 +53,7 @@ from . import dirsaves
 from . import display as display_server
 from . import ended
 from . import frontpanel
+from . import interrupt
 from . import loaded
 from .errors import MdkError
 from .project import profile_record
@@ -799,14 +800,18 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     the game starts and one capture once every process of the game is gone."""
     plan = _judge(card, launch, policy, faults)
     session = _Session(card, launch, plan, log)
-    try:
-        environment = session.prepare(fresh, faults)
-        stop = session.run(environment, policy)
-        session.account(stop)
-    finally:
-        # Whatever ended this function (an error, an interruption), no game is
-        # left running, no display server, no socket and no folder.
-        session.close()
+    # From here a person's stop (Ctrl-C, SIGTERM or a closed terminal) is noted rather than obeyed at
+    # once: the game is stopped as a console stops it, the session is accounted for as any other, and
+    # the record says so (interrupt.py). Before the game starts, nothing is run.
+    with interrupt.Taken(session.asked.append):
+        try:
+            environment = session.prepare(fresh, faults)
+            stop = session.run(environment, policy)
+            session.account(stop)
+        finally:
+            # Whatever ended this function (an error, an interruption), no game is
+            # left running, no display server, no socket and no folder.
+            session.close()
     return session.record
 
 
@@ -881,6 +886,7 @@ class _Session:
         self.kept: Optional[dirsaves.DirectorySaves] = None     # the directory saves of a card that declares them
         self.processes: Optional[ended.Session] = None          # and the processes of its game
         self.taken: Dict[str, Any] = {}                         # what was done of the display server, as asked
+        self.asked: List[int] = []                              # the signals of a person's stop, as they came
 
     def said(self, line: str) -> None:
         self.log(f"session {self.name}: {line}")
@@ -1016,11 +1022,15 @@ class _Session:
         return how it was stopped. Once the game has started, the save a fresh
         session set aside is given up."""
         entry = Path(self.launch.entry)
+        if self.asked:                              # stopped while it was being prepared: close() puts the save back
+            raise interrupt.Interrupted(self.asked[0])
         self.started = time.monotonic()
         try:
+            # In a session of its own, as a console starts a game (a service with no terminal): the
+            # terminal's Ctrl-C reaches mdk alone, which stops the game as a console does.
             process = subprocess.Popen(  # nosec B603: the developer's own entry, no arguments, no shell: running it is what a session is
                 [str(self.dest / "game")], cwd=str(self.work), env=environment, stdin=subprocess.DEVNULL,
-                stdout=self.launch.game_output)
+                stdout=self.launch.game_output, start_new_session=True)
         except OSError as exc:
             if exc.errno == errno.ENOEXEC:
                 raise MdkError("E-HOST-ARCH", f"{entry} cannot run on this computer.",
@@ -1063,32 +1073,46 @@ class _Session:
         A session's display server is watched while the game runs. If it is
         lost, the session is over whatever the game goes on doing: the game is
         ended as on any stop, with the reason "display_lost", and never waited
-        for longer than the grace period."""
-        gate, ready, compositor = self.gate, self.ready, self.compositor
-        reached = STOP_STATES[policy.when]
+        for longer than the grace period.
+
+        A person's stop (interrupt.py) comes before any other reason, and
+        the game is ended as on any stop. A second one does not cut the
+        grace period short: a console gives it in full."""
         stop: Dict[str, Any] = {"requested": False}
-        deadline = None if policy.after is None else self.started + policy.after
-        limit = None if policy.timeout is None else self.started + policy.timeout
         while process.poll() is None:
             now = time.monotonic()
-            said = STOP_STATES["ready"](gate, ready)
+            said = STOP_STATES["ready"](self.gate, self.ready)
             if when_ready is not None and said:
                 when_ready()
                 when_ready = None
-            # Looked at a second time, a word said meanwhile would stop the game before its picture.
-            at_stop = said if policy.when == "ready" else reached(gate, ready)
-            reason = "display_lost" if compositor is not None and not compositor.alive() else \
-                     "stop" if (deadline is not None and now >= deadline) or at_stop else \
-                     "timeout" if limit is not None and now >= limit else None
+            reason = self._why(policy, now, said)
             if reason is None:
                 time.sleep(0.02)
                 continue
             stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
+            if reason == "interrupted":
+                stop["interrupt"] = signal.Signals(self.asked[0]).name
             asked = time.monotonic()
             stop["killed"] = _end(process)
             if not stop["killed"]:
                 stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
         return stop
+
+    def _why(self, policy: StopPolicy, now: float, said: bool) -> Optional[str]:
+        """Why the game is to be stopped at `now`, if it is: a person's stop,
+        a lost display server, a stop `policy` asks for, then its time limit.
+        `said` is this round's one look at the game's word: looked at a second
+        time, a word said meanwhile would stop the game before its picture."""
+        if self.asked:
+            return "interrupted"
+        if self.compositor is not None and not self.compositor.alive():
+            return "display_lost"
+        at_stop = said if policy.when == "ready" else STOP_STATES[policy.when](self.gate, self.ready)
+        if (policy.after is not None and now >= self.started + policy.after) or at_stop:
+            return "stop"
+        if policy.timeout is not None and now >= self.started + policy.timeout:
+            return "timeout"
+        return None
 
     def account(self, stop: Dict[str, Any]) -> None:
         """Write the session's record once the game has ended: its result and
@@ -1186,7 +1210,13 @@ def status(record: Dict[str, Any]) -> int:
     seen to end, the save service not seen to stop (its count of saves may
     be short), or the directory saves of a game that declares them not
     copied (the capture was refused, or the session was not seen to end).
-    The record has each apart."""
+    The record has each apart.
+
+    A session a person stopped (Ctrl-C, SIGTERM or a closed terminal; the
+    record's `stop.interrupt`) ends with 128 + that signal's number, 130 for
+    Ctrl-C, whatever the rest of the record says."""
+    if record["stop"].get("interrupt"):
+        return interrupt.status(signal.Signals[record["stop"]["interrupt"]])
     if record["result"] != "exited" or record["stop"].get("killed"):
         return 3
     shown = record.get("display", {})
@@ -1365,7 +1395,8 @@ def describe(record: Dict[str, Any]) -> str:
         ending = f"crashed ({record['signal']})"
     stop = record.get("stop", {})
     if stop.get("requested"):
-        ending += ("; stopped with SIGTERM, " +
+        ending += ((f"; interrupted ({stop['interrupt']}) and" if stop.get("interrupt") else ";") +
+                   " stopped with SIGTERM, " +
                    ("KILLED after the 3 s grace period" if stop.get("killed")
                     else f"ended in {stop.get('seconds_to_end')} s"))
     saves = record.get("saves", [])

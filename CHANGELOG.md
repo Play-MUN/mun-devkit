@@ -222,6 +222,18 @@ the README's [status](README.md#status).
 - A temporary folder whose path is too long for the session's save socket
   is said as an error with what to do (`E-SIM-TEMPORARY`), where `mdk sim`
   ended in a traceback.
+- **Ctrl-C stops the game as a console does.** The game and the session's
+  display server run in a session of their own, as a console starts a
+  game, so the terminal's Ctrl-C reaches `mdk` alone. It stops the game
+  with SIGTERM, and SIGKILL after the 3 s grace period, still gives the
+  record (`stop.reason` `interrupted`, `stop.interrupt` the signal) and
+  ends with 128 + the signal's number (130). SIGTERM sent to `mdk` and a
+  terminal closed under it are taken the same way. Stopped before the game
+  starts, no session is run and the save is as it was (`E-INTERRUPTED`).
+  With `--container` the signal is passed to the simulator inside and the
+  record comes out. Until now `mdk sim` ended in a traceback with no
+  record, and with `--container` an interrupt sent to `mdk` alone left the
+  container running.
 - `--stop-when ready` stops a session once the game has created the file
   named in `MUN_SIM_READY_FILE`.
 - A game that said it was ready just as the simulator looked could be
