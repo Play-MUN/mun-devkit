@@ -28,7 +28,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, List, NamedTuple, Optional, TextIO
 
-from . import __version__, checks, menu, osrepo
+from . import __version__, checks, frontdisplay, menu, osrepo
 from .errors import MdkError
 from .project import Project
 
@@ -116,6 +116,8 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
           f"v{record['card']['version']}, {record['card']['profile']}, entry {record['card']['entry']}")
     if record["card"].get("menu"):
         print(f"         menu: {menu.describe(record['card']['menu'])}")
+    if record["card"].get("front_display"):
+        print(f"         panel: {frontdisplay.describe(record['card']['front_display'])}")
     if "edition" in record:
         print(f"         edition {record['edition']}")
     if "shape" in record:
@@ -342,6 +344,7 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
             value = str(project.path(card[option])) if option == "cover" else card[option]
             command.append(f"--{option}={value}")
     command += menu.create_options(report["menu"])     # checked above, by MUN OS's own rule, and in its order
+    command += frontdisplay.create_options(report["front_display"])    # checked above, by the same
     if snapshot is not None:                      # the copy checked above, by MUN OS's own rule
         command.append(f"--shape={snapshot}")
         if card.get("shape_partial"):
@@ -354,7 +357,8 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
                        "Its message is above; the codes are listed in MUN OS's docs/game-cards.md.",
                        (created.stderr or created.stdout).strip())
     seen = _read_back(tool, image, osrepo.tells_editions(mun_os))
-    _is_the_game_asked_for(project, seen["card"], _files_on(tool, image), report["entry"]["sha256"], report["menu"])
+    _is_the_game_asked_for(project, seen["card"], _files_on(tool, image), report["entry"]["sha256"], report["menu"],
+                           panel=report["front_display"])
     tool_line = next((line.strip() for line in created.stdout.splitlines() if line.strip().startswith("mke2fs:")), "")
     record = {
         "format": "mdk-card-record/1",
@@ -371,6 +375,8 @@ def _create(project: Project, mun_os: Path, report: Dict[str, Any], image: Path,
     }
     if report["menu"]:                            # the menu, as a console reads it from the card (checked above)
         record["card"]["menu"] = seen["card"]["menu"]
+    if report["front_display"]:                   # the front display's API, as a console reads it (checked above)
+        record["card"]["front_display"] = seen["card"]["front_display"]
     if seen["card"].get("saves_directory"):       # directory saves, as a console reads them from the card
         record["saves"] = {key: seen["card"].get("saves_" + key) for key in ("directory", "units", "checks", "max_bytes")}
     # The content's own name, the same wherever the game is kept (MUN OS's docs/library.md). A MUN OS that
@@ -473,12 +479,14 @@ def _files_on(tool, image: Path) -> Dict[str, str]:
 
 
 def _is_the_game_asked_for(project: Project, card: Dict[str, Any], files: Dict[str, str], entry_sha256: str,
-                           options: List[menu.Option]) -> None:
+                           options: List[menu.Option], *, panel: Optional[str] = None) -> None:
     """The image as a console reads it, against what the card tool was asked
     to make: a game (`kind` "game", runnable) with the project's identity,
     version and exact profile, whose entry is the build that was checked,
     byte for byte, and whose menu is the project's `options`, in their order
-    (none: a MUN OS that predates the menu reports no `menu` at all). Where
+    (none: a MUN OS that predates the menu reports no `menu` at all) and
+    whose front display is the API the project declares (`panel`; none
+    declared, none read). Where
     the tool puts the entry is its own rule; that the file there is this
     build is the devkit's to check. A tool that made
     something else (a test card, which a console describes and never runs)
@@ -489,6 +497,8 @@ def _is_the_game_asked_for(project: Project, card: Dict[str, Any], files: Dict[s
     differ = [f"{key} is {card.get(key)!r}, not {value!r}" for key, value in wanted.items() if card.get(key) != value]
     if (card.get("menu") or []) != options:
         differ.append(f"its menu is {card.get('menu')!r}, not {options!r}")
+    if card.get("front_display") != panel:
+        differ.append(f"its front display is {card.get('front_display')!r}, not {panel!r}")
     entry = card.get("entry")
     if not isinstance(entry, str) or files.get(entry) != entry_sha256:
         differ.append(f"its entry ({entry!r}) is not the build that was checked")

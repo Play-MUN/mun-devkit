@@ -28,7 +28,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, checks, container, dirsaves, menu, new, osrepo, pack, project, sim
+from . import __version__, checks, container, dirsaves, frontdisplay, menu, new, osrepo, pack, project, sim
 from .errors import MdkError
 
 
@@ -239,12 +239,16 @@ def cmd_sim(args) -> int:
     # option it does not declare is never started; its variable is the console's alone to set.
     menu.refuse_variable(extra)
     entry = menu.chosen(menu.declared(found.menu, mun_os), args.menu_entry)
+    # The front display: a declaration a console would not take is refused as `mdk check` refuses it.
+    panel = frontdisplay.declared(found.front_display, mun_os)
     mun_card = osrepo.mun_card(mun_os)
     # A declaration of directory saves chooses the kind of session by itself; one a console would not
     # accept is refused here, before anything of the card is read.
     card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], mun_card.saves,
                        declared=dirsaves.declared(found.saves, mun_card))
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
+    if panel:
+        log(frontdisplay.NOT_SIMULATED.format(api=panel, variable=frontdisplay.record()["variable"]))
     launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=args.display,
                         extra_env=extra, console_env=args.console_env, libraries=args.libraries,
                         # With --json, standard output is the record and nothing else: what the game
