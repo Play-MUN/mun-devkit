@@ -68,7 +68,10 @@ while [ $# -gt 0 ]; do
         *) echo "build.sh: $1 is not an option (--out, --name, --modules, --patches, --option, --stamp, --verify, --copy-to)" >&2
            exit 2 ;;
     esac
-    [ $# -ge 2 ] && [ -n "$2" ] || { echo "build.sh: $1 needs a value" >&2; exit 2; }
+    if [ $# -lt 2 ] || [ -z "$2" ]; then
+        echo "build.sh: $1 needs a value" >&2
+        exit 2
+    fi
     case $1 in
         --out) out=$2 ;;
         --name) name=$2 ;;
