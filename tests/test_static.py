@@ -135,9 +135,13 @@ class Analysers(unittest.TestCase):
 
 
 C_SOURCES = ["src/main.c", "src/game.c", "src/draw.c", "src/sound.c", "src/config.c", "tests/test_game.c",
-             "/opt/mun-devkit/client/c/mun.c", "/opt/mun-devkit/client/c/tests/munc.c"]
+             "/opt/mun-devkit/client/c/mun.c", "/opt/mun-devkit/client/c/tests/munc.c",
+             "/opt/mun-devkit/client/c/mun_display.c", "/opt/mun-devkit/client/c/tests/mundisplay.c",
+             "/opt/mun-devkit/samples/panel-ramp/main.c", "/opt/mun-devkit/samples/panel-sonar/src/main.c",
+             "/opt/mun-devkit/samples/panel-sonar/src/sonar.c", "/opt/mun-devkit/samples/panel-sonar/tests/test_sonar.c"]
 ANALYSE = ('for f in "$@"; do cc -std=c11 -O2 -fanalyzer -Wall -Wextra -Wpedantic -Wshadow -Wconversion '
-           '-Wno-sign-conversion -Isrc -I/opt/mun-devkit/client/c $(sdl2-config --cflags) -c -o /dev/null "$f" '
+           '-Wno-sign-conversion -Isrc -I/opt/mun-devkit/samples/panel-sonar/src -I/opt/mun-devkit/client/c '
+           '$(sdl2-config --cflags) -c -o /dev/null "$f" '
            '|| echo "$f: not compiled"; done 2>&1')
 
 

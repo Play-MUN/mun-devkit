@@ -6,7 +6,7 @@ MUN™ as Play MUN. It is licensed in three parts, by where each part ends up.
 | Part | Where it ends up | Licence |
 | --- | --- | --- |
 | The tools: `mdk`, the session simulator, the build environment, the tests, `contracts/`, the documentation. Everything not named in the next two rows | On the developer's computer | [Apache License 2.0](../LICENSE) (`Apache-2.0`) |
-| What is compiled into a game: the client, `client/c/mun.h` and `client/c/mun.c`, and the modules of the MUN builds of the Godot engines, `engines/godot3/template/modules/` and `engines/godot/template/modules/` | Inside the game, compiled | Apache License 2.0 with the LLVM Exceptions (`Apache-2.0 WITH LLVM-exception`): [the licence](../LICENSES/Apache-2.0.txt) and [the exception](../LICENSES/LLVM-exception.txt) |
+| What is compiled into a game: the client, `client/c/mun.h` and `client/c/mun.c`, with the front display's `client/c/mun_display.h` and `client/c/mun_display.c`, and the modules of the MUN builds of the Godot engines, `engines/godot3/template/modules/` and `engines/godot/template/modules/` | Inside the game, compiled | Apache License 2.0 with the LLVM Exceptions (`Apache-2.0 WITH LLVM-exception`): [the licence](../LICENSES/Apache-2.0.txt) and [the exception](../LICENSES/LLVM-exception.txt) |
 | What a developer copies and makes their own: `samples/`, an engine's `addons/`, and everything `mdk new` puts in a new project | In the game's own source | [MIT No Attribution](../LICENSES/MIT-0.txt) (`MIT-0`) |
 
 Every file that can carry a comment names its licence in its first lines

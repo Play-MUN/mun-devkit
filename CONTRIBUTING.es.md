@@ -104,6 +104,7 @@ engines/godot/fetch.sh      # el motor fijado, para las pruebas del adaptador
 engines/godot3/fetch.sh     # lo mismo para el adaptador de Godot 3
 engines/godot3/template/build.sh   # la compilación del motor Godot 3 para MUN (unos minutos)
 engines/godot/template/build.sh    # la compilación del motor Godot 4 para MUN (unos minutos)
+tests/godot4-engine/build.sh       # un motor Godot 4 con el módulo propio de las pruebas (unos minutos)
 make dev-tools              # los analizadores fijados, en .local/venv
 make check-full             # todas las pruebas; la que no puede ejecutarse falla
 make analyse                # pyflakes, mypy, ruff y bandit

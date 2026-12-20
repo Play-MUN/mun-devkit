@@ -3,7 +3,7 @@
   "translations": {
     "README.es.md": {
       "source": "README.md",
-      "source_sha256": "767084b507a6c7507e5677c38d3edad6f7733e35efb9d662440ee9b4e8d0518e"
+      "source_sha256": "06ec64b800c45bc8ee8466f8c1f30b3152f9dba204005d1e6eeb212c3192b93d"
     },
     "SECURITY.es.md": {
       "source": "SECURITY.md",
@@ -11,7 +11,7 @@
     },
     "CONTRIBUTING.es.md": {
       "source": "CONTRIBUTING.md",
-      "source_sha256": "0c0122b4c55196869dee4251cac56c250a8fabf36a8ca91f190d598105f8987e"
+      "source_sha256": "6f5aef044581dd14957126695b90c95cc01195b7cdc92a83685d9abc4a2e3d6f"
     },
     "CODE_OF_CONDUCT.es.md": {
       "source": "CODE_OF_CONDUCT.md",
@@ -28,11 +28,11 @@
     },
     "docs/front-display.es.md": {
       "source": "docs/front-display.md",
-      "source_sha256": "506a85d9f672ce776f4da7ff244d7a2b6806ab2ee514347e0224d88f62364c42"
+      "source_sha256": "ee2732dab2d58cec180d3620f027355ce2e3c259495873bbab74ab78f76e411a"
     },
     "docs/compatibility.es.md": {
       "source": "docs/compatibility.md",
-      "source_sha256": "f591f2fbe51e845c76281c5349b670ecc5cbb93c401e873069a14000f4867f5c"
+      "source_sha256": "bddde44c7a69131e46cf15f002f5a050c82182981aff19d4da015f6f35b24007"
     }
   }
 }

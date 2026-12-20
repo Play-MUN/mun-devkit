@@ -85,6 +85,68 @@ and the devkit's hardening options. The program links against `libm.so.6`
 and `libc.so.6` only; everything else the engine opens by name once it
 runs.
 
+### An engine of the game's own
+
+A game that needs more of the engine than the standard build gives (an
+engine module of its own in C++, a fix to the engine, a feature in or out)
+has its own engine built by the same recipe, into a folder of its own:
+
+```sh
+engines/godot/template/build.sh --out ../my-game/.local/engine --name my-game \
+    --modules ../my-game/engine/modules --patches ../my-game/engine/patches \
+    --option module_mp3_enabled=no --option fontconfig=no
+```
+
+- `--out DIR` is where the engine, the licence texts, the record
+  (`build-NAME.txt`) and the build's log go. It is required: a game's engine
+  never goes to the standard build's folder, and its build tree is a
+  container volume of its own, which the script names. Two games do not
+  share objects or results.
+- `--modules DIR` holds the game's engine modules, each in a folder
+  directly inside `DIR`, as the engine's `custom_modules` option reads them.
+  The folder is copied with links followed, so a module can link in sources
+  kept elsewhere in the game. The devkit's module, `mun`, is in every MUN
+  build and cannot be replaced.
+- `--patches DIR` holds the game's fixes to the engine (`*.patch`), applied
+  after the devkit's in the order of their names. One that does not apply
+  stops the build.
+- `--option KEY=yes` or `KEY=no`, as many times as needed, takes an engine
+  feature in or out: `module_NAME_enabled` and the engine's own switches
+  that `template/inputs.py` lists. What makes the build a MUN build is not
+  a game's to change: the platform and target, the renderer, the
+  optimisation, the compilers and the hardening options are the same for
+  every engine this recipe builds, the game's modules included.
+- `--name NAME` names the executable (`mun-godot4` otherwise).
+
+The record lists everything the build read, the game's files with their
+SHA-256, the order the engine starts its modules in, the engine's own
+SHA-256, and one `inputs:` value over everything read. A game takes its
+engine only through the check, which needs no container and so can run in
+its `[build]` step:
+
+```sh
+sh "$MUN_DEVKIT/engines/godot/template/build.sh" --out .local/engine --name my-game \
+    --modules engine/modules --patches engine/patches \
+    --option module_mp3_enabled=no --option fontconfig=no \
+    --verify --copy-to build/my-game
+```
+
+With the same options the engine was built with, `--verify` refuses (exit
+status 1) an engine that is not there, one whose record is missing or
+names other sources (a stale build: build it again), and one whose bytes
+are not those its record names (replaced, cut short or changed since it
+was built). `--copy-to FILE` then copies it through a file beside `FILE`
+and checks the copy's bytes again before it takes `FILE`'s place, so
+`FILE` is either the checked engine or what it was before. The check is
+against mistakes, not against someone who rewrites an engine and its
+record together. `--stamp` prints the `inputs:` value of the sources as
+they are, without checking any engine.
+
+The game's `mun-project.toml` then names that copy as its entry, as the
+sample names `build/mun-godot4`.
+
+Without `--out` the script builds the standard engine exactly as before.
+
 ## How a game ends
 
 A console stops a game with SIGTERM and kills it three seconds later. In

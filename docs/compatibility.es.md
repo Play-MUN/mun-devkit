@@ -50,6 +50,28 @@ Nada de lo que hace el devkit se ha arrancado todavía en el hardware de
 una consola. Lo que solo se ha visto en ordenadores está marcado así en el
 README.
 
+## La pantalla frontal: qué se ha probado, y dónde
+
+La pantalla frontal es experimental en MUN OS y aquí. Lo que establecen
+sobre ella las comprobaciones del propio devkit, y lo que solo puede
+establecer una consola:
+
+| | Probado | Dónde |
+| --- | --- | --- |
+| La declaración (`[front_display]`) se juzga con la regla de MUN OS, se empaqueta y se lee de vuelta del paquete | sí | cualquier ordenador, con las herramientas de MUN OS |
+| El panel simulado acepta y descarta cada mensaje como el servicio de pantalla de MUN OS, y responde igual | sí | el entorno SDK (Linux), contra el código del propio servicio |
+| El cliente en C entrega al servicio y al panel simulado las imágenes que recibió, sin panel, con uno ocupado, uno que desaparece, uno en reposo, y con una respuesta errónea o tardía | sí | el entorno SDK, compilado con los sanitizadores de direcciones y de comportamiento indefinido |
+| `samples/panel-ramp` y `samples/panel-sonar` en sesiones con el panel presente, ausente, ocupado y en reposo, y la rampa con el panel perdido | sí | `mdk sim --container` |
+| Las reglas del sonar (`make test`) | sí | cualquier ordenador |
+| El dibujo del sonar en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual | fuera de las comprobaciones |
+| Una imagen en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad | no | hace falta una consola |
+| El servicio de pantalla tal como lo ejecuta la consola: su propio usuario, su comprobación de quién se conecta, su reinicio en mitad de una sesión | no | hace falta una consola |
+| Los botones de un mando llegando al sonar, y su pantalla principal en un televisor | no | hace falta una consola |
+
+Así, un juego que supera todo lo anterior habla el protocolo del panel
+tal como lo lee el código de MUN OS y se juega igual sin el panel. Si sus
+imágenes se ven bien en el propio panel lo tiene que mostrar una consola.
+
 ## Motores
 
 | Motor | Estado | Paquete |

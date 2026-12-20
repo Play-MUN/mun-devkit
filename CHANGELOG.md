@@ -24,6 +24,16 @@ the README's [status](README.md#status).
   a project with an export preset, and `mdk build` exports its pack with the
   pinned editor. A Godot 4 game needs a display server, so the sample names
   the beta profile below and no image of the game is made for it.
+- **Godot 4, a game's own engine**: `engines/godot/template/build.sh --out
+  DIR` builds an engine for one game with the standard recipe, its options,
+  hardening and environment, plus what the game gives: engine modules
+  (`--modules`), fixes to the engine (`--patches`) and switches that take
+  engine features in or out (`--option`). It goes to the game's own folder
+  and is built in a volume of its own. The record lists every input with
+  its SHA-256; `--verify --copy-to FILE` takes the engine for the game only
+  if its record names these sources and its bytes are the ones the record
+  names, and checks the copy again. Without `--out` the standard build is
+  as it was; its record gains the same list of inputs.
 - **Godot 4, how a game ends**: the engine module is the one handler of a
   console's stop and bounds every end. 2.5 s after a stop or the game's
   own `Mun.quit(status)`, a process still there is ended with status 70,
@@ -160,6 +170,24 @@ the README's [status](README.md#status).
   the panel's rate. It needs Linux (`--container` on macOS): elsewhere the
   game runs without a panel and is told why, and asking for one is refused
   (`E-SIM-FRONT-DISPLAY`).
+- A C client for the panel, `client/c/mun_display.h` and `mun_display.c`,
+  written from MUN OS's contract and compiled into the game like `mun.c`:
+  `mun_display_open`, `mun_display_show` (one byte a pixel),
+  `mun_display_show_levels` (the panel's own layout), `mun_display_clear`,
+  `mun_display_rate`, `mun_display_close`. Every call is safe with no
+  panel, none waits after the open, and a second open in a session gets no
+  panel and leaves the first unharmed. `mun.h` gains the status `MUN_BUSY`
+  for it (a picture dropped by a panel that is not keeping up); no other
+  status changes its value.
+- `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
+  the first picture to put on it.
+- `samples/panel-sonar`: a sweeping beam, pings and contacts, drawn on
+  the panel and on the main screen from one game that moves in fixed
+  steps and plays the same with no panel. Its rules have their own test
+  (`make test`); its drawing on the main screen has not been tried on a
+  console yet.
+- `docs/compatibility.md` says what the checks establish about the front
+  display and what only a console can show.
 
 ### Simulator
 

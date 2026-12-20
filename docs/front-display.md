@@ -14,8 +14,8 @@ is the reference for the panel and for the protocol a game speaks.
 
 This page covers what the devkit does today: a project can say that its
 game uses the panel, and `mdk check` and `mdk pack` carry that into the
-game package, and `mdk sim` gives the game a simulated panel. A C client
-and examples come next.
+game package, a C client draws on the panel, and `mdk sim` gives the game
+a simulated one. More examples and the engine adapters come next.
 
 ## The panel is an extra
 
@@ -63,6 +63,101 @@ Three things to know:
 - **It needs a MUN OS that has the panel** (v0.1.0-dev.6 on). With
   v0.1.0-dev.5 a project that declares the table is refused, and no
   package is made without what the project declares.
+
+## Draw on it
+
+The client is two files beside `mun.h`: `client/c/mun_display.h` and
+`mun_display.c`. Compile `mun_display.c` into the game. It is the devkit's
+own, written from MUN OS's page, and experimental like the panel.
+
+```c
+#include "mun_display.h"
+
+mun_display *panel = NULL;
+mun_display_open(&panel);                  /* once; with no panel, every call below does nothing */
+
+uint8_t picture[MUN_DISPLAY_PICTURE_BYTES];    /* 256 x 64, one byte a pixel: 0 dark, 255 full */
+draw_score(picture, score);
+mun_display_show(panel, picture, 2000);    /* up for 2 s at most, unless a newer one comes */
+
+mun_display_clear(panel);                  /* take it down */
+mun_display_close(panel);
+```
+
+That is the whole of it. The rules that make it safe to call from the
+loop that draws:
+
+- **A game never asks whether there is a panel.** Without one (a console
+  that has none, an editor, a panel that went away) every call returns
+  `MUN_UNAVAILABLE` and does nothing. The statuses are for a game that
+  wants to say something in its log; none needs handling.
+- **Nothing waits.** `mun_display_open` gives the panel about a tenth of
+  a second to answer, once. Every other call hands its picture over or
+  drops it, at once. `MUN_BUSY` means dropped: send the next one when it
+  is due.
+- **Send again, and give an expiry.** `MUN_OK` means handed over, never
+  seen. A picture is not put back after the panel sleeps, so a game that
+  wants it up sends it again (once a second is plenty for one that does
+  not change). The expiry takes the picture down if the game hangs; 0
+  means "until replaced", and leaves it there.
+- **Sending faster than the panel shows gains nothing.** It shows
+  `mun_display_rate(panel)` pictures a second (30), and a newer picture
+  replaces one not yet shown.
+- **A panel that goes is gone until the next session.** The client does
+  not connect again, and the game goes on.
+- **One panel a session.** A second `mun_display_open` while one is open
+  gets no panel; the first is unharmed.
+- A pixel's level is its value divided by 16. `mun_display_show_levels`
+  takes a picture already packed as the panel has it, two pixels a byte.
+
+`client/c/mun_display.h` documents every call and status.
+
+### The first picture: `samples/panel-ramp`
+
+The panel's sixteen levels in sixteen bands, and under them a count of
+the seconds it has run, in digits of its own: the picture to judge a
+panel by, in a hundred lines. It draws nothing on the main screen.
+
+```sh
+./mdk build --project samples/panel-ramp
+./mdk sim   --project samples/panel-ramp --container --front-display build/panel \
+            --env MUN_PANEL_RAMP_SECONDS=5
+```
+
+It leaves by itself after the five seconds asked for (without the
+variable it runs until it is stopped), and the run names the folder of
+its pictures: `/work` there is the project's folder, so the first run's
+are in `samples/panel-ramp/build/panel/run-0001/`. Then run it with `--front-display-state absent`, `busy`, `lost` and `asleep`:
+it runs the same in each, which is the one thing a game owes the panel.
+
+### A scene: `samples/panel-sonar`
+
+A beam sweeps the water ahead, A sends a ping, and what either reaches
+shows for a moment with the distance to the nearest thing in sight. It is
+the shape of a game that uses the panel well:
+
+- **The game is in `sonar.c`, which knows nothing of screens.** It moves
+  in steps of a sixtieth of a second, and what a ping reaches is decided
+  there. `make -C samples/panel-sonar test` tries its rules on any
+  computer: a ping reaches a still contact 34 pixels away in its 26th
+  step, 170 m, whatever is drawn or dropped.
+- **The same picture goes to the panel and, enlarged, to the main
+  screen.** With no panel, or with it off, busy or gone, nothing of the
+  game is missing.
+- **The panel is sent a picture thirty times a second**, each with an
+  expiry of a second. Whether one arrives changes nothing in the game.
+
+```sh
+./mdk build --project samples/panel-sonar
+./mdk sim   --project samples/panel-sonar --container --front-display build/panel \
+            --env MUN_SONAR_HEADLESS=1 --env MUN_SONAR_STEPS=300 --env MUN_SONAR_PRESSES=1,60
+```
+
+That runs it as the tests do, with no window: three hundred steps, A
+pressed at the first and the sixtieth. Its drawing on the main screen
+needs a console or a desktop with OpenGL, and has not been tried on a
+console yet. [What has been tried, and where](compatibility.md#the-front-display-what-has-been-tried-and-where)
+lists the rest.
 
 ## What is refused, and why
 
