@@ -17,7 +17,7 @@ import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import dirsaves, elf, menu, new, osrepo
+from . import dirsaves, elf, frontdisplay, menu, new, osrepo
 from .errors import MdkError
 from .project import Project
 
@@ -394,10 +394,20 @@ def limits(profile: Dict[str, Any], entry: Dict[str, Any]) -> Dict[str, Any]:
     return said
 
 
+def check_front_display(project: Project, mun_os: Path) -> Tuple[List[MdkError], Optional[str]]:
+    """The game's use of the front display, judged by the rule MUN OS reads
+    a card's manifest with, and the API as that rule reads it
+    (frontdisplay.declared)."""
+    try:
+        return [], frontdisplay.declared(project.front_display, mun_os)
+    except MdkError as error:
+        return [error], None
+
+
 def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path] = None) -> Dict[str, Any]:
     """Everything mdk checks for a project. Returns a report:
     {"ok", "errors", "warnings", "entry", "content", "card", "shape", "menu",
-    "limits"}.
+    "front_display", "limits"}.
     `shape_snapshot`: where to copy the Shape package to judge it (check_shape)."""
     validate = osrepo.mun_card(mun_os).validate
     errors: List[MdkError] = []
@@ -434,6 +444,8 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
     errors += check_saves(project, mun_os)
     menu_errors, options = check_menu(project, mun_os)
     errors += menu_errors
+    panel_errors, panel = check_front_display(project, mun_os)
+    errors += panel_errors
     shape_errors, shape_warnings, shape = check_shape(project, mun_os, shape_snapshot)
     errors += shape_errors
     warnings += shape_warnings
@@ -486,7 +498,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
                 "Leave room for the file system and the saves: raise card.size_mib, or leave it out and MUN OS's "
                 "card tool chooses the size."))
     return {"ok": not errors, "errors": errors, "warnings": warnings, "entry": entry, "content": content, "card": card,
-            "shape": shape, "menu": options, "limits": limits(project.profile, entry)}
+            "shape": shape, "menu": options, "front_display": panel, "limits": limits(project.profile, entry)}
 
 
 def render(report: Dict[str, Any]) -> str:
@@ -507,6 +519,8 @@ def render(report: Dict[str, Any]) -> str:
         lines.append(f"content  {content['files']} files, {content['bytes'] / MIB:.2f} MiB")
     if report.get("menu"):
         lines.append(f"menu     {menu.describe(report['menu'])}")
+    if report.get("front_display"):
+        lines.append(f"panel    {frontdisplay.describe(report['front_display'])}")
     shape = report.get("shape")
     if shape:
         lines.append(f"shape    {shape['folder']}: {shape['format'] or 'no format read'}, a console would use "

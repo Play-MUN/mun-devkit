@@ -33,6 +33,9 @@ subset MUN OS reads a card's manifest with.
     checks = ["zlib"]              # together; MUN OS validates them. A game that saves through
     max_bytes = 1048576            # the session (the client library) declares none of this.
 
+    [front_display]                # optional, experimental: the game puts pictures on the console's
+    api = "mun-display/1"          # front display (MUN OS's docs/front-display.md; frontdisplay.py)
+
     [menu.gallery]                 # optional: an option of the game's menu besides Play, one table
     label = "Gallery"              # each, in the row's order (MUN OS's docs/game-cards.md, "The
     icon = "gallery"               # game's menu"). label and icon are the manifest's own keys;
@@ -43,7 +46,7 @@ import json
 from pathlib import Path
 from typing import Any, Dict, Optional
 
-from . import osrepo
+from . import frontdisplay, osrepo
 from .errors import MdkError
 
 FILE_NAME = "mun-project.toml"
@@ -75,6 +78,9 @@ class Project:
         self.saves: Optional[Dict[str, Any]] = data.get("saves") or None
         # The menu's options as written, in the file's order, or None; what they must be is MUN OS's to say (menu.py).
         self.menu: Optional[Dict[str, Any]] = data.get("menu") or None
+        # The front display's table as written, or None; what it must be is MUN OS's to say (frontdisplay.py).
+        # An empty table is still a declaration, and a wrong one.
+        self.front_display: Optional[Dict[str, Any]] = data.get("front_display")
         self.profile = profile_record(self.card["profile"])
 
     def path(self, relative: str) -> Path:
@@ -144,9 +150,13 @@ def load(directory: Path, mun_os: Path) -> Project:
         if table == "menu" and isinstance(keys, dict):
             _menu_keys(keys)
             continue
+        if table == "front_display":
+            frontdisplay.written(keys, FILE_NAME)
+            continue
         if table not in TABLES or not isinstance(keys, dict):
             raise MdkError("E-PROJECT", f"{FILE_NAME}: unknown table [{table}].",
-                           "Known: " + ", ".join(TABLES) + ", and menu.ID for each option of the game's menu.")
+                           "Known: " + ", ".join(TABLES) + ", front_display, and menu.ID for each option of the "
+                           "game's menu.")
         unknown = sorted(set(keys) - TABLES[table])
         if unknown:
             raise MdkError("E-PROJECT", f"{FILE_NAME}: unknown key in [{table}]: {', '.join(unknown)}.")

@@ -30,7 +30,7 @@ What a game gets from each:
 | Directory saves (`[saves]`) | yes | yes |
 | The content's depth, entries and paths checked by `mdk check` | not stated by that MUN OS, so not checked | checked (`E-CONTENT-BOUNDS`) |
 | Quotation marks in a file's name | packed | packed, and read back name by name |
-| The front display | — | not offered by the devkit yet |
+| The front display (`[front_display]`, experimental) | refused (`E-FRONT-DISPLAY`): that release has none | declared, checked and packed ([more](front-display.md)); not simulated yet |
 
 A package made with one MUN OS is for consoles that run it or a later
 one. A project is not tied to one: the same `mun-project.toml` packs with

@@ -129,6 +129,20 @@ the README's [status](README.md#status).
   checked build, byte for byte (`E-CARD-INVALID`). The last image and its
   record stay as they were.
 
+### The front display (experimental)
+
+- A project can say that its game uses the console's front display, as
+  MUN OS's manifest does: `[front_display]` with `api = "mun-display/1"`.
+  `mdk check` judges it by MUN OS's own rule and names the panel; `mdk
+  pack` carries it into the package and requires that a console read the
+  same API back; the record has it as `card.front_display`. An API MUN OS
+  does not know and a key other than `api` are refused
+  (`E-FRONT-DISPLAY`): a console would ignore both without a word. The
+  declaration is part of the game's edition. A project without the table
+  is packed exactly as before, and v0.1.0-dev.5, which has no panel,
+  refuses one with it. `mdk sim` gives no panel yet and says so
+  ([docs/front-display.md](docs/front-display.md)).
+
 ### Simulator
 
 - **`--env` is for the game's own variables.** A variable the session

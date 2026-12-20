@@ -258,6 +258,41 @@ class Pack(Scratch):
         self.assertIn('menu: Play, Extras: más niveles, Photo: gallery, Say "hi" \\ bye (settings), Gallery (gallery)',
                       done.stdout)
 
+    def test_the_front_display_declared_is_what_a_console_reads_and_is_part_of_the_edition(self):
+        """Without the table nothing of the panel is in the package or its
+        record. With it, where the MUN OS in use has the panel, a console
+        reads the API the project declares; the declaration is in the
+        manifest, so the game's edition is another one (MUN OS's
+        docs/library.md: the manifest is part of what an edition names), and
+        the same one each time. Where the MUN OS has no panel, no package is
+        made."""
+        api = json.loads((ROOT / "contracts" / "front-display.json").read_text(encoding="utf-8"))["api"]
+        plain = self.project_copy()
+        self.assertEqual(self.mdk("pack", "--project", str(plain)).returncode, 0)
+        without = self.inspected(plain / "build" / HELLO)
+        self.assertIsNone(without["card"].get("front_display"))
+        self.assertNotIn("front_display", json.loads((plain / "build" / "hello-mun.card.json").read_text())["card"])
+        record_before = (plain / "build" / "hello-mun.card.json").read_bytes()
+        target = plain                              # the same project, with the table added
+        with (target / "mun-project.toml").open("a", encoding="utf-8") as settings:
+            settings.write(f'\n[front_display]\napi = "{api}"\n')
+        done = self.mdk("pack", "--project", str(target))
+        if not hasattr(osrepo.mun_card(MUN_OS).validate, "_front_display"):
+            self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+            self.assertIn("E-FRONT-DISPLAY", done.stdout + done.stderr)
+            # The earlier package and its record stay exactly as they were.
+            self.assertEqual(self.inspected(target / "build" / HELLO)["sha256"], without["sha256"])
+            return self.assertEqual((target / "build" / "hello-mun.card.json").read_bytes(), record_before)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        seen = self.inspected(target / "build" / HELLO)
+        self.assertTrue(seen["valid"])
+        self.assertEqual(seen["card"]["front_display"], api)
+        self.assertEqual(json.loads((target / "build" / "hello-mun.card.json").read_text())["card"]["front_display"], api)
+        self.assertIn(f"panel: front display {api} (experimental)", done.stdout)
+        self.assertNotEqual(seen["edition"], without["edition"])
+        self.assertEqual(self.mdk("pack", "--project", str(target)).returncode, 0)
+        self.assertEqual(self.inspected(target / "build" / HELLO)["edition"], seen["edition"])
+
     def test_a_menu_a_console_would_refuse_makes_no_card(self):
         target = self.declaring('\n[menu.gallery]\nlabel = "Gallery"\nicon = "heart"\n')
         checked = self.mdk("check", "--project", str(target))
@@ -403,6 +438,16 @@ class Pack(Scratch):
         with self.assertRaises(MdkError) as refused:
             pack._is_the_game_asked_for(found, card, files, digest, [{"id": "gallery", "label": "Gallery", "icon": None}])
         self.assertIn("its menu ", refused.exception.message)
+        # The front display, either way: one the card carries unasked, and one asked for that it lacks.
+        for case, (fields, panel) in {"carried unasked": ({"front_display": "mun-display/1"}, None),
+                                      "asked for and absent": ({"front_display": None}, "mun-display/1"),
+                                      "another API": ({"front_display": "mun-display/0"}, "mun-display/1")}.items():
+            with self.subTest(case=case), self.assertRaises(MdkError) as refused:
+                pack._is_the_game_asked_for(found, {**card, **fields}, files, digest, [], panel=panel)
+            self.assertEqual(refused.exception.code, "E-CARD-INVALID")
+            self.assertIn("its front display ", refused.exception.message)
+        pack._is_the_game_asked_for(found, {**card, "front_display": "mun-display/1"}, files, digest, [],
+                                    panel="mun-display/1")
 
     def test_the_pack_is_the_file_the_mun_os_in_use_reads_and_its_record_names_it(self):
         """With a MUN OS whose card tool writes game packages, `NAME.mun`;
