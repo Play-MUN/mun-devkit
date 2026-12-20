@@ -45,6 +45,11 @@ the README's [status](README.md#status).
   game.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
+- **Godot 4, the shaders it compiles kept between sessions**: when the
+  console names a cache for the game in `XDG_CACHE_HOME`, the MUN build
+  keeps its shader cache in its `godot` folder, so a later start loads
+  what an earlier one compiled; without it, `user://` as before. A cache
+  it cannot use is said at start. The pipeline cache stays in `user://`.
 
 ### Starting a project
 
@@ -238,6 +243,10 @@ the README's [status](README.md#status).
 - A profile with a display server gets one (Weston, with no screen), and
   `--screenshot FILE` writes the server's own picture once the game says it
   is ready.
+- A game of a profile with a display server has a cache of its own,
+  `build/sim-cache/<card id>` in `XDG_CACHE_HOME`, kept from one run to the
+  next and through `--fresh`, which gives up the save only. Until now each
+  session had one that went with it.
 - A computer with no sound card gives the session a silent sound device.
 - Directory saves: the card's save is checked and written into the game's
   directory before it starts, and the directory is copied to the card once,

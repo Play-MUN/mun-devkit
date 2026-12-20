@@ -536,6 +536,45 @@ class GodotWayland(unittest.TestCase):
                 record, _ = self.session("up ready idle:100000", "--fresh", "--stop-when", "ready")
                 self.assertEqual((record["result"], record["exit_code"], record["stop"]["killed"]), ("exited", 0, False))
 
+    def compiled(self, cache: Path):
+        """Each shader the engine keeps in the cache: its size, when it was
+        written and which file it is, to tell one loaded from one written."""
+        files = sorted((cache / "godot" / "shader_cache").rglob("*.cache"))
+        return {str(path.relative_to(cache)): (path.stat().st_size, path.stat().st_mtime_ns, path.stat().st_ino)
+                for path in files}
+
+    def test_the_shaders_it_compiles_are_kept_in_the_game_s_cache_and_loaded_at_the_next_start(self):
+        cache = self.project / "build" / "sim-cache" / "mun.hellogodot"     # the simulator's, for this card
+        shutil.rmtree(cache, ignore_errors=True)
+        script = ("up up idle:20 ready idle:100000", "--stop-when", "ready")
+        record, log = self.session(*script)
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertNotIn("mun: the console's cache", log)
+        first = self.compiled(cache)
+        self.assertTrue(first, f"no compiled shader in {cache}")
+        # The engine's pipelines stay in user://, in the session's home (mun_cache.cpp says why).
+        self.assertFalse((cache / "godot" / "vulkan").exists())
+        # The next start loads them: not one of them is written again.
+        record, log = self.session(*script)
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        again = self.compiled(cache)
+        self.assertEqual({name: again.get(name) for name in first}, first)
+        # One cut short, as by a kill in the middle of its write, is compiled again and written whole (not
+        # byte for byte: the engine leaves some bytes of a shader's file as they fall), and the start after
+        # loads it as it loads the others.
+        name = sorted(first)[0]
+        whole = (cache / name).read_bytes()
+        (cache / name).write_bytes(whole[:len(whole) // 2])
+        record, log = self.session(*script)
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        after = self.compiled(cache)
+        self.assertEqual(after[name][0], len(whole))
+        self.assertEqual({other: after.get(other) for other in first if other != name},
+                         {other: again[other] for other in first if other != name})
+        record, log = self.session(*script)
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertEqual(self.compiled(cache)[name], after[name])
+
     def test_its_own_quit_while_drawing_ends_cleanly_each_time(self):
         for attempt in range(4):
             with self.subTest(attempt=attempt):
