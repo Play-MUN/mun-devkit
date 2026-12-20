@@ -38,6 +38,12 @@ def service(name):
         return importlib.import_module(name)
 
 
+def revision_named() -> str:
+    """How a refusal names this MUN OS: by its revision, and a copy without
+    Git metadata, which has none to give, by where its identity is read."""
+    return osrepo.identity(MUN_OS)["describe"] or "`mdk doctor` names it"
+
+
 class Declared(Scratch):
     def load(self, text=""):
         (self.scratch / "mun-project.toml").write_text(BASE + text, encoding="utf-8")
@@ -59,7 +65,7 @@ class Declared(Scratch):
         if not HAS_PANEL:
             # Its consoles give a game no panel: the project is refused, never packed without what it declares.
             self.assertEqual(([error.code for error in errors], api), (["E-FRONT-DISPLAY"], None))
-            self.assertIn(osrepo.identity(MUN_OS)["describe"], errors[0].message)
+            self.assertIn(revision_named(), errors[0].message)
             return
         self.assertEqual((errors, api), ([], RECORD["api"]))
         self.assertIn(api, VALIDATE.FRONT_DISPLAY_APIS)
@@ -108,7 +114,7 @@ class Declared(Scratch):
             del VALIDATE.__dict__["_front_display"]
             errors, api, _ = self.judged(DECLARED)
             self.assertEqual(([error.code for error in errors], api), (["E-FRONT-DISPLAY"], None))
-            self.assertIn(osrepo.identity(MUN_OS)["describe"], errors[0].message)
+            self.assertIn(revision_named(), errors[0].message)
             self.assertEqual(self.judged("")[:2], ([], None))            # a project without the table is not affected
         self.assertEqual(self.judged(DECLARED)[0], [])                   # a control, with the rule back
 

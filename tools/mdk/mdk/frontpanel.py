@@ -489,4 +489,3 @@ def describe(part: Dict[str, Any]) -> List[str]:
             lines.append(f"    {pictures['unwritten']} more were not written: {PICTURES_MAX} is the most a session keeps")
     lines.append(f"    not shown here: {part['not_shown_here']}")
     return lines
-

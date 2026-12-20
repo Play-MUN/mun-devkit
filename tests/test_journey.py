@@ -74,7 +74,10 @@ class Journey(unittest.TestCase):
         self.step("build")
         checked = self.step("check")
         self.assertIn("check: passed", checked)
-        self.assertNotIn("warning", checked)
+        # No finding of the check's own. That the MUN OS in use is not the pinned one is said on a line
+        # of its own, by every command, and is no finding about the project.
+        self.assertNotRegex(checked, r"(?m)^W-[A-Z]")
+        self.assertNotIn("warning(s)", checked)
         # A started project compiles its own program: it requires the
         # devkit's hardening, and its build carried every option.
         self.assertIn('hardening = "required"', (self.project / "mun-project.toml").read_text())

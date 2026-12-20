@@ -27,8 +27,8 @@ import shutil
 import subprocess  # nosec B404: runs git as a developer would
 import unittest
 
-from godot3 import LOCAL, PIN, PIN_FILE, PROJECT, Sessions, environment
-from support import ROOT, needs
+from godot3 import LOCAL, OFF_SCREEN, PIN, PIN_FILE, PROJECT, Sessions, environment
+from support import HAS_MENU, ROOT, needs, refused_for_its_menu
 
 GIT = shutil.which("git")
 ENGINES = {kind: LOCAL / f"frt_{PIN['frt']}_arm64_{kind}" for kind in ("release", "debug")}
@@ -100,6 +100,11 @@ class Godot3Probe(Sessions):
 
     def test_the_option_of_the_menu_the_game_was_started_from_reaches_gdscript(self):
         # Play leaves MUN_MENU_ENTRY absent (the line above says "-"); an option gives its ID.
+        if not HAS_MENU:                    # a MUN OS with Play alone: the project that declares an option is refused
+            self.session("quit")            # (it writes the project; this session, with no menu, is Play's)
+            with (self.project / "mun-project.toml").open("a", encoding="utf-8") as settings:
+                settings.write('[menu.gallery]\nlabel = "Gallery"\n')
+            return refused_for_its_menu(self, self.project, "--container", *OFF_SCREEN, "--env", "MUN_HELLO_SCRIPT=quit")
         record, log = self.session("quit", "--menu-entry", "gallery", menu='[menu.gallery]\nlabel = "Gallery"\n')
         self.assertIn(", menu entry gallery;", log)
         self.assertNotIn("ERROR", log)
