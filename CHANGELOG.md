@@ -24,6 +24,16 @@ the README's [status](README.md#status).
   a project with an export preset, and `mdk build` exports its pack with the
   pinned editor. A Godot 4 game needs a display server, so the sample names
   the beta profile below and no image of the game is made for it.
+- **Godot 4, a game's own engine**: `engines/godot/template/build.sh --out
+  DIR` builds an engine for one game with the standard recipe, its options,
+  hardening and environment, plus what the game gives: engine modules
+  (`--modules`), fixes to the engine (`--patches`) and switches that take
+  engine features in or out (`--option`). It goes to the game's own folder
+  and is built in a volume of its own. The record lists every input with
+  its SHA-256; `--verify --copy-to FILE` takes the engine for the game only
+  if its record names these sources and its bytes are the ones the record
+  names, and checks the copy again. Without `--out` the standard build is
+  as it was; its record gains the same list of inputs.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 
