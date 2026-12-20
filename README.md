@@ -63,7 +63,7 @@ not have yet: it may change, and no image of the game is made for it.
 | Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, written into the game's manifest, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or storage taken out |
 | A MUN Shape package (`card.shape`) | **Available**: judged by the checker a console reads it with; the copy that was checked is the one on the card ([more](#the-card)) | How a console draws it |
 | A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`), from MUN OS v0.1.0-dev.6 | **Available**: judged by MUN OS's rule, written by its card tool into the game's manifest in the order declared, read back from the image, and simulated with the variable set for an option and absent for Play ([more](#the-card)). With v0.1.0-dev.5, which has no menu, a project that declares one is refused (`E-MENU`) | The row of options on a console, and an option chosen there |
-| The front display (`[front_display]`, `MUN_DISPLAY_SOCKET`), from MUN OS v0.1.0-dev.6 | **Experimental**, as it is in MUN OS: a project declares it, `mdk check` judges the declaration by MUN OS's rule and `mdk pack` carries it into the package ([more](docs/front-display.md)). `mdk sim` gives the game a simulated panel, writes its pictures and runs it with the panel absent, busy, lost or asleep (on Linux; `--container` on macOS). No client yet | A panel |
+| The front display (`[front_display]`, `MUN_DISPLAY_SOCKET`), from MUN OS v0.1.0-dev.6 | **Experimental**, as it is in MUN OS: a project declares it, `mdk check` judges the declaration by MUN OS's rule and `mdk pack` carries it into the package ([more](docs/front-display.md)). `mdk sim` gives the game a simulated panel, writes its pictures and runs it with the panel absent, busy, lost or asleep (on Linux; `--container` on macOS). A C client, `client/c/mun_display.h`, and a first sample, `samples/panel-ramp`. No engine adapter yet | A panel |
 | Sample `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | **Available**: builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer | A display, sound, a controller |
 | Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | A display, sound, a controller, a console's storage |
 | Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no image of the game is made for it ([more](engines/godot/README.md)) | Everything: no image yet |
@@ -533,6 +533,10 @@ back.
 that draws. `client/c/mun.h` documents every function, status and rule.
 Compile `mun.c` into the game; there is no shared library.
 
+The front display has a client of its own beside it, `mun_display.h` and
+`mun_display.c`, experimental as the panel is
+([docs/front-display.md](docs/front-display.md)).
+
 ## Layout
 
 ```
@@ -545,6 +549,7 @@ contracts/profiles/    what mdk checks a build against, per runtime profile
 samples/hello-mun/     the native sample
 samples/hello-mun-godot/   the same small game as a Godot project
 samples/hello-vulkan/      the smallest program that draws with Vulkan 1.3, with no engine (beta)
+samples/panel-ramp/        the first picture on the front display: sixteen greys and a count (experimental)
 engines/godot/         the Godot adapter, and how to fetch the pinned engine
 samples/hello-mun-godot3/  the same small game as a Godot 3 project
 engines/godot3/        the Godot 3 adapter, and the build of the engine for MUN

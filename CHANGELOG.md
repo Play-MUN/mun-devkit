@@ -151,6 +151,17 @@ the README's [status](README.md#status).
   the panel's rate. It needs Linux (`--container` on macOS): elsewhere the
   game runs without a panel and is told why, and asking for one is refused
   (`E-SIM-FRONT-DISPLAY`).
+- A C client for the panel, `client/c/mun_display.h` and `mun_display.c`,
+  written from MUN OS's contract and compiled into the game like `mun.c`:
+  `mun_display_open`, `mun_display_show` (one byte a pixel),
+  `mun_display_show_levels` (the panel's own layout), `mun_display_clear`,
+  `mun_display_rate`, `mun_display_close`. Every call is safe with no
+  panel, none waits after the open, and a second open in a session gets no
+  panel and leaves the first unharmed. `mun.h` gains the status `MUN_BUSY`
+  for it (a picture dropped by a panel that is not keeping up); no other
+  status changes its value.
+- `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
+  the first picture to put on it.
 
 ### Simulator
 

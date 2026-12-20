@@ -158,13 +158,19 @@ def save_line(data, schema=1, kind="save") -> bytes:
 def compile_munc(directory: Path) -> Path:
     """The client's test program, built for this computer, with the sanitizers
     the compiler offers."""
+    return compile_client_program(directory, "munc", ["tests/munc.c", "mun.c"])
+
+
+def compile_client_program(directory: Path, name: str, sources_in_the_client) -> Path:
+    """A test program of client/c, built for this computer from those of its
+    files, with the sanitizers the compiler offers."""
     compiler = shutil.which("cc")
     if not compiler:
         if os.environ.get("MDK_REQUIRE_ALL") == "1":
             raise AssertionError("required, and not possible here: no C compiler on this computer")
         raise unittest.SkipTest("no C compiler on this computer")
-    target = directory / "munc"
-    sources = [str(ROOT / "client" / "c" / "tests" / "munc.c"), str(ROOT / "client" / "c" / "mun.c")]
+    target = directory / name
+    sources = [str(ROOT / "client" / "c" / source) for source in sources_in_the_client]
     common = [compiler, "-std=c11", "-Wall", "-Wextra", "-Wpedantic", "-Werror", "-g", f"-I{ROOT / 'client' / 'c'}"]
     for extra in (["-fsanitize=address,undefined", "-fno-sanitize-recover=all"], []):
         done = subprocess.run(  # nosec B603: this computer's compiler by the full path which() found, no shell, on the devkit's own sources

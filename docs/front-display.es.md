@@ -14,8 +14,9 @@ de MUN OS es la referencia del panel y del protocolo que habla un juego.
 
 Esta página cubre lo que el devkit hace hoy: un proyecto puede decir que
 su juego usa el panel, y `mdk check` y `mdk pack` llevan esa declaración
-al paquete del juego, y `mdk sim` da al juego un panel simulado. Un
-cliente en C y ejemplos vienen después.
+al paquete del juego, un cliente en C dibuja en el panel, y `mdk sim` da
+al juego uno simulado. Más ejemplos y los adaptadores de los motores
+vienen después.
 
 ## El panel es un extra
 
@@ -66,6 +67,75 @@ Tres cosas que conviene saber:
 - **Hace falta un MUN OS que tenga el panel** (desde v0.1.0-dev.6). Con
   v0.1.0-dev.5 se rechaza un proyecto que declara la tabla, y no se hace
   ningún paquete sin lo que el proyecto declara.
+
+## Dibujar en él
+
+El cliente son dos archivos junto a `mun.h`: `client/c/mun_display.h` y
+`mun_display.c`. Compila `mun_display.c` dentro del juego. Es del propio
+devkit, escrito a partir de la página de MUN OS, y experimental como el
+panel.
+
+```c
+#include "mun_display.h"
+
+mun_display *panel = NULL;
+mun_display_open(&panel);                  /* once; with no panel, every call below does nothing */
+
+uint8_t picture[MUN_DISPLAY_PICTURE_BYTES];    /* 256 x 64, one byte a pixel: 0 dark, 255 full */
+draw_score(picture, score);
+mun_display_show(panel, picture, 2000);    /* up for 2 s at most, unless a newer one comes */
+
+mun_display_clear(panel);                  /* take it down */
+mun_display_close(panel);
+```
+
+Eso es todo. Las reglas que permiten llamarlo desde el bucle que dibuja:
+
+- **Un juego nunca pregunta si hay panel.** Sin él (una consola que no lo
+  tiene, un editor, un panel que desapareció) cada llamada devuelve
+  `MUN_UNAVAILABLE` y no hace nada. Los estados son para un juego que
+  quiera decir algo en su registro; ninguno necesita tratamiento.
+- **Nada espera.** `mun_display_open` da al panel una décima de segundo,
+  más o menos, para responder, una sola vez. Las demás llamadas entregan
+  su imagen o la descartan, al momento. `MUN_BUSY` significa descartada:
+  envía la siguiente cuando toque.
+- **Envía de nuevo, y da una caducidad.** `MUN_OK` significa entregada,
+  nunca vista. Una imagen no se repone después de que el panel entre en
+  reposo, así que un juego que la quiere visible la vuelve a enviar (una
+  vez por segundo sobra para una que no cambia). La caducidad retira la
+  imagen si el juego se cuelga; 0 significa «hasta que se sustituya», y
+  la deja ahí.
+- **Enviar más rápido de lo que el panel muestra no aporta nada.**
+  Muestra `mun_display_rate(panel)` imágenes por segundo (30), y una
+  imagen más reciente sustituye a la que aún no se mostró.
+- **Un panel que desaparece no vuelve hasta la sesión siguiente.** El
+  cliente no se conecta de nuevo, y el juego sigue.
+- **Un panel por sesión.** Un segundo `mun_display_open` mientras hay uno
+  abierto no obtiene panel; el primero no sufre.
+- El nivel de un píxel es su valor dividido entre 16.
+  `mun_display_show_levels` acepta una imagen ya empaquetada como la
+  tiene el panel, dos píxeles por byte.
+
+`client/c/mun_display.h` documenta cada llamada y cada estado.
+
+### La primera imagen: `samples/panel-ramp`
+
+Los dieciséis niveles del panel en dieciséis bandas, y debajo la cuenta
+de los segundos que lleva en marcha, con dígitos propios: la imagen para
+juzgar un panel, en cien líneas. No dibuja nada en la pantalla principal.
+
+```sh
+./mdk build --project samples/panel-ramp
+./mdk sim   --project samples/panel-ramp --container --front-display build/panel \
+            --env MUN_PANEL_RAMP_SECONDS=5
+```
+
+Sale por sí mismo tras los cinco segundos pedidos (sin la variable sigue
+hasta que se le detiene), y la ejecución nombra la carpeta de sus
+imágenes: `/work` es ahí la carpeta del proyecto, así que las de la
+primera ejecución están en `samples/panel-ramp/build/panel/run-0001/`.
+Luego ejecútalo con `--front-display-state absent`, `busy`, `lost` y `asleep`:
+se ejecuta igual en todos, que es lo único que un juego le debe al panel.
 
 ## Qué se rechaza, y por qué
 

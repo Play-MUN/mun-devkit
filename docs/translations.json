@@ -3,7 +3,7 @@
   "translations": {
     "README.es.md": {
       "source": "README.md",
-      "source_sha256": "ee4347d191d14491e29dd78eb5daf43faa7f6eb8abd602b5b7b42e8ba75c1e61"
+      "source_sha256": "abeca091738b399c16ac23e96367afa8194b3bb81c32131c4c720bf0d455bfca"
     },
     "SECURITY.es.md": {
       "source": "SECURITY.md",
@@ -28,7 +28,7 @@
     },
     "docs/front-display.es.md": {
       "source": "docs/front-display.md",
-      "source_sha256": "506a85d9f672ce776f4da7ff244d7a2b6806ab2ee514347e0224d88f62364c42"
+      "source_sha256": "1ef28ef91797c2dffaf95bfb45f626797c17647178b9468a5611e8bf0604c15e"
     },
     "docs/compatibility.es.md": {
       "source": "docs/compatibility.md",

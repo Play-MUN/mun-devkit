@@ -881,6 +881,7 @@ const char *mun_status_name(mun_status status)
     case MUN_TOO_LARGE: return "too_large";
     case MUN_NO_MEMORY: return "no_memory";
     case MUN_ABSENT: return "absent";
+    case MUN_BUSY: return "busy";
     }
     return "unknown";
 }

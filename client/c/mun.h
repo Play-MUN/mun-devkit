@@ -71,7 +71,8 @@ typedef enum mun_status {
     MUN_ARGUMENT = 8,    /* a NULL or malformed argument, or a payload that is not one JSON object of UTF-8 text */
     MUN_TOO_LARGE = 9,   /* the payload exceeds MUN_SAVE_MAX_BYTES, or the caller's buffer is too small */
     MUN_NO_MEMORY = 10,
-    MUN_ABSENT = 11      /* mun_json_int(): the object has no member of that name */
+    MUN_ABSENT = 11,     /* mun_json_int(): the object has no member of that name */
+    MUN_BUSY = 12        /* mun_display.h: the front display is not keeping up, or has not answered yet */
 } mun_status;
 
 /* Facts the console publishes to the game (docs/runtime.md, "Environment"). */
