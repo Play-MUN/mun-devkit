@@ -177,6 +177,15 @@ the README's [status](README.md#status).
   steps and plays the same with no panel. Its rules have their own test
   (`make test`); its drawing on the main screen has not been tried on a
   console yet.
+- `samples/panel-lock` and `samples/panel-terminal`: two scenes the
+  player answers with the pad. A lock to pick, which opens once and
+  turns the next lock only for a new press, lets go when the game loses
+  the player, and can be turned with a press instead of a hold and aimed
+  slower; and a terminal of eight words whose guesses are scored by the
+  letters in place, where a word tried again costs nothing and four
+  different wrong ones lock it. Each has its rules' own test
+  (`make test`) and plays in English or Spanish; their drawing on the
+  main screen has not been tried on a console yet.
 - `docs/compatibility.md` says what the checks establish about the front
   display and what only a console can show.
 
