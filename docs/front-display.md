@@ -14,9 +14,9 @@ is the reference for the panel and for the protocol a game speaks.
 
 This page covers what the devkit does today: a project can say that its
 game uses the panel, and `mdk check` and `mdk pack` carry that into the
-game package, a C client and the Godot 4 adapter draw on the panel, and
-`mdk sim` gives the game a simulated one. More examples and the Godot 3
-adapter come next.
+game package, a C client and the Godot 4 and Godot 3 adapters draw on the
+panel, and `mdk sim` gives the game a simulated one. More examples come
+next.
 
 ## The panel is an extra
 
@@ -139,6 +139,26 @@ On another engine build (the editor, a desktop export) the object runs
 the same checks of its arguments and answers `"unavailable"` to the rest,
 so the game needs no test of its own. The engine's guide has
 [more](../engines/godot/README.md#the-front-display).
+
+### In Godot 3
+
+The MUN build of Godot 3 has the same client compiled in, and its adapter
+(`engines/godot3/addons/mun`) gives it to scripts with the same calls and
+the same words:
+
+```gdscript
+var panel = Mun.front_display()             # Mun is the adapter's autoload
+panel.open()                                # once; with no panel, every call below does nothing
+
+var picture = PoolByteArray()
+picture.resize(256 * 64)                    # one byte a pixel: 0 dark, 255 full
+draw_score(picture, score)
+panel.show(picture, 2000)                   # "ok", "busy" or "unavailable"
+```
+
+With FRT's own build, in the editor or in a desktop export the object is
+the same stand-in as in Godot 4. The engine's guide has
+[more](../engines/godot3/README.md#the-front-display).
 
 ### The first picture: `samples/panel-ramp`
 

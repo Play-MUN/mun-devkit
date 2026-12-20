@@ -214,6 +214,10 @@ the README's [status](README.md#status).
   `MunFrontDisplay`, the C client above compiled into the engine's module;
   the build records the client's files among its inputs. On another engine
   build it is a stand-in with the same checks that answers `"unavailable"`.
+- Godot 3: the same `Mun.front_display()` in its adapter, with the client
+  compiled into the MUN build's module as the engine class
+  `MunFrontDisplay`, and the same stand-in with FRT's own build. The
+  build's record lists the client's files with the module's.
 - `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
   the first picture to put on it.
 - `samples/panel-sonar`: a sweeping beam, pings and contacts, drawn on

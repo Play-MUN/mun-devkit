@@ -2,7 +2,8 @@
 # Copyright 2026 Iván Moreno Mendoza
 # SPDX-License-Identifier: Apache-2.0
 # Build the MUN build of the Godot 3 engine: the sources named in
-# ../engine.pin, unchanged, with the module in modules/mun and the devkit's
+# ../engine.pin, unchanged, with the module in modules/mun (the devkit's C
+# client of the front display, client/c, compiled into it) and the devkit's
 # hardening options, in the SDK environment plus a C++ compiler (Dockerfile).
 #
 #   .local/godot3/<release>/mun/mun-godot3         what a game ships as its entry
@@ -74,7 +75,8 @@ provenance=$(
 )
 
 docker run --rm --init --platform linux/arm64 --network none \
-    -v "mun-godot3-build-$frt:/build" -v "$src:/src:ro" -v "$here/modules:/modules:ro" -v "$out:/out" \
+    -v "mun-godot3-build-$frt:/build" -v "$src:/src:ro" -v "$here/modules:/modules:ro" \
+    -v "$root/client/c:/client:ro" -v "$out:/out" \
     -e "SUMS=$sums" -e "OPTIONS=$options" -e "HARDEN_CC=$harden_cc $profile_cc" -e "HARDEN_LD=$harden_ld" \
     -e "PROVENANCE=$provenance" \
     "$image" sh -euc '
@@ -88,6 +90,9 @@ if [ "$(cat .mun-sources 2>/dev/null || true)" != "$SUMS" ]; then
 fi
 rm -rf modules/mun
 cp -r /modules/mun modules/mun
+# The C client of the front display, compiled into the module as it is (its SCsub).
+mkdir modules/mun/client
+cp /client/mun.h /client/mun.c /client/mun_display.h /client/mun_display.c modules/mun/client/
 for target in release release_debug; do
     echo "building $target ..."
     # shellcheck disable=SC2086  # the options are a list of words
@@ -107,7 +112,9 @@ cp platform/frt/LICENSE /out/licenses/frt-LICENSE.txt
     echo "linker options: $HARDEN_LD -s"
     echo "module: modules/mun, with the linker option of its config.py (-Wl,--wrap=main)"
     echo "module sha256:"
-    (cd modules/mun && sha256sum SCsub config.py ./*.cpp ./*.h | sed "s/^/  /")
+    # The engine writes its objects beside the sources: the files of the client are named.
+    (cd modules/mun && sha256sum SCsub config.py ./*.cpp ./*.h \
+        client/mun.h client/mun.c client/mun_display.h client/mun_display.c | sed "s/^/  /")
     echo "environment:"
     sed "s/^/  /" /etc/mun-devkit-env
     echo "sha256:"
