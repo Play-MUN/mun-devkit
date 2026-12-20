@@ -201,13 +201,13 @@ Two things about how the engine behaves, both seen in the simulator:
 ## Not settled
 
 - **What the engine loads to draw.** It asks SDL for an OpenGL ES context,
-  and in the simulator SDL then loads `libGLESv2.so.2`. That library is
-  not in the record of `linux-arm64-gl-v0`, and `mdk check` does not see
-  it: it reads what a program links against, not what it loads later.
-  `mdk sim --container --libraries` does, and reports it. The system
-  image MUN OS builds today does not have it
-  ([compatibility](../../docs/compatibility.md#engines)); whether the
-  profile comes to promise it is a question for MUN OS.
+  and SDL then loads `libGLESv2.so.2`, and `libudev.so.1` to find input
+  devices. `mdk check` does not see them: it reads what a program links
+  against, not what it loads later. `mdk sim --container --libraries`
+  does. The MUN OS revision the devkit is pinned to promises both to the
+  GL profile; an earlier one does not, and its system image lacks them
+  ([compatibility](../../docs/compatibility.md#engines)). That the engine
+  draws on a console is still to be seen on one.
 - **A display.** A console gives a game the display through SDL's KMS/DRM
   driver. FRT is made for that; it was not tried.
 - **Sound and a controller**: not tried.

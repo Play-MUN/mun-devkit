@@ -258,6 +258,12 @@ the README's [status](README.md#status).
   room for the saves when the project names none, states the bounds of a
   content's tree, which `mdk check` now applies, and reads every file name
   back exactly, quotation marks included.
+- The pinned revision moves to MUN OS's `dev` at `75ec2bda0a1f`, still
+  v0.1.0-dev.6 in development. Its GL profile promises OpenGL ES
+  (`libgles2`) and udev's library (`libudev1`), which SDL opens at run time
+  for Godot 3's renderer and for input devices; the profile record maps
+  both, and against an earlier revision, whose list lacks them,
+  `mdk sim --libraries` still reports them as not promised.
 - `mdk doctor` and `mdk os` name the MUN OS revision they find by its exact
   tag, or by its commit when no tag names it.
 - The README links MUN OS's pages on its `dev` branch, where v0.1.0-dev.6

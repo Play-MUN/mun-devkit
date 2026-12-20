@@ -85,11 +85,14 @@ the beta profile is the devkit's own early reading of one. A picture drawn
 by a software Vulkan device in the simulator says nothing about a console.
 
 Godot 3 is still to be validated on a console. The engine opens
-`libGLESv2.so.2` when it starts drawing. The GL profile's package list
-does not name the package that brings it (`libgles2`), and the system
-image built from MUN OS's `dev` at `9666e3292f91` does not have the
-library. So a Godot 3 package that passes `mdk check`, packs and plays in
-the simulator, where the SDK environment has the library, is not known to
-draw on a console, and on that image it is not expected to. `mdk sim
---libraries` names the library for any game that loads it. Whether the
-profile comes to promise it is MUN OS's to decide.
+`libGLESv2.so.2` when it starts drawing, and SDL opens `libudev.so.1` to
+find input devices; neither is in the program's own list of libraries.
+The MUN OS revision the devkit is pinned to promises both to a game of
+the GL profile (`libgles2` and `libudev1`), and the devkit takes a
+profile's packages from the list of the MUN OS it checks against. Against
+an earlier revision, such as MUN OS's `dev` at `9666e3292f91`, whose list
+and system image have neither, `mdk sim --libraries` names them as not
+promised, and a Godot 3 package is not expected to draw there. A Godot 3
+package that passes `mdk check`, packs and plays in the simulator is still
+not known to draw on a console: that is for a console with the pinned
+revision to show.
