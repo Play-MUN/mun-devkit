@@ -13,7 +13,7 @@ from support import ROOT, isolate_git, needs, unavailable
 
 from mdk import osrepo
 
-COMPILED_IN = {"client/c/mun.c", "client/c/mun.h"}
+COMPILED_IN = {"client/c/mun.c", "client/c/mun.h", "client/c/mun_display.c", "client/c/mun_display.h"}
 # Engine modules: inside the engine a game ships.
 COMPILED_IN_UNDER = ("engines/godot3/template/modules/", "engines/godot/template/modules/")
 # Files that cannot carry a comment, or are the terms themselves: they follow

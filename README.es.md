@@ -67,7 +67,7 @@ MUN OS aún no tiene: puede cambiar, y no se hace imagen del juego para él.
 | Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se escriben en el manifiesto del juego y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o un almacenamiento retirado |
 | Un paquete MUN Shape (`card.shape`) | **Disponible**: lo juzga el comprobador con el que lo lee una consola; la copia que se comprobó es la que va en la tarjeta ([más](#la-tarjeta)) | Cómo lo dibuja una consola |
 | El menú propio de un juego (`[menu.ID]`, `MUN_MENU_ENTRY`), desde MUN OS v0.1.0-dev.6 | **Disponible**: lo juzga la regla de MUN OS, lo escribe su herramienta de tarjetas en el manifiesto del juego en el orden declarado, se lee de vuelta en la imagen y se simula con la variable puesta para una opción y ausente para Jugar ([más](#la-tarjeta)). Con v0.1.0-dev.5, que no tiene menú, se rechaza un proyecto que lo declara (`E-MENU`) | La fila de opciones en una consola, y una opción elegida allí |
-| La pantalla frontal (`[front_display]`, `MUN_DISPLAY_SOCKET`), desde MUN OS v0.1.0-dev.6 | **Experimental**, como lo es en MUN OS: un proyecto la declara, `mdk check` juzga la declaración con la regla de MUN OS y `mdk pack` la lleva al paquete ([más](docs/front-display.es.md)). `mdk sim` da al juego un panel simulado, escribe sus imágenes y lo ejecuta con el panel ausente, ocupado, perdido o en reposo (en Linux; `--container` en macOS). Aún no hay cliente | Un panel |
+| La pantalla frontal (`[front_display]`, `MUN_DISPLAY_SOCKET`), desde MUN OS v0.1.0-dev.6 | **Experimental**, como lo es en MUN OS: un proyecto la declara, `mdk check` juzga la declaración con la regla de MUN OS y `mdk pack` la lleva al paquete ([más](docs/front-display.es.md)). `mdk sim` da al juego un panel simulado, escribe sus imágenes y lo ejecuta con el panel ausente, ocupado, perdido o en reposo (en Linux; `--container` en macOS). Un cliente en C, `client/c/mun_display.h`, y dos ejemplos, `samples/panel-ramp` y `samples/panel-sonar`. Aún no hay adaptador de motor | Un panel |
 | Ejemplo `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | **Disponible**: compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa | Una pantalla, el sonido, un mando |
 | Godot 3 (`engines/godot3`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Disponible**, con una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, se empaqueta, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador ([más](engines/godot3/README.md)) | Una pantalla, el sonido, un mando, el almacenamiento de una consola |
 | Godot 4.7.2 (`engines/godot`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Beta**: una sola versión exacta, 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Un juego de Godot 4 necesita un servidor de pantalla, que solo da el perfil beta de abajo: no se hace imagen del juego para él ([más](engines/godot/README.md)) | Todo: todavía sin imagen |
@@ -570,6 +570,10 @@ siguiente arranque lea la partida.
 hilo que dibuja. `client/c/mun.h` documenta cada función, estado y regla.
 Compila `mun.c` dentro del juego; no hay biblioteca compartida.
 
+La pantalla frontal tiene su propio cliente al lado, `mun_display.h` y
+`mun_display.c`, experimental como el panel
+([docs/front-display.es.md](docs/front-display.es.md)).
+
 ## Organización
 
 ```
@@ -582,6 +586,8 @@ contracts/profiles/    what mdk checks a build against, per runtime profile
 samples/hello-mun/     the native sample
 samples/hello-mun-godot/   the same small game as a Godot project
 samples/hello-vulkan/      the smallest program that draws with Vulkan 1.3, with no engine (beta)
+samples/panel-ramp/        the first picture on the front display: sixteen greys and a count (experimental)
+samples/panel-sonar/       a small scene for the front display that plays the same without it (experimental)
 engines/godot/         the Godot adapter, and how to fetch the pinned engine
 samples/hello-mun-godot3/  the same small game as a Godot 3 project
 engines/godot3/        the Godot 3 adapter, and the build of the engine for MUN
