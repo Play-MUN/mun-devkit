@@ -54,7 +54,7 @@ What has only been seen on computers is marked as such in the README.
 | Engine | State | Package |
 | --- | --- | --- |
 | C with SDL2, OpenGL and OpenAL | available | yes |
-| Godot 3, the build `engines/godot3/engine.pin` names | available | yes |
+| Godot 3, the build `engines/godot3/engine.pin` names | available in the simulator; not yet validated on a console (below) | yes |
 | Godot 4.7.2 | beta | no |
 | A display server and Vulkan 1.3 (`linux-arm64-wayland-v0`) | beta | no |
 
@@ -62,3 +62,13 @@ Godot 4 and Vulkan stay in beta, and no package is made for them, until
 MUN OS has an accepted runtime profile that gives a game a display server:
 the beta profile is the devkit's own early reading of one. A picture drawn
 by a software Vulkan device in the simulator says nothing about a console.
+
+Godot 3 is still to be validated on a console. The engine opens
+`libGLESv2.so.2` when it starts drawing. The GL profile's package list
+does not name the package that brings it (`libgles2`), and the system
+image built from MUN OS's `dev` at `9666e3292f91` does not have the
+library. So a Godot 3 package that passes `mdk check`, packs and plays in
+the simulator, where the SDK environment has the library, is not known to
+draw on a console, and on that image it is not expected to. `mdk sim
+--libraries` names the library for any game that loads it. Whether the
+profile comes to promise it is MUN OS's to decide.

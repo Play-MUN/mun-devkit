@@ -55,7 +55,7 @@ README.
 | Motor | Estado | Paquete |
 | --- | --- | --- |
 | C con SDL2, OpenGL y OpenAL | disponible | sí |
-| Godot 3, la compilación que nombra `engines/godot3/engine.pin` | disponible | sí |
+| Godot 3, la compilación que nombra `engines/godot3/engine.pin` | disponible en el simulador; sin validar todavía en una consola (abajo) | sí |
 | Godot 4.7.2 | beta | no |
 | Un servidor gráfico y Vulkan 1.3 (`linux-arm64-wayland-v0`) | beta | no |
 
@@ -64,3 +64,14 @@ que MUN OS tenga un perfil de ejecución aceptado que dé a un juego un
 servidor gráfico: el perfil beta es una lectura temprana del propio
 devkit. Una imagen dibujada por un dispositivo Vulkan por software en el
 simulador no dice nada sobre una consola.
+
+Godot 3 está todavía sin validar en una consola. El motor abre
+`libGLESv2.so.2` cuando empieza a dibujar. La lista de paquetes del
+perfil GL no nombra el paquete que la trae (`libgles2`), y la imagen del
+sistema construida desde el `dev` de MUN OS en `9666e3292f91` no tiene la
+biblioteca. Así que de un paquete de Godot 3 que pasa `mdk check`, se
+empaqueta y funciona en el simulador, donde el entorno del SDK sí tiene
+la biblioteca, no se sabe que dibuje en una consola, y en esa imagen no
+se espera que lo haga. `mdk sim --libraries` nombra la biblioteca para
+cualquier juego que la cargue. Que el perfil llegue a prometerla lo
+decide MUN OS.
