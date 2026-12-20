@@ -28,11 +28,11 @@
     },
     "docs/front-display.es.md": {
       "source": "docs/front-display.md",
-      "source_sha256": "0634c49df7b84e9dcba20f7cf9017a6eb8078775742c3c39dd2fe7f28a08b98f"
+      "source_sha256": "ee2732dab2d58cec180d3620f027355ce2e3c259495873bbab74ab78f76e411a"
     },
     "docs/compatibility.es.md": {
       "source": "docs/compatibility.md",
-      "source_sha256": "f591f2fbe51e845c76281c5349b670ecc5cbb93c401e873069a14000f4867f5c"
+      "source_sha256": "bddde44c7a69131e46cf15f002f5a050c82182981aff19d4da015f6f35b24007"
     }
   }
 }

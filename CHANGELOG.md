@@ -167,6 +167,8 @@ the README's [status](README.md#status).
   steps and plays the same with no panel. Its rules have their own test
   (`make test`); its drawing on the main screen has not been tried on a
   console yet.
+- `docs/compatibility.md` says what the checks establish about the front
+  display and what only a console can show.
 
 ### Simulator
 

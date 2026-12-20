@@ -164,7 +164,8 @@ cercano a la vista. Tiene la forma de un juego que usa bien el panel:
 Así se ejecuta como en las pruebas, sin ventana: trescientos pasos, con
 A pulsado en el primero y en el sexagésimo. Su dibujo en la pantalla
 principal necesita una consola o un escritorio con OpenGL, y todavía no
-se ha probado en una consola.
+se ha probado en una consola. [Qué se ha probado, y dónde](compatibility.es.md#la-pantalla-frontal-qué-se-ha-probado-y-dónde)
+recoge lo demás.
 
 ## Qué se rechaza, y por qué
 

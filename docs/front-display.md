@@ -156,7 +156,8 @@ the shape of a game that uses the panel well:
 That runs it as the tests do, with no window: three hundred steps, A
 pressed at the first and the sixtieth. Its drawing on the main screen
 needs a console or a desktop with OpenGL, and has not been tried on a
-console yet.
+console yet. [What has been tried, and where](compatibility.md#the-front-display-what-has-been-tried-and-where)
+lists the rest.
 
 ## What is refused, and why
 
