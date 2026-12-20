@@ -28,6 +28,10 @@ PATIENCE = 60.0
 MUN_OS = osrepo.find()
 SAVES = osrepo.mun_card(MUN_OS).saves
 SAMPLE = ROOT / "samples" / "hello-mun"
+# Whether the MUN OS in use gives a game a menu of its own. v0.1.0-dev.5 does not: its consoles offer
+# Play alone, and mdk refuses a project that declares options rather than making a game without them.
+# A test of the menu shows, with such a MUN OS, that refusal and that Play is untouched.
+HAS_MENU = hasattr(osrepo.mun_card(MUN_OS).validate, "_menu")
 
 
 def packed_as(name: str) -> str:
@@ -192,3 +196,17 @@ def munc(program: Path, arguments, environment=None, stdin: bytes = b"", timeout
         name, _, value = line.partition("=")
         fields[name] = value
     return fields
+
+
+def refused_for_its_menu(test: unittest.TestCase, project: Path, *options: str) -> None:
+    """With a MUN OS that has no menu for games: `mdk sim` on `project`,
+    which declares the option `gallery`, runs no session, for Play or for
+    the option, and says why. `options` are the session's other options."""
+    for chosen in ((), ("--menu-entry", "gallery")):
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(project), "--mun-os", str(MUN_OS), "--json",
+             "--timeout", "120", *chosen, *options], capture_output=True, text=True, timeout=900)
+        with test.subTest(chosen=chosen):
+            test.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
+            test.assertIn("E-MENU", done.stderr)
+            test.assertIn(osrepo.identity(MUN_OS)["describe"], done.stderr)
