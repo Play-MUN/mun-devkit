@@ -14,8 +14,9 @@ is the reference for the panel and for the protocol a game speaks.
 
 This page covers what the devkit does today: a project can say that its
 game uses the panel, and `mdk check` and `mdk pack` carry that into the
-game package, a C client draws on the panel, and `mdk sim` gives the game
-a simulated one. More examples and the engine adapters come next.
+game package, a C client and the Godot 4 adapter draw on the panel, and
+`mdk sim` gives the game a simulated one. More examples and the Godot 3
+adapter come next.
 
 ## The panel is an extra
 
@@ -111,6 +112,33 @@ loop that draws:
   takes a picture already packed as the panel has it, two pixels a byte.
 
 `client/c/mun_display.h` documents every call and status.
+
+### In Godot 4
+
+The MUN build of Godot 4 has the same client compiled in, and the
+adapter (`engines/godot/addons/mun`) gives it to scripts:
+
+```gdscript
+var panel := Mun.front_display()            # Mun is the adapter's autoload
+panel.open()                                # once; with no panel, every call below does nothing
+
+var picture := PackedByteArray()
+picture.resize(256 * 64)                    # one byte a pixel: 0 dark, 255 full
+draw_score(picture, score)
+panel.show(picture, 2000)                   # "ok", "busy" or "unavailable"
+
+panel.clear()                               # take it down
+panel.close()
+```
+
+The calls are the client's, with the same rules, and each answers a word:
+`"ok"`, `"busy"`, `"unavailable"`, `"argument"` (a picture of the wrong
+size or an expiry out of range: nothing was sent), `"protocol"` or
+`"no_memory"`. `show_levels` takes the panel's own layout, 8,192 bytes.
+On another engine build (the editor, a desktop export) the object runs
+the same checks of its arguments and answers `"unavailable"` to the rest,
+so the game needs no test of its own. The engine's guide has
+[more](../engines/godot/README.md#the-front-display).
 
 ### The first picture: `samples/panel-ramp`
 

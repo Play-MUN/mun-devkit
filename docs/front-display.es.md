@@ -15,8 +15,8 @@ de MUN OS es la referencia del panel y del protocolo que habla un juego.
 Esta página cubre lo que el devkit hace hoy: un proyecto puede decir que
 su juego usa el panel, y `mdk check` y `mdk pack` llevan esa declaración
 al paquete del juego, un cliente en C dibuja en el panel, y `mdk sim` da
-al juego uno simulado. Más ejemplos y los adaptadores de los motores
-vienen después.
+al juego uno simulado; el adaptador de Godot 4 también dibuja en él. Más
+ejemplos y el adaptador de Godot 3 vienen después.
 
 ## El panel es un extra
 
@@ -117,6 +117,34 @@ Eso es todo. Las reglas que permiten llamarlo desde el bucle que dibuja:
   tiene el panel, dos píxeles por byte.
 
 `client/c/mun_display.h` documenta cada llamada y cada estado.
+
+### En Godot 4
+
+La compilación de Godot 4 para MUN lleva el mismo cliente dentro, y el
+adaptador (`engines/godot/addons/mun`) lo pone al alcance de los scripts:
+
+```gdscript
+var panel := Mun.front_display()            # Mun is the adapter's autoload
+panel.open()                                # once; with no panel, every call below does nothing
+
+var picture := PackedByteArray()
+picture.resize(256 * 64)                    # one byte a pixel: 0 dark, 255 full
+draw_score(picture, score)
+panel.show(picture, 2000)                   # "ok", "busy" or "unavailable"
+
+panel.clear()                               # take it down
+panel.close()
+```
+
+Las llamadas son las del cliente, con las mismas reglas, y cada una
+responde con una palabra: `"ok"`, `"busy"`, `"unavailable"`, `"argument"`
+(una imagen de tamaño equivocado o una caducidad fuera de rango: no se
+envió nada), `"protocol"` o `"no_memory"`. `show_levels` acepta la
+disposición propia del panel, 8.192 bytes. En otra compilación del motor
+(el editor, una exportación de escritorio) el objeto hace las mismas
+comprobaciones de sus argumentos y responde `"unavailable"` al resto, así
+que el juego no necesita ninguna prueba propia. La guía del motor tiene
+[más](../engines/godot/README.md#the-front-display).
 
 ### La primera imagen: `samples/panel-ramp`
 

@@ -62,6 +62,7 @@ establecer una consola:
 | El panel simulado acepta y descarta cada mensaje como el servicio de pantalla de MUN OS, y responde igual | sí | el entorno SDK (Linux), contra el código del propio servicio |
 | El cliente en C entrega al servicio y al panel simulado las imágenes que recibió, sin panel, con uno ocupado, uno que desaparece, uno en reposo, y con una respuesta errónea o tardía | sí | el entorno SDK, compilado con los sanitizadores de direcciones y de comportamiento indefinido |
 | `samples/panel-ramp` y `samples/panel-sonar` en sesiones con el panel presente, ausente, ocupado y en reposo, y la rampa con el panel perdido | sí | `mdk sim --container` |
+| El adaptador de Godot 4: el cliente dentro de la compilación del motor para MUN, sus imágenes tal como las recibe el panel, sus rechazos, un panel borrado y uno cerrado, uno ocupado, y un juego sin panel | sí | `mdk sim --container`, la compilación de Godot 4 para MUN con su pantalla sin cabeza |
 | Las reglas del sonar (`make test`) | sí | cualquier ordenador |
 | El dibujo del sonar en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual | fuera de las comprobaciones |
 | Una imagen en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad | no | hace falta una consola |
