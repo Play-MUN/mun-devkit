@@ -183,6 +183,11 @@ the README's [status](README.md#status).
   table. The simulator repeats that
   console's sentences for a save it refuses or a damaged one: it now says
   "tarjeta" where v0.1.0-dev.5 said "Game Card". The codes are unchanged.
+- The pinned revision moves along MUN OS's `dev`, still v0.1.0-dev.6 in
+  development: its card tool fits a package's size to the content with
+  room for the saves when the project names none, states the bounds of a
+  content's tree, which `mdk check` now applies, and reads every file name
+  back exactly, quotation marks included.
 - `mdk doctor` and `mdk os` name the MUN OS revision they find by its exact
   tag, or by its commit when no tag names it.
 - The README links MUN OS's pages on its `dev` branch, where v0.1.0-dev.6

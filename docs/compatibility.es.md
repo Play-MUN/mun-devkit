@@ -21,16 +21,16 @@ ninguno. Por eso lo que hace una orden sigue al MUN OS que encuentra, y
 
 Lo que obtiene un juego con cada uno:
 
-| | v0.1.0-dev.5 | la revisión fijada | la rama `dev` de MUN OS después de ella |
-| --- | --- | --- | --- |
-| Lo que escribe `mdk pack` | la imagen de disco `NAME.img` | el paquete del juego `NAME.mun` | `NAME.mun` |
-| La edición del juego en el registro | ninguna: esa versión no da ninguna | sí | sí |
-| Un tamaño no indicado en el proyecto | el de MUN OS por defecto, 64 MiB | 64 MiB | ajustado al contenido, con sitio para las partidas |
-| El menú propio de un juego (`[menu.ID]`) | rechazado (`E-MENU`): esa versión no tiene | sí | sí |
-| Guardados por carpeta (`[saves]`) | sí | sí | sí |
-| Profundidad, entradas y rutas del contenido comprobadas por `mdk check` | ese MUN OS no las declara, así que no se comprueban | no las declara, así que no se comprueban | comprobadas (`E-CONTENT-BOUNDS`) |
-| Comillas en el nombre de un archivo | se empaqueta | rechazado al releer el paquete (`E-CARD-INVALID`); no se deja nada en su sitio | se empaqueta |
-| La pantalla frontal | — | el devkit aún no la ofrece | el devkit aún no la ofrece |
+| | v0.1.0-dev.5 | la revisión fijada |
+| --- | --- | --- |
+| Lo que escribe `mdk pack` | la imagen de disco `NAME.img` | el paquete del juego `NAME.mun` |
+| La edición del juego en el registro | ninguna: esa versión no da ninguna | sí |
+| Un tamaño no indicado en el proyecto | el de MUN OS por defecto, 64 MiB | ajustado al contenido, con sitio para las partidas |
+| El menú propio de un juego (`[menu.ID]`) | rechazado (`E-MENU`): esa versión no tiene | sí |
+| Guardados por carpeta (`[saves]`) | sí | sí |
+| Profundidad, entradas y rutas del contenido comprobadas por `mdk check` | ese MUN OS no las declara, así que no se comprueban | comprobadas (`E-CONTENT-BOUNDS`) |
+| Comillas en el nombre de un archivo | se empaqueta | se empaqueta, y se relee nombre a nombre |
+| La pantalla frontal | — | el devkit aún no la ofrece |
 
 Un paquete hecho con un MUN OS es para consolas que ejecutan ese o uno
 posterior. Un proyecto no está atado a uno: el mismo `mun-project.toml` se
