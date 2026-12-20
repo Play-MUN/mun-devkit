@@ -19,7 +19,7 @@ from unittest import mock
 
 from support import MUN_OS, PATIENCE, ROOT, Scratch
 
-from mdk import checks, frontdisplay, frontpanel, new, osrepo, project
+from mdk import checks, frontdisplay, frontpanel, new, osrepo, project, sim
 from mdk.errors import MdkError
 
 VALIDATE = osrepo.mun_card(MUN_OS).validate
@@ -160,14 +160,16 @@ class Simulated(Scratch):
             self.assertIn("E-FRONT-DISPLAY", done.stderr)
             return self.assertFalse(self.told.exists())
         self.assertEqual(done.returncode, 0, done.stderr)
-        part = json.loads(done.stdout)["front_display"]
+        record = json.loads(done.stdout)
+        part = record["front_display"]
         why = frontpanel.unavailable()
         self.assertEqual((part["api"], part["given"]), (RECORD["api"], not why))
         self.assertEqual(RECORD["variable"] in json.loads(self.told.read_text()), not why)
         if why:
             self.assertEqual(part["why"], why)
             return self.assertIn(f"front display: none this session ({why})", done.stderr)
-        self.assertIn(f"front display: {RECORD['api']}, experimental", done.stderr)
+        # With --json the record is all that is printed: the summary is what the simulator makes of it.
+        self.assertIn(f"front display: {RECORD['api']}, experimental", sim.describe(record))
 
     def test_pictures_asked_for_outside_the_project_start_no_game_and_touch_nothing(self):
         other = self.scratch / "other-art"
