@@ -170,6 +170,22 @@ class Sample(unittest.TestCase):
         self.assertNotIn("hello-mun:", done.stderr)  # the game never ran
         self.assertEqual(done.stdout, "")  # and there is no session record
 
+    def test_a_variable_of_the_session_s_own_is_refused_in_the_environment_too(self):
+        """The refusal is the simulator's, wherever it runs: the game does
+        not start, and the script, a variable of the game's, is not the
+        reason."""
+        for name in ("HOME", "MUN_CARD_ID", "MUN_SAVE_SOCKET"):
+            command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(SAMPLE), "--container", "--json",
+                       "--timeout", "120", "--env", "MUN_HELLO_HEADLESS=1", "--env", "MUN_HELLO_SCRIPT=up quit",
+                       "--env", f"{name}=mine"]
+            done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+                command, capture_output=True, text=True, timeout=600)
+            with self.subTest(name=name):
+                self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
+                self.assertIn("E-SIM-ENV", done.stderr)
+                self.assertNotIn("hello-mun:", done.stderr)
+                self.assertFalse((SAMPLE / "build" / "sim-card").exists())
+
     def test_a_damaged_save_is_reported_and_not_overwritten_unasked(self):
         SAVE.mkdir(parents=True)
         (SAVE / "save.json").write_bytes(b"{ torn")

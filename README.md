@@ -376,7 +376,9 @@ Without `--menu-entry` a session starts as Play does, with no
 `MUN_MENU_ENTRY` at all. An ID the project's menu does not declare is
 refused as a console's launcher refuses it (`E-SIM-MENU`, `entry_unknown`),
 before anything is touched, and so is `--env MUN_MENU_ENTRY=...`: that
-variable is the console's to set. The record names the option the session
+variable is the console's to set, as every variable of the session is
+(`HOME`, `MUN_CARD_ID`, `MUN_SAVE_SOCKET` and the others MUN OS lists;
+`E-SIM-ENV`). `--env` is for the game's own. The record names the option the session
 started from (`menu_entry`, null for Play); a console's launch record does
 not carry it.
 

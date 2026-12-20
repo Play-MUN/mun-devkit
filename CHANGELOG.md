@@ -131,6 +131,13 @@ the README's [status](README.md#status).
 
 ### Simulator
 
+- **`--env` is for the game's own variables.** A variable the session
+  sets (`HOME`, `MUN_CARD_ID`, `MUN_SESSION`, `MUN_SAVE_SOCKET`,
+  `MUN_MENU_ENTRY`, `MUN_DISPLAY_SOCKET` and the rest of MUN OS's list) is
+  refused with `E-SIM-ENV` before the save is touched or a game starts:
+  until now a run could replace one, and a game could pass with a session
+  no console would give it. A game's variables pass as before, whatever
+  their names (`MUN_HELLO_SCRIPT`).
 - A temporary folder whose path is too long for the session's save socket
   is said as an error with what to do (`E-SIM-TEMPORARY`), where `mdk sim`
   ended in a traceback.

@@ -639,6 +639,28 @@ class SaveGate:
 # that does not save can be stopped at a known moment and not after a guess
 # of how long it takes to start.
 READY_VARIABLE = "MUN_SIM_READY_FILE"
+# What a console sets for a session (MUN OS's docs/runtime.md, *The game's environment*), and the
+# simulator's own variable above. A run may add variables of the game's (--env), never one of these:
+# a game that passes with a card ID, a home or a socket the run invented has shown nothing about a
+# console, which gives it no say in them. Those a session of this kind leaves absent are kept absent.
+SESSION_VARIABLES = ("MUN_CARD_ID", "MUN_CONTENT_VERSION", "MUN_SESSION", "MUN_RUNTIME_PROFILE", "MUN_CONTENT_DIR",
+                     "MUN_SAVE_FILE", "MUN_SAVE_SOCKET", "MUN_DISPLAY_MODE", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET",
+                     "HOME", READY_VARIABLE)
+# The option that chooses what the console would set, where the simulator has one.
+SESSION_OPTIONS = {"MUN_DISPLAY_MODE": "--display WIDTHxHEIGHT", "MUN_MENU_ENTRY": "--menu-entry ID"}
+
+
+def refuse_session_variables(extra_env: Dict[str, str]) -> None:
+    """Refuse a run that asks for a variable of the session's own."""
+    asked = [name for name in extra_env if name in SESSION_VARIABLES]
+    if not asked:
+        return
+    instead = [f"{SESSION_OPTIONS[name]} for {name}" for name in asked if name in SESSION_OPTIONS]
+    raise MdkError("E-SIM-ENV", f"--env {', '.join(name + '=...' for name in asked)}: the session sets "
+                   f"{'that variable' if len(asked) == 1 else 'those variables'}, as a console does, and a run "
+                   "cannot change or add one.",
+                   ("Use " + ", ".join(instead) + ". " if instead else "") + "--env is for the game's own "
+                   "variables. No session was run and the save is as it was.")
 # A game that saves by directory has no save service (gate None): neither state about its saves is asked of it.
 STOP_STATES: Dict[Optional[str], Callable[[Optional[SaveGate], Path], bool]] = {
     None: lambda gate, ready: False,
@@ -772,6 +794,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
     by_directory = bool(card.info.get("saves_directory"))
     tracked = _ends_tracked(by_directory, policy, faults, launch)
+    refuse_session_variables(launch.extra_env or {})
     record_of = profile_record(profile)
     session_of = record_of["session"]
     entry = Path(launch.entry)
@@ -850,7 +873,7 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
             environment.update(session_of["environment"])
         for name, value in _silent_sound(dest, record).items():
             environment.setdefault(name, value)             # what the console's session says stays
-        environment.update(launch.extra_env or {})          # last: what the run asks for wins
+        environment.update(launch.extra_env or {})          # the game's own, and what it reads of SDL's or OpenAL's
         if launch.libraries:
             environment.update(loaded.environment(dest))
         if session_of["display"] == "wayland":

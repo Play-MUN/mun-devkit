@@ -399,7 +399,9 @@ Sin `--menu-entry` una sesión arranca como lo hace Jugar, sin
 `MUN_MENU_ENTRY` en absoluto. Un ID que el menú del proyecto no declara se
 rechaza como lo rechaza el lanzador de una consola (`E-SIM-MENU`,
 `entry_unknown`), antes de tocar nada, y también `--env MUN_MENU_ENTRY=...`:
-esa variable la pone la consola. El registro dice desde qué opción arrancó
+esa variable la pone la consola, como todas las de la sesión (`HOME`,
+`MUN_CARD_ID`, `MUN_SAVE_SOCKET` y las demás que lista MUN OS;
+`E-SIM-ENV`). `--env` es para las del propio juego. El registro dice desde qué opción arrancó
 la sesión (`menu_entry`, null para Jugar); el registro de lanzamiento de
 una consola no lo lleva.
 
