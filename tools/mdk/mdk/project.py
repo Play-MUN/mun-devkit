@@ -12,7 +12,10 @@ subset MUN OS reads a card's manifest with.
     title = "MUN Hello"
     version = "0.1.0"
     profile = "linux-arm64-gl-v0"
-    size_mib = 64                  # optional; the card tool's default otherwise
+    size_mib = 64                  # optional, and seldom wanted: without it MUN OS's card tool
+                                   # chooses the size, and since v0.1.0-dev.5 fits it to the
+                                   # game with room kept for its saves, which a size written
+                                   # here is not held to
     shape = "shape"                # optional: a MUN Shape package folder (MUN OS's docs/shape.md),
                                    # put on the card as the console finds it; checked by MUN OS's rule
     shape_partial = true           # optional: make the card even if a console would drop part of it
@@ -114,6 +117,17 @@ def _menu_keys(options: Dict[str, Any]) -> None:
                            "An option of the menu has a label and, if it shows one, an icon.")
 
 
+def _size(value: Any, least: int) -> None:
+    """card.size_mib is a whole number of MiB, no less than the smallest
+    image MUN OS's card tool makes (`least`, read from it). Anything else is
+    refused here: true is no size, and a size in quotes is one the card
+    tool would never be given."""
+    if type(value) is not int or value < least:      # a boolean is an int to isinstance, and no size
+        raise MdkError("E-PROJECT", f"{FILE_NAME}: card.size_mib is a whole number of MiB, {least} or more, "
+                       f"written without quotes; it is {value!r}.",
+                       "Or leave it out: MUN OS's card tool then chooses the size.")
+
+
 def load(directory: Path, mun_os: Path) -> Project:
     directory = Path(directory).resolve()
     path = directory / FILE_NAME
@@ -145,6 +159,8 @@ def load(directory: Path, mun_os: Path) -> Project:
         raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape is the folder of a Shape package, as a path in the project.")
     if "shape_partial" in card and (not isinstance(card["shape_partial"], bool) or "shape" not in card):
         raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape_partial is true or false, and goes with card.shape.")
+    if "size_mib" in card:
+        _size(card["size_mib"], osrepo.mun_card(mun_os).image.MIN_SIZE_MIB)
     if data["build"].get("hardening", "report") not in ("required", "report"):
         raise MdkError("E-PROJECT", f'{FILE_NAME}: build.hardening is "required" or "report".')
     name = data["project"]["name"]

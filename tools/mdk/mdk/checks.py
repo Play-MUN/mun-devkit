@@ -238,6 +238,52 @@ def check_content(directory: Path, entry_name: str) -> Tuple[List[MdkError], Lis
     return errors, warnings, {"files": files, "bytes": total}
 
 
+def output_file(project: Project, mun_os: Path) -> Path:
+    """What `mdk pack` makes of `project` with the MUN OS at `mun_os`: the
+    game package `build/NAME.mun` when that MUN OS's card tool writes them,
+    which it shows by judging the name under the rule the console's library
+    reads; otherwise the disk image `build/NAME.img`. A name the rule
+    refuses is refused here, with one that would do."""
+    judged = osrepo.package_name(mun_os, f"{project.name}.mun")
+    if judged is None:
+        return project.image
+    if not judged["valid"]:
+        suggested = judged.get("suggested")
+        raise MdkError("E-PACKAGE-NAME", f"The game package of this project cannot be called {judged['name']}: "
+                       f"{judged['problem']}.", "Rename the project (`name` under [project] in mun-project.toml) to one "
+                       "the console reads" + (f"; for instance {Path(suggested).stem}." if suggested else "."))
+    return project.output / judged["name"]
+
+
+def check_package_name(project: Project, mun_os: Path) -> List[MdkError]:
+    """The name the game's package would have, judged now and not only when
+    it is made (output_file)."""
+    try:
+        output_file(project, mun_os)
+    except MdkError as refused:
+        return [refused]
+    return []
+
+
+def check_bounds(content: Path, mun_os: Path) -> List[MdkError]:
+    """The content tree, held to the bounds every reader of a card holds it
+    to (how deep, how many entries, how long its paths together), by MUN
+    OS's own check and with its figures. A MUN OS without that check says
+    nothing here. The image holds the entry and a Shape package besides: the
+    card tool, which sees them all, has the last word."""
+    bounded = osrepo.content_bounds(mun_os)
+    if bounded is None:
+        return []
+    try:
+        bounded(content, ".", named="content")
+    except osrepo.mun_card(mun_os).errors.CardError as refused:
+        return [MdkError("E-CONTENT-BOUNDS", "The content is more than a console reads of a game: "
+                         f"[{refused.code}] {refused.message}.",
+                         "See the bounds in MUN OS's docs/runtime.md; flatten or pack the data the game reads.",
+                         str(refused.detail or ""))]
+    return []
+
+
 def check_saves(project: Project, mun_os: Path) -> List[MdkError]:
     """A declaration of directory saves, judged by the rule MUN OS reads a
     card's manifest with: the same function, so the two cannot disagree."""
@@ -366,6 +412,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
             "W-PROFILE-BETA", f"The profile {project.profile['profile']} is a beta: {project.profile['status']}.",
             "Use it to try a build early. What it promises may change, and no image of the game can be made for it "
             "until MUN OS has it."))
+    errors += check_package_name(project, mun_os)
     errors += check_saves(project, mun_os)
     menu_errors, options = check_menu(project, mun_os)
     errors += menu_errors
@@ -408,6 +455,8 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
         # A game made with an engine has data only that engine can judge: the kind of project says which.
         if of_engine is not None and not content_errors:
             errors += of_engine(project.content)
+        if not content_errors:
+            errors += check_bounds(project.content, mun_os)
     size_mib = card.get("size_mib")
     if entry and isinstance(size_mib, int):
         need = entry.get("size", 0) + content.get("bytes", 0)
@@ -416,7 +465,8 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
         if need + 6 * MIB > size_mib * MIB:
             warnings.append(MdkError(
                 "W-CARD-SIZE", f"The entry and content take {need / MIB:.1f} MiB of a {size_mib} MiB card.",
-                "Leave room for the file system and the saves: raise card.size_mib."))
+                "Leave room for the file system and the saves: raise card.size_mib, or leave it out and MUN OS's "
+                "card tool chooses the size."))
     return {"ok": not errors, "errors": errors, "warnings": warnings, "entry": entry, "content": content, "card": card,
             "shape": shape, "menu": options}
 

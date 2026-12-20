@@ -29,6 +29,11 @@ the README's [status](README.md#status).
 
 ### Starting a project
 
+- A new project names no size for its package (`card.size_mib`): MUN OS's
+  card tool chooses it. After v0.1.0-dev.5 that tool fits the image to the
+  game and keeps room for its saves, which it does not check for a size
+  the project gives. A project that names a size keeps it.
+
 - `mdk new NAME --engine c|godot3|godot4` copies that engine's sample under
   the project's name. What it prints next is the whole first run, each
   command working as printed. It never replaces what is already in the
@@ -50,6 +55,12 @@ the README's [status](README.md#status).
   (`card.shape`, `E-SHAPE`, `W-SHAPE-PARTIAL`) are judged by MUN OS's own
   rules.
 - A card version longer than the MUN OS in use allows fails the check.
+- `mdk check` also judges what `mdk pack` would otherwise be the first to
+  refuse: the package's name (`E-PACKAGE-NAME`), the content's depth, entries
+  and paths against the bounds MUN OS states (`E-CONTENT-BOUNDS`), and
+  `card.size_mib`, a whole number of MiB no less than MUN OS's minimum
+  (`E-PROJECT`): `true` or a number in quotes is refused, where it was
+  passed over.
 - A damaged project lock is refused, not taken for a program in C.
 - Every code `mdk` can say is listed in [docs/errors.md](docs/errors.md).
 - A runtime profile is one record in `contracts/profiles/`, which also says
@@ -88,6 +99,12 @@ the README's [status](README.md#status).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
 - `mdk pack` makes no image for a beta profile (`E-PROFILE-BETA`).
+- `mdk pack --json` answers on standard output with one JSON object for a
+  tool that goes on from the pack (`mdk-pack-result/1`): `made`, with the
+  package's name, size and SHA-256 and its record's, or `failed`, with the
+  error that left the last package as it was. What a person reads goes to
+  standard error. A tool takes a package only from status 0 and a whole
+  `made`.
 - With a MUN OS whose card tool writes game packages, `mdk pack` makes
   `build/NAME.mun`, the file a console reads from its library, and the
   record names it. A project name the console's rule refuses is refused

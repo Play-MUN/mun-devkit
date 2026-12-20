@@ -19,7 +19,9 @@ Run it in a project directory (one with mun-project.toml), or name one with
 devkit."""
 
 import argparse
+import contextlib
 import json
+import os
 import shutil
 import subprocess  # nosec B404: only names CalledProcessError, a failed tool's error; this module starts nothing
 import sys
@@ -157,9 +159,51 @@ def cmd_check(args) -> int:
 
 
 def cmd_pack(args) -> int:
-    found, mun_os = _project(args)
-    pack.pack(found, mun_os)
+    """With --json, standard output carries one JSON object and nothing
+    else: how the pack ended (pack.RESULT_FORMAT). Everything a person
+    reads, the card tool's own lines included, goes to standard error.
+
+    The answer is given after the package and its record are in place, and
+    giving it can fail (the reader closed the pipe): the package then
+    stays, the command ends with E-PACK-RESULT and status 1, and a tool
+    that reads the answer has none to take a package from. Nothing is
+    undone: the pair in build/ is a good one, and the next pack replaces
+    it. When a pack fails and the answer cannot be given either, the
+    pack's own error is the one said."""
+    if not args.json:
+        found, mun_os = _project(args)
+        pack.pack(found, mun_os)
+        return 0
+    answers = sys.stdout
+    try:
+        with contextlib.redirect_stdout(sys.stderr):
+            found, mun_os = _project(args)
+            result = pack.made(found, pack.pack(found, mun_os))
+    except MdkError as refused:
+        try:
+            pack.answer(answers, {"outcome": "failed", "error": refused.to_dict()})
+        except (OSError, ValueError):
+            _no_more_answers()
+        raise
+    try:
+        pack.answer(answers, result)
+    except (OSError, ValueError) as exc:
+        _no_more_answers()
+        raise MdkError("E-PACK-RESULT", f"The package and its record are in place ({result['package']} in "
+                       f"{result['directory']}), and how the pack ended could not be written to standard output "
+                       f"({getattr(exc, 'strerror', None) or exc}).",
+                       "A tool reading that answer takes no package from this run: run it again.") from exc
     return 0
+
+
+def _no_more_answers() -> None:
+    """Standard output is gone (a closed pipe): point it at nothing, so that
+    the interpreter's last flush of it does not fail in its turn and change
+    the command's status."""
+    try:
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+    except (OSError, ValueError):
+        pass
 
 
 def _sim_arguments(args) -> List[str]:
@@ -249,7 +293,11 @@ def parser() -> argparse.ArgumentParser:
     command("build", cmd_build, "build the project inside the SDK environment")
     p = command("check", cmd_check, "inspect the build against its runtime profile")
     p.add_argument("--json", action="store_true")
-    command("pack", cmd_pack, "make the game's image (NAME.mun or NAME.img) and record it")
+    p = command("pack", cmd_pack, "make the game's image (NAME.mun or NAME.img) and record it")
+    p.add_argument("--json", action="store_true",
+                   help="answer on standard output with one JSON object for a tool to read (the package made, with "
+                        "its SHA-256 and its record's, or the error that left the last package as it was); what a "
+                        "person reads goes to standard error")
     p = command("sim", cmd_sim, "run the game in the session simulator")
     p.epilog = ("exit status: 0 the game exited with 0 and everything asked of the simulator was done; "
                 "1 no session was run (an error, on standard error); "
