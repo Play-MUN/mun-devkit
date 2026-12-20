@@ -27,7 +27,7 @@ from godot3 import fingerprint
 from pictures import pixel, read_png
 from support import HAS_MENU, MUN_OS, ROOT, isolate_git, needs, refused_for_its_menu
 
-from mdk import container, new
+from mdk import container, new, sim
 from mdk.errors import MdkError
 
 VERSION = "4.7.2-stable"
@@ -315,6 +315,112 @@ class GodotCard(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("E-PROFILE-BETA", done.stdout + done.stderr)
         self.assertEqual([*(self.project / "build").glob("*.img"), *(self.project / "build").glob("*.mun")], [])
+
+@needs(built())
+class GodotStop(unittest.TestCase):
+    """How a session of the MUN build ends: the module is the one handler of
+    the console's stop and bounds every end (modules/mun/mun_stop.h). The
+    game is tests/godot4-stop/main.gd in a copy of the sample, with the
+    engine's headless display. The figures are the module's own: holds keep
+    the quit for 1 s at most, and 2.5 s after a stop or the game's quit a
+    process still there is ended with status 70, before the console's kill
+    at 3 s (STOP_GRACE): a forced end is the module's, never the console's."""
+
+    HOLD, DEADLINE, FORCED, KILL = 1.0, 2.5, 70, sim.STOP_GRACE
+
+    @classmethod
+    def setUpClass(cls):
+        cls.project = Path(tempfile.mkdtemp(prefix="godot-stop-", dir=str(ROOT / ".local")))
+        cls.addClassCleanup(shutil.rmtree, cls.project, True)
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", cls.project / "game", symlinks=False)
+        shutil.copyfile(ROOT / "tests" / "godot4-stop" / "main.gd", cls.project / "game" / "main.gd")
+        settings = cls.project / "game" / "project.godot"
+        text = settings.read_text(encoding="utf-8")
+        assert 'driver.linuxbsd="wayland"' in text, "the sample's display setting moved"   # nosec B101: a test's own guard
+        settings.write_text(text.replace('driver.linuxbsd="wayland"', 'driver.linuxbsd="headless"')
+                            + '\n[audio]\n\ndriver/driver="Dummy"\n', encoding="utf-8")
+        (cls.project / "mun-project.toml").write_text(CARD_PROJECT)
+        (cls.project / "build").mkdir()
+        shutil.copyfile(MUN_BUILD, cls.project / "build" / "mun-godot4")
+        (cls.project / "build" / "mun-godot4").chmod(0o755)
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
+            [sys.executable, str(ROOT / "mdk"), "build", "--project", str(cls.project)],
+            capture_output=True, text=True, timeout=900)
+        if done.returncode != 0:
+            raise AssertionError(done.stdout + done.stderr)
+
+    def setUp(self):
+        isolate_git(self)
+
+    def session(self, case, *options):
+        command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
+                   "--fresh", "--timeout", "60", "--env", f"MUN_STOP_CASE={case}", *options]
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            command, capture_output=True, text=True, timeout=900)
+        try:
+            return json.loads(done.stdout), done.stderr
+        except ValueError:
+            self.fail(f"standard output is not one JSON value:\n{done.stdout}\n{done.stderr}")
+
+    def stopped(self, case):
+        record, log = self.session(case, "--stop-when", "ready")
+        self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
+                         (True, "stop", False), log)                    # never left to the console's kill
+        return record, log
+
+    def test_the_adapter_states_the_module_s_figures(self):
+        record, log = self.stopped("")
+        self.assertIn(f"deadline {int(self.DEADLINE * 1000)}, hold {int(self.HOLD * 1000)}, forced {self.FORCED}; "
+                      "requested false; handled true, bounded true", log)
+        self.assertIn("stop-probe: told; requested true", log)
+        self.assertEqual(log.count("stop-probe: told"), 1)
+        self.assertIn("stop-probe: leaving the tree", log)              # the nodes had their notifications
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertLess(record["stop"]["seconds_to_end"], self.HOLD)    # nothing held it
+
+    def test_a_hold_keeps_the_quit_until_its_release(self):
+        record, log = self.stopped("release")
+        self.assertLess(log.index("stop-probe: told"), log.index("stop-probe: released"))
+        self.assertLess(log.index("stop-probe: released"), log.index("stop-probe: leaving the tree"))
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertLess(record["stop"]["seconds_to_end"], self.HOLD)
+
+    def test_a_hold_never_released_ends_cleanly_when_its_time_is_over(self):
+        record, log = self.stopped("never-release")
+        self.assertNotIn("stop-probe: released", log)
+        self.assertIn("stop-probe: leaving the tree", log)
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        self.assertGreaterEqual(record["stop"]["seconds_to_end"], self.HOLD)
+        self.assertLess(record["stop"]["seconds_to_end"], self.DEADLINE)
+
+    def test_a_game_that_blocks_when_told_is_ended_at_the_bound_and_it_shows(self):
+        record, _ = self.stopped("blocked")
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
+        self.assertGreaterEqual(record["stop"]["seconds_to_end"], self.DEADLINE)
+        self.assertLess(record["stop"]["seconds_to_end"], self.KILL)
+
+    def test_a_game_that_never_hears_the_stop_is_ended_at_the_bound_too(self):
+        record, log = self.stopped("deaf")
+        self.assertNotIn("stop-probe: told", log)
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
+        self.assertGreaterEqual(record["stop"]["seconds_to_end"], self.DEADLINE)
+        self.assertLess(record["stop"]["seconds_to_end"], self.KILL)
+
+    def test_the_game_s_own_quit_keeps_its_status(self):
+        for case, status in (("quit-3", 3), ("tree-quit-4", 4)):
+            with self.subTest(case=case):
+                record, log = self.session(case)
+                self.assertFalse(record["stop"]["requested"])
+                self.assertEqual((record["result"], record["exit_code"]), ("failed", status))
+                self.assertIn("stop-probe: leaving the tree", log)
+
+    def test_a_quit_that_blocks_is_ended_at_the_bound(self):
+        # No stop and no time limit of the simulator's ends it (60 s): the module does, with its own status.
+        record, _ = self.session("quit-blocked")
+        self.assertFalse(record["stop"]["requested"])
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
+        self.assertLess(record["seconds"], 30)
+
 
 
 @needs(built())

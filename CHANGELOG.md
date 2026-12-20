@@ -24,6 +24,15 @@ the README's [status](README.md#status).
   a project with an export preset, and `mdk build` exports its pack with the
   pinned editor. A Godot 4 game needs a display server, so the sample names
   the beta profile below and no image of the game is made for it.
+- **Godot 4, how a game ends**: the engine module is the one handler of a
+  console's stop and bounds every end. 2.5 s after a stop or the game's
+  own `Mun.quit(status)`, a process still there is ended with status 70,
+  so a forced end is told apart from a clean one and comes before the
+  console's kill. `Mun.stop_requested`, `Mun.stop_hold()` and
+  `Mun.stop_release()` let a game finish a pending save first (1 s at
+  most). A module that cannot set up its handler or the bound says so at
+  start, and `Mun.stop_is_handled()` and `Mun.stop_is_bounded()` tell the
+  game.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 

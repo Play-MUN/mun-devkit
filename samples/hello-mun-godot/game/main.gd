@@ -86,7 +86,9 @@ func _save() -> void:
 	var data := {"count": saved_count, "saves": saves + 1}
 	_save_label.text = "SAVE: WRITING..."
 	print("hello-mun-godot: save requested: ", JSON.stringify(data))
+	Mun.stop_hold()   # a stop meanwhile waits for the console's answer, for a moment
 	var result: Dictionary = await Mun.save_write(data, SAVE_SCHEMA)
+	Mun.stop_release()
 	saving = false
 	if result["status"] == Mun.Status.OK:
 		saves += 1
@@ -103,7 +105,7 @@ func _save() -> void:
 
 func _quit(code: int = 0) -> void:
 	print("hello-mun-godot: exit ", code, "; count ", count, ", saves confirmed ", saves)
-	get_tree().quit(code)
+	Mun.quit(code)   # the scene tree's quit, with a bound on how long the end may take
 
 
 func _unhandled_input(event: InputEvent) -> void:

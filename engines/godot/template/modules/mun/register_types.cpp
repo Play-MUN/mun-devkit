@@ -3,16 +3,30 @@
 
 #include "register_types.h"
 
+#include "mun_session.h"
 #include "mun_stop.h"
+
+#include "core/config/engine.h"
+#include "core/object/class_db.h"
+
+static MunSession *session = nullptr;
 
 void initialize_mun_module(ModuleInitializationLevel p_level) {
     if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
-        mun_stop_install();
+        // Not for a script to make another: the one below is the session.
+        GDREGISTER_ABSTRACT_CLASS(MunSession);
+        session = memnew(MunSession);
+        Engine::get_singleton()->add_singleton(Engine::Singleton("MunSession", session));
+        mun_stop_install(&MunSession::told_to_stop);
     }
 }
 
 void uninitialize_mun_module(ModuleInitializationLevel p_level) {
     if (p_level == MODULE_INITIALIZATION_LEVEL_SCENE) {
+        // First the thread that would still call into the session.
         mun_stop_remove();
+        Engine::get_singleton()->remove_singleton("MunSession");
+        memdelete(session);
+        session = nullptr;
     }
 }
