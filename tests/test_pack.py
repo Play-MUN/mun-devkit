@@ -219,10 +219,32 @@ class Pack(Scratch):
     def test_the_menu_declared_is_the_menu_a_console_reads_with_every_label_whole(self):
         # Labels the card tool's `--menu ID:LABEL[:ICON]` could cut (MUN OS's tools/mun-card/README.md): a colon
         # of their own, a last word that names an icon, accents, a quote and a backslash; in the file's order.
-        target = self.declaring('\n[menu.extras]\nlabel = "Extras: más niveles"\n'
-                                '\n[menu.photos]\nlabel = "Photo: gallery"\n'
-                                '\n[menu.quotes]\nlabel = "Say \\"hi\\" \\\\ bye"\nicon = "settings"\n'
-                                '\n[menu.gallery]\nlabel = "Gallery"\nicon = "gallery"\n')
+        settings = ('\n[menu.extras]\nlabel = "Extras: más niveles"\n'
+                    '\n[menu.photos]\nlabel = "Photo: gallery"\n'
+                    '\n[menu.quotes]\nlabel = "Say \\"hi\\" \\\\ bye"\nicon = "settings"\n'
+                    '\n[menu.gallery]\nlabel = "Gallery"\nicon = "gallery"\n')
+        if not hasattr(osrepo.mun_card(MUN_OS).validate, "_menu"):
+            # dev.5 has only Play. Refuse the new declaration and leave the last good build untouched.
+            target = self.project_copy()
+            made = self.mdk("pack", "--project", str(target))
+            self.assertEqual(made.returncode, 0, made.stdout + made.stderr)
+            image = target / "build" / HELLO
+            record = target / "build" / "hello-mun.card.json"
+            previous = self.inspected(image)
+            self.assertTrue(previous["valid"])
+            before = record.read_bytes()
+            with (target / "mun-project.toml").open("a", encoding="utf-8") as description:
+                description.write(settings)
+            checked = self.mdk("check", "--project", str(target))
+            self.assertEqual(checked.returncode, 2, checked.stdout + checked.stderr)
+            self.assertIn("E-MENU", checked.stdout + checked.stderr)
+            refused = self.mdk("pack", "--project", str(target))
+            self.assertEqual(refused.returncode, 1, refused.stdout + refused.stderr)
+            self.assertIn("E-MENU", refused.stdout + refused.stderr)
+            self.assertEqual(self.inspected(image)["sha256"], previous["sha256"])
+            self.assertEqual(record.read_bytes(), before)
+            return
+        target = self.declaring(settings)
         wanted = [{"id": "extras", "label": "Extras: más niveles", "icon": None},
                   {"id": "photos", "label": "Photo: gallery", "icon": None},
                   {"id": "quotes", "label": 'Say "hi" \\ bye', "icon": "settings"},

@@ -18,7 +18,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import ROOT, SAMPLE, isolate_git, needs
+from support import HAS_MENU, ROOT, SAMPLE, isolate_git, needs, refused_for_its_menu
 
 from mdk import container
 from mdk.errors import MdkError
@@ -87,6 +87,14 @@ class Sample(unittest.TestCase):
         shutil.copytree(SAMPLE / "build" / "content", project / "build" / "content")
         with (project / "mun-project.toml").open("a", encoding="utf-8") as settings:
             settings.write('\n[menu.gallery]\nlabel = "Gallery"\nicon = "gallery"\n')
+        if not HAS_MENU:
+            # This MUN OS's consoles offer Play alone: the copy that declares an option runs no session,
+            # and the sample as it is, which declares none, is told it was started by Play.
+            refused_for_its_menu(self, project, "--container", "--env", "MUN_HELLO_HEADLESS=1",
+                                 "--env", "MUN_HELLO_SCRIPT=quit")
+            record, log = self.session("quit")
+            self.assertEqual(record["result"], "exited")
+            return self.assertIn("menu entry -\n", log)
         for options, said in (((), "menu entry -\n"), (("--menu-entry", "gallery"), "menu entry gallery\n")):
             with self.subTest(options=options):
                 record, log = self.session("quit", *options, project=project)
