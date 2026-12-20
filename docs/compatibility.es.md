@@ -30,7 +30,7 @@ Lo que obtiene un juego con cada uno:
 | Guardados por carpeta (`[saves]`) | sí | sí |
 | Profundidad, entradas y rutas del contenido comprobadas por `mdk check` | ese MUN OS no las declara, así que no se comprueban | comprobadas (`E-CONTENT-BOUNDS`) |
 | Comillas en el nombre de un archivo | se empaqueta | se empaqueta, y se relee nombre a nombre |
-| La pantalla frontal (`[front_display]`, experimental) | rechazada (`E-FRONT-DISPLAY`): esa versión no la tiene | se declara, se comprueba y se empaqueta ([más](front-display.es.md)); aún no se simula |
+| La pantalla frontal (`[front_display]`, experimental) | rechazada (`E-FRONT-DISPLAY`): esa versión no la tiene | se declara, se comprueba, se empaqueta y se simula ([más](front-display.es.md)); el panel simulado necesita Linux (`--container`) |
 
 Un paquete hecho con un MUN OS es para consolas que ejecutan ese o uno
 posterior. Un proyecto no está atado a uno: el mismo `mun-project.toml` se

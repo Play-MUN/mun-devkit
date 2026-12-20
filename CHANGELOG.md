@@ -140,8 +140,17 @@ the README's [status](README.md#status).
   (`E-FRONT-DISPLAY`): a console would ignore both without a word. The
   declaration is part of the game's edition. A project without the table
   is packed exactly as before, and v0.1.0-dev.5, which has no panel,
-  refuses one with it. `mdk sim` gives no panel yet and says so
-  ([docs/front-display.md](docs/front-display.md)).
+  refuses one with it ([docs/front-display.md](docs/front-display.md)).
+- `mdk sim` gives a game that declares the panel a simulated one, held by
+  the tests to MUN OS's own service message by message. `--front-display
+  DIR` writes the pictures the game sends as PNG files, with enlarged
+  copies, in a folder of each run's own inside the project
+  (`DIR/run-0001`, ...), and never removes or replaces a file; `--front-display-state` runs the session with the panel
+  `absent`, `busy`, `lost` or `asleep`; the run reports what the panel
+  took, what a console would have dropped and what can have been shown at
+  the panel's rate. It needs Linux (`--container` on macOS): elsewhere the
+  game runs without a panel and is told why, and asking for one is refused
+  (`E-SIM-FRONT-DISPLAY`).
 
 ### Simulator
 

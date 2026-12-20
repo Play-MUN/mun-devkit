@@ -34,9 +34,6 @@ from .errors import MdkError
 
 KEYS = {"api"}
 PAGE = "MUN OS's docs/front-display.md"
-# Said by `mdk sim` for a game that declares the panel, while the simulator has none to give it.
-NOT_SIMULATED = ("front display: the game declares {api}. mdk sim has no panel to give it yet: this session runs as "
-                 "on a console without one ({variable} absent), which a game must take in its stride.")
 
 
 def record() -> Dict[str, Any]:
