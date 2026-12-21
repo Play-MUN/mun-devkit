@@ -175,8 +175,10 @@ The first session above was a clean start on purpose. From now on:
 Without `--fresh` the simulated save storage (`build/sim-card`) keeps your save from
 one session to the next, as a console's does; `--fresh` empties it to start
 again. Without `MUN_HELLO_SCRIPT` nobody plays for you: the game runs until
-it leaves or you stop it (Ctrl-C), and in the build environment it has no
-window, so keep a list of steps while you work there. On a computer with no sound
+it leaves or you stop it (Ctrl-C). The simulator then stops it as a console
+does, with SIGTERM, and still gives the session's record. In the build
+environment the game has no window, so keep a list of steps while you work
+there. On a computer with no sound
 card, which is the case inside the build environment, the session gets a
 silent sound device and says so in one line.
 

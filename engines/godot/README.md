@@ -63,7 +63,7 @@ engines/godot/template/build.sh    # the Vulkan renderers; `build.sh gl` for Ope
 It leaves `mun-godot4` (or `mun-godot4-gl`) in `.local/godot/<version>/mun/`,
 with the engine's licence texts and a record of what was built. It is the
 release's own source archive, built for size without what a console game
-cannot use, with four things added:
+cannot use, with five things added:
 
 - **The game's pack taken from the card's content.** A console starts the
   entry with no arguments. Started that way in a session, this build is
@@ -81,6 +81,14 @@ cannot use, with four things added:
   proposed to the engine (godotengine/godot#123946) and goes when a release
   carries it. In the simulator, under its display server, the sample was
   stopped four times and quit four times in a row, each ending with status 0.
+- **The shaders it compiles kept between sessions.** Stock Godot keeps
+  them in `user://shader_cache`, which on a console is in the session's
+  home and goes when the session ends. When the console names a cache for
+  the game in `XDG_CACHE_HOME`, this build keeps them in its `godot`
+  folder, so a start after the first loads them instead of compiling them
+  again (`template/modules/mun/mun_cache.cpp`). Without `XDG_CACHE_HOME`
+  the engine keeps `user://`; one it cannot use is said on standard error,
+  in a line beginning `mun:`, and the engine keeps `user://` too.
 - **The front display's client** (`client/c/mun_display.c`, and `mun.c`
   for the names of its statuses, compiled into the module as they are):
   the engine class `MunFrontDisplay`, which the adapter gives scripts
@@ -270,6 +278,24 @@ The simulator gives the session a display server of its own, as a console
 would, and the second line leaves the server's picture of the screen in
 `build/screen.png`.
 
+It also gives the game a cache of its own, `build/sim-cache/<card id>`,
+kept from one run to the next: the second run loads the shaders the first
+compiled. `--fresh` gives up the save and keeps the cache; remove the
+folder to start without one. If that folder cannot be used (a file in its
+place or in the place of a folder above it, or a folder you cannot write
+to), the session says so, leaves what is there as it was and gives the game
+a cache of its own that goes with the session.
+
+### Caches are not saves
+
+A cache holds what the game can make again: the engine's compiled shaders,
+the graphics driver's own. The console may empty it before any launch, and
+nothing in it is backed up or kept with the game. A game must start, more
+slowly, with it empty. What the player must find again goes through the
+console's save service (the adapter's `save_write()`), never into the
+cache or `user://`: on a console `user://` is in the session's home and
+goes when the session ends.
+
 The editor keeps its own state in `game/.godot/` (its caches, and after an
 export the export's credentials). It belongs to one computer: the sample
 and a project made by `mdk new` leave it out of Git, and `mdk new` does not
@@ -290,6 +316,13 @@ game.
   `mdk sim --container --libraries` lists what a run did load and what of
   it the profile does not promise. With the headless display used in the
   simulator the list is short and says little about a console.
+- **The cache.** The beta profile gives a game a cache kept between its
+  sessions, one per game and edition on a console, bounded in size and
+  dropped when the system changes; the simulator keeps one per game and
+  bounds nothing. The engine's pipeline cache (`user://vulkan`) is not
+  moved into it yet: whether it gains anything beside the graphics driver's
+  own cache, which Mesa keeps in `XDG_CACHE_HOME` by itself, is to be
+  measured on a console first.
 - **A real display, a GPU, sound and a controller**: not tried here. The
   simulator's display server has no screen and its Vulkan device is
   software.

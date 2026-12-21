@@ -180,8 +180,10 @@ La primera sesión de arriba partía de cero a propósito. A partir de ahora:
 Sin `--fresh`, el almacenamiento simulado de partidas (`build/sim-card`) conserva tu partida de
 una sesión a la siguiente, como el de una consola; `--fresh` lo vacía para
 empezar de nuevo. Sin `MUN_HELLO_SCRIPT` nadie juega por ti: el juego sigue
-hasta que sale o lo detienes (Ctrl-C), y en el entorno de compilación no
-tiene ventana, así que conserva una lista de pasos mientras trabajes ahí. En un ordenador sin
+hasta que sale o lo detienes (Ctrl-C). El simulador lo detiene entonces como
+una consola, con SIGTERM, y da igualmente el registro de la sesión. En el
+entorno de compilación el juego no tiene ventana, así que conserva una lista
+de pasos mientras trabajes ahí. En un ordenador sin
 tarjeta de sonido, que es el caso dentro del entorno de compilación, la
 sesión recibe un dispositivo de sonido silencioso y lo dice en una línea.
 

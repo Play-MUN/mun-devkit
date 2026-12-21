@@ -124,9 +124,9 @@ class ExitStatuses(unittest.TestCase):
             [sys.executable, str(ROOT / "mdk"), "sim", "--help"], capture_output=True, text=True, timeout=60)
         self.assertEqual(done.returncode, 0, done.stderr)
         help_says = " ".join(done.stdout.split("exit status:")[1].split())
-        in_help = set(re.findall(r"(?:^|; )(\d) ", help_says))
+        in_help = set(re.findall(r"(?:^|; )(\d|128 \+ N) ", help_says))
         page = (ROOT / "docs" / "errors.md").read_text(encoding="utf-8").split("## How `mdk sim` ends")[1]
-        in_page = set(re.findall(r"^\| (\d) \|", page, re.MULTILINE))
+        in_page = set(re.findall(r"^\| (\d|128 \+ N) \|", page, re.MULTILINE))
         self.assertEqual(in_help, in_page)
         self.assertGreaterEqual(len(in_page), 4)  # success, not run, the game's failure, the simulator's
 

@@ -210,9 +210,11 @@ class WithAPanel(unittest.TestCase):
 
     def test_pictures_sent_faster_than_the_panel_takes_them_are_dropped_and_the_panel_stays(self):
         seen = self.case("flood")
-        (_, flood, after) = seen["lines"]
+        (_, flood, waited, after) = seen["lines"]
         counts = {name: int(value) for name, value in flood[2].items()}
         self.assertEqual((counts["ok"] + counts["busy"], counts["unavailable"], counts["other"]), (200, 0, 0))
+        # Once the panel has taken every picture handed over, the next one finds room: never a race.
+        self.assertEqual((seen["taken_all"], waited[:2]), (True, ["after", "done"]))
         self.assertEqual(after[1], "ok")
         self.assertEqual(seen["record"]["frames"]["received"], counts["ok"] + 1)   # what was handed over arrived
 

@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import osrepo
+from . import interrupt, osrepo
 from .errors import MdkError
 
 DOCKERFILE = osrepo.DEVKIT_ROOT / "tools" / "env" / "Dockerfile"
@@ -86,7 +86,14 @@ def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str
     network, as the calling user.
 
     With `tee`, what it prints (both streams, as one) is shown as it comes
-    and also returned in `stdout`."""
+    and also returned in `stdout`.
+
+    Without it, the container runtime runs in a session of its own, so the
+    terminal's Ctrl-C reaches mdk alone: mdk hands that signal (or SIGTERM,
+    or SIGHUP) to it once, it passes it on to what runs in the container,
+    and mdk goes on waiting for the end. A session simulated there is
+    stopped as a console stops a game and its record is still given
+    (interrupt.py)."""
     require_image()
     command = [docker(), "run", "--rm", "--init", "--platform", PLATFORM, "--network", "none",
                "--user", f"{os.getuid()}:{os.getgid()}",
@@ -104,8 +111,12 @@ def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str
         command += ["-e", f"{name}={value}"]
     command += [image_tag(), *argv]
     if not tee:
-        return subprocess.run(  # nosec B603: docker by its full path, no shell; inside runs the developer's own build or game: the purpose
-            command, check=False, capture_output=capture, text=capture)
+        piped = subprocess.PIPE if capture else None
+        with subprocess.Popen(  # nosec B603: docker by its full path, no shell; inside runs the developer's own build or game: the purpose
+                command, stdout=piped, stderr=piped, text=capture, start_new_session=True) as process, \
+                interrupt.Taken(process.send_signal):
+            out, err = process.communicate()
+        return subprocess.CompletedProcess(command, process.returncode, out, err)
     lines: List[str] = []
     with subprocess.Popen(  # nosec B603: the same command as above, its output read as it comes
             command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, errors="replace") as process:

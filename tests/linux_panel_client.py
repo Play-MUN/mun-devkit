@@ -55,8 +55,8 @@ def compiled(holder):
 
 def run(program, steps, path=None, at=None):
     """The program's lines for `steps`, as [step, status, {name: value}]. `at` is (step, action): the
-    action is taken once the program has said that step is done, and before it does the next one that
-    waits for it (`after:FILE`)."""
+    action is given that step's line once the program has said it is done, and is taken before the
+    program does the next step that waits for it (`after:FILE`)."""
     environment = {"PATH": os.environ.get("PATH", "")}
     if path is not None:
         environment["MUN_DISPLAY_SOCKET"] = str(path)
@@ -67,7 +67,7 @@ def run(program, steps, path=None, at=None):
         step, status, *fields = line.split()
         lines.append([step, status, dict(field.split("=", 1) for field in fields)])
         if at and step == at[0]:
-            at[1]()
+            at[1](lines[-1])
             at = None
     game.wait(timeout=60)
     return {"lines": lines, "returncode": game.returncode, "stderr": game.stderr.read()}
@@ -121,9 +121,28 @@ def with_the_service(holder, program):
     return {"case": "service", **seen, "events": player.events, "refused": refused, "rate": games.FPS}
 
 
+class Watched(frontpanel.Panel):
+    """The simulator's panel, saying each time it takes a picture, so that a test can wait for the
+    panel to have taken what the program handed over instead of for time to pass."""
+
+    def __init__(self, *args, **kwargs):
+        self.taking = threading.Condition()     # before the serving thread starts, in Panel's own __init__
+        super().__init__(*args, **kwargs)
+
+    def _frame(self, frame, expiry, now):
+        super()._frame(frame, expiry, now)
+        with self.taking:
+            self.taking.notify_all()
+
+    def took(self, count, within):
+        """Whether the panel has taken `count` pictures, waiting at most `within` seconds for them."""
+        with self.taking:
+            return self.taking.wait_for(lambda: self.counts["received"] >= count, within)
+
+
 def with_the_simulator(holder, program, case, steps, state="present", pictures=None, at=None):
-    panel = frontpanel.Panel(holder / f"{case}.sock", state, pictures)
-    seen = run(program, steps, panel.path, (at[0], lambda: at[1](panel)) if at else None)
+    panel = Watched(holder / f"{case}.sock", state, pictures)
+    seen = run(program, steps, panel.path, (at[0], lambda line: at[1](panel, line)) if at else None)
     panel.finish()
     record = panel.record(panel.since())
     panel.close()
@@ -169,12 +188,28 @@ def lost(holder, program):
     """The panel goes once the program has shown a picture, and the program goes on once it has."""
     gone = holder / "gone"
 
-    def lose(panel):
+    def lose(panel, _line):
         panel.lose()
         gone.touch()
     return with_the_simulator(holder, program, "lost",
                               ["open", "show:1:1000", f"after:{gone}", "show:1:1000", "show:1:1000", "clear", "rate",
                                "close", "open", "close"], at=("show:1:1000", lose))
+
+
+def flood(holder, program):
+    """Pictures sent faster than the panel takes them, then one more once the panel has taken every
+    picture the program handed over: with nothing left in the socket, that one must be taken too,
+    whichever of the program and the panel's thread ran first. Waiting longer than `within` is a
+    failure, said in the result."""
+    taken, said = holder / "taken", {}
+    within = 30                                         # the program's own bound on after:FILE
+
+    def until_taken(panel, line):
+        said["taken_all"] = panel.took(int(line[2]["ok"]), within)
+        taken.touch()
+    seen = with_the_simulator(holder, program, "flood", ["open", "flood:200", f"after:{taken}", "show:1:1000"],
+                              at=("flood:200", until_taken))
+    return {**seen, **said}
 
 
 def main():
@@ -195,7 +230,7 @@ def main():
         lambda: with_the_simulator(holder, program, "busy", ["open", "rate", "flood:3000", "clear", "rate"], "busy"),
         lambda: with_the_simulator(holder, program, "asleep", ["open", "show:1:1000", "clear"], "asleep"),
         lambda: lost(holder, program),
-        lambda: with_the_simulator(holder, program, "flood", ["open", "flood:200", "show:1:1000"]),
+        lambda: flood(holder, program),
         lambda: {"case": "no variable", **run(program, ["open", "show:1:1000", "clear", "rate", "close", "nothing"])},
         lambda: {"case": "nothing there", **run(program, ["open", "show:1:1000"], holder / "nowhere.sock")},
         lambda: {"case": "a long path", **run(program, ["open"], holder / ("x" * 200))},

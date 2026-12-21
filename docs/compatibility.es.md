@@ -61,13 +61,13 @@ establecer una consola:
 | La declaración (`[front_display]`) se juzga con la regla de MUN OS, se empaqueta y se lee de vuelta del paquete | sí | cualquier ordenador, con las herramientas de MUN OS |
 | El panel simulado acepta y descarta cada mensaje como el servicio de pantalla de MUN OS, y responde igual | sí | el entorno SDK (Linux), contra el código del propio servicio |
 | El cliente en C entrega al servicio y al panel simulado las imágenes que recibió, sin panel, con uno ocupado, uno que desaparece, uno en reposo, y con una respuesta errónea o tardía | sí | el entorno SDK, compilado con los sanitizadores de direcciones y de comportamiento indefinido |
-| `samples/panel-ramp` y `samples/panel-sonar` en sesiones con el panel presente, ausente, ocupado y en reposo, y la rampa con el panel perdido | sí | `mdk sim --container` |
+| `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` y `samples/panel-terminal` en sesiones con el panel presente, ausente, ocupado y en reposo; la rampa con el panel perdido, y la cerradura y la terminal con el panel perdido a mitad de partida | sí | `mdk sim --container` |
 | El adaptador de Godot 4: el cliente dentro de la compilación del motor para MUN, sus imágenes tal como las recibe el panel, sus rechazos, un panel borrado y uno cerrado, uno ocupado, y un juego sin panel | sí | `mdk sim --container`, la compilación de Godot 4 para MUN con su pantalla sin cabeza |
-| Las reglas del sonar (`make test`) | sí | cualquier ordenador |
-| El dibujo del sonar en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual | fuera de las comprobaciones |
+| Las reglas del sonar, la cerradura y la terminal (`make test`) | sí | cualquier ordenador |
+| El dibujo del sonar, la cerradura y la terminal en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual | fuera de las comprobaciones |
 | Una imagen en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad | no | hace falta una consola |
 | El servicio de pantalla tal como lo ejecuta la consola: su propio usuario, su comprobación de quién se conecta, su reinicio en mitad de una sesión | no | hace falta una consola |
-| Los botones de un mando llegando al sonar, y su pantalla principal en un televisor | no | hace falta una consola |
+| Los botones y la palanca de un mando, y una pérdida de foco, llegando a las escenas; su pantalla principal en un televisor | no | hace falta una consola |
 
 Así, un juego que supera todo lo anterior habla el protocolo del panel
 tal como lo lee el código de MUN OS y se juega igual sin el panel. Si sus

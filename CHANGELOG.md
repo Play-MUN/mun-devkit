@@ -45,6 +45,11 @@ the README's [status](README.md#status).
   game.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
+- **Godot 4, the shaders it compiles kept between sessions**: when the
+  console names a cache for the game in `XDG_CACHE_HOME`, the MUN build
+  keeps its shader cache in its `godot` folder, so a later start loads
+  what an earlier one compiled; without it, `user://` as before. A cache
+  it cannot use is said at start. The pipeline cache stays in `user://`.
 
 ### Starting a project
 
@@ -209,6 +214,17 @@ the README's [status](README.md#status).
   steps and plays the same with no panel. Its rules have their own test
   (`make test`); its drawing on the main screen has not been tried on a
   console yet.
+- `samples/panel-lock` and `samples/panel-terminal`: two scenes the
+  player answers with the pad. A lock to pick, which opens once and
+  turns the next lock only for a new press, lets go when the game loses
+  the player, and can be turned with a press instead of a hold and aimed
+  slower; and a terminal of eight words whose guesses are scored by the
+  letters in place, where a word tried again costs nothing and four
+  different wrong ones lock it. Each has its rules' own test
+  (`make test`), plays in the console's language (`MUN_LANGUAGE`, English
+  without it) or in the one a check chooses, and goes on on the main
+  screen when the panel goes mid-play; their drawing on the main screen
+  has not been tried on a console yet.
 - `docs/compatibility.md` says what the checks establish about the front
   display and what only a console can show.
 
@@ -229,6 +245,18 @@ the README's [status](README.md#status).
 - A temporary folder whose path is too long for the session's save socket
   is said as an error with what to do (`E-SIM-TEMPORARY`), where `mdk sim`
   ended in a traceback.
+- **Ctrl-C stops the game as a console does.** The game and the session's
+  display server run in a session of their own, as a console starts a
+  game, so the terminal's Ctrl-C reaches `mdk` alone. It stops the game
+  with SIGTERM, and SIGKILL after the 3 s grace period, still gives the
+  record (`stop.reason` `interrupted`, `stop.interrupt` the signal) and
+  ends with 128 + the signal's number (130). SIGTERM sent to `mdk` and a
+  terminal closed under it are taken the same way. Stopped before the game
+  starts, no session is run and the save is as it was (`E-INTERRUPTED`).
+  With `--container` the signal is passed to the simulator inside and the
+  record comes out. Until now `mdk sim` ended in a traceback with no
+  record, and with `--container` an interrupt sent to `mdk` alone left the
+  container running.
 - `--stop-when ready` stops a session once the game has created the file
   named in `MUN_SIM_READY_FILE`.
 - A game that said it was ready just as the simulator looked could be
@@ -245,6 +273,10 @@ the README's [status](README.md#status).
 - A profile with a display server gets one (Weston, with no screen), and
   `--screenshot FILE` writes the server's own picture once the game says it
   is ready.
+- A game of a profile with a display server has a cache of its own,
+  `build/sim-cache/<card id>` in `XDG_CACHE_HOME`, kept from one run to the
+  next and through `--fresh`, which gives up the save only. Until now each
+  session had one that went with it.
 - A computer with no sound card gives the session a silent sound device.
 - Directory saves: the card's save is checked and written into the game's
   directory before it starts, and the directory is copied to the card once,

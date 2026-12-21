@@ -97,6 +97,7 @@ fails if `mdk` can say a code that is not here.
 | `E-SIM-NOT-DONE` | The game or its display server stopped before the simulator could trigger `--lose-display`, or the game ended before it said it was ready and the front display's state `lost` could not be applied. This can also happen during a screenshot after the game signals readiness. The game's own result is kept, and `mdk sim` ends with status 4, or with 3 if the game failed |
 | `E-SIM-SCREENSHOT` | `--screenshot` cannot be met: it names a folder or a file in something that is not one, the profile has no display server, or the picture was not taken (the game ended before it said it was ready, the tool failed, wrote something that is not a whole PNG, or did not answer). A destination refused before the session ends `mdk sim` with status 1; a picture not taken ends it with 4. Either way the file named is left as it was |
 | `E-START` | The game could not be started |
+| `E-INTERRUPTED` | `mdk` was stopped (Ctrl-C, SIGTERM sent to it, or the terminal closed under it) before the game started: no session was run, and the save is as it was, with `--fresh` too. `mdk` ends with 128 + the signal's number (130 for Ctrl-C). Stopped once the game runs, it is not an error: the game is stopped as a console stops it, and the record says so (`stop.reason` `interrupted`) |
 | `W-LIB-UNPLACED` | With `mdk sim --libraries`: the game loaded a library whose owning package `mdk` could not verify in the SDK environment: none owns it (one of the game's own, or one from a path of its own), or the loader named it by a relative path, which is not matched by name. `mdk` cannot say whether a console has it |
 | `W-LIB-LOADED` | With `mdk sim --libraries`: while it ran, the game loaded a library the profile does not promise. It was found only because the SDK environment has more in it than a console |
 
@@ -107,12 +108,14 @@ fails if `mdk` can say a code that is not here.
 | 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done |
 | 1 | The session was not run: a project, an option or a destination was refused before the game started (one of the errors above), or the simulator itself could not start |
 | 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3 |
+| 128 + N | A person stopped the run; N is the signal (130 for Ctrl-C, 143 for SIGTERM, 129 for a closed terminal). The game, which runs in a session of its own as on a console, is stopped as a console stops it (SIGTERM, then SIGKILL after the grace period), and the record is given, `stop.interrupt` naming the signal. Before the game starts nothing is run (`E-INTERRUPTED`). This comes before 3 and 4 |
 | 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, the simulator could not trigger the requested display loss, could not tell that every process of the game ended (`E-SIM-PROCESSES`) or did not see the save service stop (`E-SIM-SAVE-SERVICE`), or the files of a game with directory saves were not copied (`E-SIM-NOT-SAVED`) |
 
 `mdk sim --json` gives each of these apart. Standard output is that one
-JSON value, or nothing when no session was run (status 1; the error is on
-standard error): `result` and `exit_code` or `signal` are the game's own; `stop`
-says whether and why it was stopped (`stop`, `timeout`, `display_lost`);
+JSON value, or nothing when no session was run (status 1, or 128 + N when
+it was interrupted; the error is on standard error): `result` and `exit_code` or `signal` are the game's own; `stop`
+says whether and why it was stopped (`stop`, `timeout`, `display_lost`,
+`interrupted`, with the signal that stopped `mdk` in `interrupt`);
 `display.lost` says whether the display server was lost;
 `display.loss` (`requested`, `triggered`) and `display.screenshot` (`file`,
 `taken`, `reason`) say what was asked of the simulator and whether it was

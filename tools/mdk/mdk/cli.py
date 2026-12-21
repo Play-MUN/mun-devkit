@@ -23,12 +23,13 @@ import contextlib
 import json
 import os
 import shutil
+import signal
 import subprocess  # nosec B404: only names CalledProcessError, a failed tool's error; this module starts nothing
 import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, checks, container, dirsaves, frontdisplay, frontpanel, menu, new, osrepo, pack, project, sim
+from . import __version__, checks, container, dirsaves, frontdisplay, frontpanel, interrupt, menu, new, osrepo, pack, project, sim
 from .errors import MdkError
 
 
@@ -257,7 +258,9 @@ def cmd_sim(args) -> int:
                         lose_display=args.lose_display, menu_entry=entry, panel=panel,
                         panel_state=args.front_display_state,
                         panel_pictures=(found.directory / args.front_display) if args.front_display else None,
-                        panel_within=found.directory, mun_os=mun_os)
+                        panel_within=found.directory, mun_os=mun_os,
+                        # Beside the card's folder, never in it: --fresh gives up the saves, not the cache.
+                        cache=found.output / "sim-cache" / found.card["id"])
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     # --fresh is the simulator's to carry out, once nothing else can refuse the session.
@@ -311,7 +314,9 @@ def parser() -> argparse.ArgumentParser:
                 "4 the game ended well but its display server was lost, a picture or a loss of the display "
                 "that was asked for was not done, the simulator could not tell that every process of the game "
                 "ended or did not see the save service stop, or the files of a game with directory saves were "
-                "not copied (docs/errors.md)")
+                "not copied; "
+                "128 + N a person stopped the run with signal N (130 for Ctrl-C): the game was stopped as a "
+                "console stops it and the record given, or, before it started, nothing was run (docs/errors.md)")
     p.add_argument("--container", action="store_true",
                    help="run inside the SDK environment (for an AArch64 Linux build on another host)")
     p.add_argument("--stop-after", type=float, metavar="SECONDS",
@@ -365,9 +370,16 @@ def main(argv: Optional[List[str]] = None) -> int:
         return 64
     try:
         return args.function(args)
+    except interrupt.Interrupted as exc:
+        print(exc.render(), file=sys.stderr)
+        return exc.status
     except MdkError as exc:
         print(exc.render(), file=sys.stderr)
         return 1
+    except KeyboardInterrupt:
+        # Ctrl-C anywhere else: what was under way stops, and a person reads one line, not a traceback.
+        print("E-INTERRUPTED  Stopped (SIGINT).", file=sys.stderr)
+        return interrupt.status(signal.SIGINT)
     except subprocess.CalledProcessError as exc:
         print(f"E-TOOL  {exc}", file=sys.stderr)
         return 1
