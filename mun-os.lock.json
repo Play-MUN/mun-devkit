@@ -7,6 +7,7 @@
     "tools/mun-card": "357755cf9983d50ec37c3d503f9c47434dd29de0"
   },
   "files_sha256": {
-    "services/mun-launchd/deploy/runtime-linux-arm64-gl-v0.packages": "4b3673611aace4973d057d30cdb32643e353eb734390cd601c4817f8342513db"
+    "services/mun-launchd/deploy/runtime-linux-arm64-gl-v0.packages": "4b3673611aace4973d057d30cdb32643e353eb734390cd601c4817f8342513db",
+    "services/mun-launchd/launchd.py": "97fc3a5a03ae28e369004fc970f19ddbd174d9f65bd1b09bca99278e7a352e70"
   }
 }

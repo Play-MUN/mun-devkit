@@ -28,7 +28,7 @@ import subprocess  # nosec B404: runs git as a developer would
 import unittest
 
 from godot3 import LOCAL, OFF_SCREEN, PIN, PIN_FILE, PROJECT, Sessions, environment
-from support import HAS_MENU, ROOT, needs, refused_for_its_menu
+from support import HAS_MENU, LANGUAGE_KEPT, ROOT, language_probe, language_wanted, needs, refused_for_its_menu
 
 GIT = shutil.which("git")
 ENGINES = {kind: LOCAL / f"frt_{PIN['frt']}_arm64_{kind}" for kind in ("release", "debug")}
@@ -92,7 +92,7 @@ class Godot3Probe(Sessions):
         record, log = self.session("up up quit", "--display", "1280x720", build=build)
         self.assertIn(f"engine {PIN['godot']} (frt)", log)
         self.assertIn("in a MUN session; card mun.hellogodotthree, version 0.1.0, profile linux-arm64-gl-v0, "
-                      "display 1280x720, menu entry -;", log)
+                      "display 1280x720, menu entry -, language -;", log)
         self.assertIn("restore: no_save (count 0, saves 0)", log)
         self.assertIn("exit 0; count 2, saves confirmed 0", log)
         self.assertNotIn("ERROR", log)
@@ -106,9 +106,20 @@ class Godot3Probe(Sessions):
                 settings.write('[menu.gallery]\nlabel = "Gallery"\n')
             return refused_for_its_menu(self, self.project, "--container", *OFF_SCREEN, "--env", "MUN_HELLO_SCRIPT=quit")
         record, log = self.session("quit", "--menu-entry", "gallery", menu='[menu.gallery]\nlabel = "Gallery"\n')
-        self.assertIn(", menu entry gallery;", log)
+        self.assertIn(", menu entry gallery, language -;", log)
         self.assertNotIn("ERROR", log)
         self.assertEqual((record["result"], record["menu_entry"]), ("exited", "gallery"))
+
+    def test_only_a_code_of_two_letters_told_in_a_session_is_kept(self):
+        # The sample's scene script replaced by tests/godot-language/main.gd, which gives a fresh adapter each value.
+        (self.project / "mun-project.toml").write_text(PROJECT + 'entry = "run.sh"\n')
+        (self.project / "run.sh").write_text(RUN.format(release=PIN["frt"], file=ENGINES["debug"].name).replace(
+            "exec ", 'cp /opt/mun-devkit/tests/godot-language/main.gd "$HOME/project/main.gd"\nexec ', 1))
+        (self.project / "run.sh").chmod(0o755)
+        record, log = self.simulate("--env", "PROBE_TOLD=" + "|".join(LANGUAGE_KEPT))
+        self.assertEqual(record["result"], "exited", log)
+        self.assertNotIn("ERROR", log)
+        self.assertEqual(language_probe(log), language_wanted())
 
     def test_the_save_on_the_card_is_restored(self):
         self.card_holds(json.dumps({"format": "mun-save/1", "schema": 1, "payload": {"count": 41, "saves": 7}}))
