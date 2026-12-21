@@ -1052,7 +1052,9 @@ class _Session:
               when_ready: Optional[Callable[[], Any]]) -> Dict[str, Any]:
         """Wait for the game to end, stopping it as `policy` says. `when_ready`
         is called once, when the game has said it is ready (the file is looked
-        for every 20 ms while the game runs) and before any stop.
+        for every 20 ms while the game runs) and before any stop. One look a
+        round serves both: a stop at that word (`--stop-when ready`) never
+        comes without what the word asks for, whenever in a round it came.
 
         A session's display server is watched while the game runs. If it is
         lost, the session is over whatever the game goes on doing: the game is
@@ -1065,11 +1067,14 @@ class _Session:
         limit = None if policy.timeout is None else self.started + policy.timeout
         while process.poll() is None:
             now = time.monotonic()
-            if when_ready is not None and STOP_STATES["ready"](gate, ready):
+            said = STOP_STATES["ready"](gate, ready)
+            if when_ready is not None and said:
                 when_ready()
                 when_ready = None
+            # Looked at a second time, a word said meanwhile would stop the game before its picture.
+            at_stop = said if policy.when == "ready" else reached(gate, ready)
             reason = "display_lost" if compositor is not None and not compositor.alive() else \
-                     "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
+                     "stop" if (deadline is not None and now >= deadline) or at_stop else \
                      "timeout" if limit is not None and now >= limit else None
             if reason is None:
                 time.sleep(0.02)
