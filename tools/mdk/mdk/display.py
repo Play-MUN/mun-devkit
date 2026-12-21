@@ -223,6 +223,9 @@ def start(runtime: Path, mode: str, clock: Callable[[], float] = time.monotonic)
             stdout=log,
             stderr=subprocess.STDOUT,
             env={"XDG_RUNTIME_DIR": str(runtime), "HOME": str(runtime), "PATH": "/usr/local/bin:/usr/bin:/bin"},
+            # As the game: the terminal's Ctrl-C is mdk's to act on, and the display server is stopped
+            # once the session is over, not under a game that is still being stopped.
+            start_new_session=True,
         )
     compositor = Compositor(process, runtime)
     until = clock() + START_PATIENCE
