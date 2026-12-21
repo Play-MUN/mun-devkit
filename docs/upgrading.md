@@ -189,7 +189,8 @@ a new version to publish, and not between two copies of one release.
   another one; the earlier stays under its own name.
 - **On a console, a game of the library** has its saves by edition: a
   package of another edition starts without them, and the earlier
-  edition's stay with it. MUN OS does not move saves between editions
+  edition's stay with it: putting the earlier package back finds them
+  again. MUN OS does not move saves between editions
   ([its library page](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/library.md#saves)).
 - **On a whole card, or an image put in the virtual console,** the save is
   inside the image. **Copying a new package over it destroys the save.**
@@ -230,5 +231,9 @@ played and saved with its own revision, moved to this one, built, checked,
 packed (the Godot 4 ones cannot be yet) and played again with its save,
 except the Godot 4 project of 16 December, which was only played after the
 move; five of them were then taken back. The files of each project outside `build/` were the same bytes
-throughout. All of it on macOS with Apple Silicon, in the simulator:
-nothing here was seen on a console.
+throughout. That was on macOS with Apple Silicon, in the simulator.
+
+The saves of two editions of a game in the library were tried in the
+virtual console of MUN OS v0.1.0-dev.6: the new one started without saves,
+and the earlier one, put back, found its own. Nothing here was seen on a
+console.

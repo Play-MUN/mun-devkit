@@ -193,8 +193,8 @@ a publicar una versión nueva, y no entre dos copias de una misma entrega.
   empieza otra; la anterior se queda con su propio nombre.
 - **En una consola, un juego de la biblioteca** tiene sus partidas por
   edición: un paquete de otra edición empieza sin ellas, y las de la
-  edición anterior se quedan con ella. MUN OS no traslada partidas entre
-  ediciones
+  edición anterior se quedan con ella: al volver a poner el paquete
+  anterior, las encuentra. MUN OS no traslada partidas entre ediciones
   ([su página de la biblioteca](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/library.md#saves)).
 - **En una tarjeta entera, o en una imagen puesta en la consola virtual,**
   la partida está dentro de la imagen. **Copiar un paquete nuevo encima
@@ -238,5 +238,9 @@ esta, se compiló, se comprobó, se empaquetó (los de Godot 4 aún no se pueden
 se jugó otra vez con su partida, salvo el de Godot 4 del 16 de diciembre, que solo se jugó después
 del cambio; cinco de ellos se devolvieron luego a su revisión. Los archivos
 de cada proyecto fuera de `build/` fueron los mismos bytes en todo momento.
-Todo en macOS con Apple Silicon y en el simulador: nada de esto se ha visto
-en una consola.
+Eso se hizo en macOS con Apple Silicon y en el simulador.
+
+Las partidas de dos ediciones de un juego de la biblioteca se probaron en
+la consola virtual de MUN OS v0.1.0-dev.6: la nueva empezó sin partidas, y
+la anterior, puesta de nuevo, encontró la suya. Nada de esto se ha visto en
+una consola.
