@@ -644,9 +644,12 @@ READY_VARIABLE = "MUN_SIM_READY_FILE"
 # simulator's own variable above. A run may add variables of the game's (--env), never one of these:
 # a game that passes with a card ID, a home or a socket the run invented has shown nothing about a
 # console, which gives it no say in them. Those a session of this kind leaves absent are kept absent.
+# MUN_LANGUAGE is the console's language, which MUN OS tells games under that name from a revision
+# after the one this devkit is pinned to: a run that set it would pass its own language off as the
+# console's, so it is kept absent here too.
 SESSION_VARIABLES = ("MUN_CARD_ID", "MUN_CONTENT_VERSION", "MUN_SESSION", "MUN_RUNTIME_PROFILE", "MUN_CONTENT_DIR",
                      "MUN_SAVE_FILE", "MUN_SAVE_SOCKET", "MUN_DISPLAY_MODE", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET",
-                     "HOME", READY_VARIABLE)
+                     "MUN_LANGUAGE", "HOME", READY_VARIABLE)
 # The option that chooses what the console would set, where the simulator has one.
 SESSION_OPTIONS = {"MUN_DISPLAY_MODE": "--display WIDTHxHEIGHT", "MUN_MENU_ENTRY": "--menu-entry ID"}
 

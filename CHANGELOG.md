@@ -202,6 +202,11 @@ the README's [status](README.md#status).
   until now a run could replace one, and a game could pass with a session
   no console would give it. A game's variables pass as before, whatever
   their names (`MUN_HELLO_SCRIPT`).
+- `MUN_LANGUAGE`, the console's language as MUN OS tells it to games, is
+  the session's too: `--env MUN_LANGUAGE=...` is refused with
+  `E-SIM-ENV`, so a run cannot pass a language of its own off as the
+  console's. The MUN OS revision the devkit is pinned to does not set it
+  yet, and neither does the simulator.
 - A temporary folder whose path is too long for the session's save socket
   is said as an error with what to do (`E-SIM-TEMPORARY`), where `mdk sim`
   ended in a traceback.
