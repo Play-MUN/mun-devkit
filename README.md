@@ -18,7 +18,7 @@ one the console's code has already read.
 
 These pages call a game by its title, and the file it reaches a console in
 by what it is: the game package `build/NAME.mun` that `mdk pack` writes
-with a MUN OS that reads them, as v0.1.0-dev.6, the revision this devkit is
+with a MUN OS that reads them, as v0.1.0-dev.6, the release this devkit is
 checked against, does; with v0.1.0-dev.5, the disk image `build/NAME.img`.
 The format keeps its technical
 names as MUN OS spells them: a manifest's `[card]` table, `MUN_CARD_ID`, the
@@ -34,15 +34,15 @@ repositories:
 | | |
 | --- | --- |
 | [MUN OS](https://github.com/Play-MUN/mun-os) | The console's open operating system. It runs on your computer in QEMU, and a game packed with the devkit runs in it |
-| [Running a game](https://github.com/Play-MUN/mun-os/blob/dev/docs/runtime.md) | The session a game gets: its runtime profile, its environment, how it ends |
-| [Saves](https://github.com/Play-MUN/mun-os/blob/dev/docs/saves.md) | What a save is, the service that writes it and every code it answers with |
-| [The game's image](https://github.com/Play-MUN/mun-os/blob/dev/docs/game-cards.md) | Its format, its manifest and the tool that makes it (`mun-card`) |
-| [The library](https://github.com/Play-MUN/mun-os/blob/dev/docs/library.md) | Experimental in v0.1.0-dev.6: game packages taken from the console or from a microSD, their edition and where their saves are kept |
-| [Bring a game to MUN](https://github.com/Play-MUN/mun-os/blob/dev/docs/guides/port-a-game.md) | MUN OS's own guide to porting a game, step by step |
+| [Running a game](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/runtime.md) | The session a game gets: its runtime profile, its environment, how it ends |
+| [Saves](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/saves.md) | What a save is, the service that writes it and every code it answers with |
+| [The game's image](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/game-cards.md) | Its format, its manifest and the tool that makes it (`mun-card`) |
+| [The library](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/library.md) | Experimental in v0.1.0-dev.6: game packages taken from the console or from a microSD, their edition and where their saves are kept |
+| [Bring a game to MUN](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/guides/port-a-game.md) | MUN OS's own guide to porting a game, step by step |
 
-Those pages are the contracts as they stand on MUN OS's `dev` branch, where
-v0.1.0-dev.6 is prepared; this repository follows them and says which
-revision it was checked against (`mun-os.lock.json`).
+Those pages are the contracts as v0.1.0-dev.6 states them, the release of
+MUN OS this repository is checked against (`mun-os.lock.json`). MUN OS's
+`dev` branch prepares the next one.
 
 ## Status
 
@@ -57,7 +57,7 @@ not have yet: it may change, and no image of the game is made for it.
 | Part | State | Not yet seen on a console |
 | --- | --- | --- |
 | `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | An image `mdk pack` made, started on a console |
-| MUN OS followed | **Available**: v0.1.0-dev.6, a development revision on MUN OS's `dev` branch, not yet tagged as a release (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
+| MUN OS followed | **Available**: v0.1.0-dev.6, a development preview released by MUN OS (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
 | Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written on a console |
 | Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS names them after v0.1.0-dev.5 ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a console's storage, the first picture on screen |
 | Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, written into the game's manifest, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or storage taken out |

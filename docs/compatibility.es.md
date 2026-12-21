@@ -15,7 +15,7 @@ ninguno. Por eso lo que hace una orden sigue al MUN OS que encuentra, y
 
 | MUN OS | Cómo lo trata el devkit |
 | --- | --- |
-| La revisión de `mun-os.lock.json` (una revisión de desarrollo de v0.1.0-dev.6) | La referencia: las comprobaciones de cada pull request se ejecutan contra ella, de forma estricta |
+| La revisión de `mun-os.lock.json` (v0.1.0-dev.6, una versión preliminar de desarrollo) | La referencia: las comprobaciones de cada pull request se ejecutan contra ella, de forma estricta |
 | Una revisión posterior de la rama `dev` de MUN OS | Funciona cuando sus herramientas se leen como el devkit espera; `mdk` dice que difiere de la fijada. Para atar un ordenador a una de esas revisiones con el mismo rigor que a la fijada, ver [otra revisión de MUN OS](../README.es.md#otra-revisión-de-mun-os) |
 | v0.1.0-dev.5 (publicada) | Se sigue empaquetando para ella, con lo que tiene esa versión: ver abajo |
 

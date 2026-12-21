@@ -4,7 +4,7 @@
 
 What MUN OS bounds for a game, and where the devkit tells you about each
 one before a console does. MUN OS sets every figure here and its
-[runtime page](https://github.com/Play-MUN/mun-os/blob/dev/docs/runtime.md)
+[runtime page](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/runtime.md)
 ("Bounds and their reasons") is the reference: it gives the reason for each
 bound and where it is set. The devkit keeps the figures a check needs in
 `contracts/profiles/`, and its tests compare them with the MUN OS it is

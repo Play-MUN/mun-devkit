@@ -15,7 +15,7 @@ at each run.
 
 | MUN OS | How the devkit treats it |
 | --- | --- |
-| The revision in `mun-os.lock.json` (a development revision of v0.1.0-dev.6) | The reference: every pull request's checks run against it, strictly |
+| The revision in `mun-os.lock.json` (v0.1.0-dev.6, a development preview) | The reference: every pull request's checks run against it, strictly |
 | A later revision of MUN OS's `dev` | Works when its tools read as the devkit expects; `mdk` says that it differs from the pin. To hold a computer to one such revision as strictly as to the pin, see [another revision of MUN OS](../README.md#another-revision-of-mun-os) |
 | v0.1.0-dev.5 (released) | Still packed for, with what that release has: see below |
 

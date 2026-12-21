@@ -4,7 +4,7 @@
 
 Lo que MUN OS limita a un juego, y dónde te avisa el devkit de cada límite
 antes de que lo haga una consola. Todas las cifras las fija MUN OS, y su
-[página de ejecución](https://github.com/Play-MUN/mun-os/blob/dev/docs/runtime.md)
+[página de ejecución](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/runtime.md)
 («Bounds and their reasons») es la referencia: da la razón de cada límite
 y dónde se fija. El devkit guarda en `contracts/profiles/` las cifras que
 necesita una comprobación, y sus pruebas las comparan con el MUN OS contra

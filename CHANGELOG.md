@@ -334,6 +334,11 @@ the README's [status](README.md#status).
   for Godot 3's renderer and for input devices; the profile record maps
   both, and against an earlier revision, whose list lacks them,
   `mdk sim --libraries` still reports them as not promised.
+- The pin is v0.1.0-dev.6 as MUN OS released it, a development preview
+  (`911d927e8f4a`). What the devkit reads from it, the card tool and the
+  GL profile's list of libraries, is the same as at `75ec2bda0a1f`, so a
+  game meets no change. The README and the guides link MUN OS's pages as
+  that release states them.
 - `mdk doctor` and `mdk os` name the MUN OS revision they find by its exact
   tag, or by its commit when no tag names it.
 - The README links MUN OS's pages on its `dev` branch, where v0.1.0-dev.6

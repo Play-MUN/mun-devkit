@@ -9,7 +9,7 @@ cuenta atrás, un mapa, una pista que la pantalla principal no da.
 
 Es **experimental** en MUN OS, y por tanto también aquí: lo que sigue
 puede cambiar con él. La
-[página](https://github.com/Play-MUN/mun-os/blob/dev/docs/front-display.md)
+[página](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/front-display.md)
 de MUN OS es la referencia del panel y del protocolo que habla un juego.
 
 Esta página cubre lo que el devkit hace hoy: un proyecto puede decir que
