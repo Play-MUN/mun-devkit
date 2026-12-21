@@ -89,6 +89,9 @@ say they are measured in virtual machines only.
 - Git, which `mdk os fetch` clones MUN OS with.
 - A container runtime that runs `linux/arm64` (`docker`), to build for a
   console. On an ARM64 computer the build runs natively.
+- Only for the devkit's own tests (`make check`): `make` and a C compiler
+  on your computer, for which the C client's tests and the C sample's are
+  built (the sample's with `gcc`, or the compiler `CC` names).
 
 `./mdk doctor` checks Python, MUN OS's tools, e2fsprogs and the container
 runtime, and says what to do about a missing one.
@@ -198,19 +201,20 @@ prints the compiler and library versions.
 `mdk check` reads the entry and the content before a card is made:
 
 ```
-E-ARCH    game is a 64-bit little-endian x86-64 program. MUN runs 64-bit AArch64 Linux programs.
-          Build or export it for Linux ARM64 (aarch64); a Windows, macOS or x86-64 build must be made again.
+E-ARCH  game is a 64-bit little-endian x86-64 program. MUN runs 64-bit AArch64 Linux programs.
+        Build or export it for Linux ARM64 (aarch64); a Windows, macOS or x86-64 build must be made again.
 
-E-LIB     game needs libcurl.so.4, which the profile linux-arm64-gl-v0 does not provide.
-          The profile provides: libEGL.so.1, libGL.so.1, libSDL2-2.0.so.0, ...
-          Link it into the game statically, or drop the feature that uses it. The card's content is
-          read-only data: a library placed there cannot be loaded.
+E-LIB  game needs libcurl.so.4, which the profile linux-arm64-gl-v0 does not provide.
+        The profile provides: libEGL.so.1, libGL.so.1, libSDL2-2.0.so.0, ...
+        Link it into the game statically, or drop the feature that uses it. The card's content is read-only data: a library placed there cannot be loaded.
 ```
 
 Each finding has a stable code, what is wrong and what to do. Every code
 `mdk` can say, in each of its commands, is listed in
 [docs/errors.md](docs/errors.md). The card itself is validated by MUN OS's
-tool, whose own codes are in MUN OS's `docs/game-cards.md`.
+tool, whose own codes are listed in its
+[`mun_card/errors.py`](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/tools/mun-card/mun_card/errors.py) (`ERROR_CODES`), as MUN OS's
+`docs/game-cards.md` says.
 
 It ends with what a console allows the game's profile and what the project
 takes of it. [The bounds a game meets on a console](docs/limits.md) lists
@@ -426,7 +430,7 @@ ready. `notes` are the console's codes for what it would tell of the
 saves (MUN OS's `docs/saves.md`, "What the player is told"), decided by
 the last save the game asked for, in the order it asked: `saved`,
 `not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,
-`restored_previous` and `save_other_generation`, and for directory saves
+`restored_previous`, `restore_damaged` and `save_other_generation`, and for directory saves
 those of their capture. As on a console, a request answered `save_busy`,
 or `no_session` once the session is over, is in `saves` and decides no
 note, and one still being checked is no write sent. What the simulator does not do has no stage and no
@@ -552,18 +556,20 @@ The front display has a client of its own beside it, `mun_display.h` and
 mdk                    the host tool's entry point
 tools/mdk/             its source (Python, standard library only)
 tools/env/             the build environment's definition
-client/c/              mun.h, mun.c and the client's test program
+client/c/              mun.h and mun.c; the front display's mun_display.h and mun_display.c; their tests
 mk/hardening.mk        the options a console program is compiled with
 contracts/profiles/    what mdk checks a build against, per runtime profile
+contracts/front-display.json   the front display as a game meets it (experimental)
+docs/                  the guides, the error codes, the limits and the licences
 samples/hello-mun/     the native sample
-samples/hello-mun-godot/   the same small game as a Godot project
+samples/hello-mun-godot/   the same small game as a Godot 4 project (beta)
+samples/hello-mun-godot3/  the same small game as a Godot 3 project
 samples/hello-vulkan/      the smallest program that draws with Vulkan 1.3, with no engine (beta)
 samples/panel-ramp/        the first picture on the front display: sixteen greys and a count (experimental)
 samples/panel-sonar/       a small scene for the front display that plays the same without it (experimental)
 samples/panel-lock/        a lock to pick on the front display with the pad (experimental)
 samples/panel-terminal/    a locked word terminal on the front display (experimental)
-engines/godot/         the Godot adapter, and how to fetch the pinned engine
-samples/hello-mun-godot3/  the same small game as a Godot 3 project
+engines/godot/         the Godot 4 adapter, how to fetch the pinned engine, and its build for MUN (beta)
 engines/godot3/        the Godot 3 adapter, and the build of the engine for MUN
 tests/                 host tests; the sample's run in the environment
 mun-os.lock.json       the MUN OS revision the devkit was checked against

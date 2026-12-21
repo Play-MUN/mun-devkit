@@ -52,13 +52,18 @@ What the devkit promises to protect:
   `mun-project.toml`, a content directory, a save file, a build's output.
   A file that makes a tool crash, hang, write outside the project or run
   something is a finding.
-- **The client inside a game** (`client/c`, `engines/godot/addons/mun`): the
-  save file and the console's answers it reads, and the memory it touches.
-  A game compiles this code in, so a fault here is a fault in every game.
+- **The client inside a game** (`client/c`, the Godot adapters
+  `engines/godot/addons/mun` and `engines/godot3/addons/mun`, and the
+  module the MUN builds of the engines compile in,
+  `engines/godot/template/modules/mun` and
+  `engines/godot3/template/modules/mun`): the save file and the console's
+  answers it reads, and the memory it touches. A game carries this code
+  in itself, so a fault here is a fault in every game.
 - **What the devkit downloads and trusts**: the pinned MUN OS revision
   (`mun-os.lock.json`, `mdk os fetch`), the build environment's base image
-  and package snapshot (`tools/env/Dockerfile`), the pinned engine
-  (`engines/godot/fetch.sh`) and the analysers
+  and package snapshot (`tools/env/Dockerfile`), the pinned engines and
+  their sources (`engines/godot/fetch.sh`; `engines/godot3/engine.pin`,
+  which `engines/godot3/fetch.sh` reads) and the analysers
   (`tools/dev-requirements.txt`). A way to make any of them accept
   something other than what is pinned is a finding.
 - **The checks' word.** A program that `mdk check` reports as hardened, or

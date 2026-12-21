@@ -6,7 +6,8 @@
     mdk doctor          what this computer has and lacks for each step
     mdk os fetch        get the MUN OS revision this devkit is pinned to
     mdk env build       build the SDK build environment (once; needs the network)
-    mdk new NAME        start a project from the native sample
+    mdk new NAME        start a project from one of the devkit's samples
+                        (--engine c, the default, godot3 or godot4)
     mdk build           build the project inside that environment
     mdk check           inspect the build against its runtime profile
     mdk pack            make the game's image (NAME.mun, or NAME.img with v0.1.0-dev.5)
@@ -310,11 +311,12 @@ def parser() -> argparse.ArgumentParser:
     p = command("sim", cmd_sim, "run the game in the session simulator")
     p.epilog = ("exit status: 0 the game exited with 0 and everything asked of the simulator was done; "
                 "1 no session was run (an error, on standard error); "
+                "2 the command line was not understood: nothing was run (the usage, on standard error); "
                 "3 the game failed, crashed or had to be killed; "
                 "4 the game ended well but its display server was lost, a picture or a loss of the display "
-                "that was asked for was not done, the simulator could not tell that every process of the game "
-                "ended or did not see the save service stop, or the files of a game with directory saves were "
-                "not copied; "
+                "that was asked for was not done, the front display's state lost or its pictures asked for "
+                "were not done, the simulator could not tell that every process of the game ended or did not "
+                "see the save service stop, or the files of a game with directory saves were not copied; "
                 "128 + N a person stopped the run with signal N (130 for Ctrl-C): the game was stopped as a "
                 "console stops it and the record given, or, before it started, nothing was run (docs/errors.md)")
     p.add_argument("--container", action="store_true",

@@ -33,9 +33,10 @@
  *     none wakes the panel.
  *   - The panel shows mun_display_rate() pictures a second. A newer picture
  *     replaces one not yet shown, so sending faster shows nothing more.
- *   - A picture is not put back after the panel sleeps or the console shows
- *     something of its own. Send again while it matters (once a second is
- *     enough for one that does not change) instead of sending once.
+ *   - When the panel wakes, or the player turns it on again, the picture
+ *     standing then is up again without being sent anew, unless its expiry
+ *     has passed. A picture with an expiry is sent again while it matters
+ *     (once a second is enough for one that does not change).
  *   - If the panel goes away during a session it does not come back before
  *     the next one. This client does not connect again.
  *   - A session has one connection. A second mun_display_open() while a

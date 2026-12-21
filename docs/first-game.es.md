@@ -13,7 +13,10 @@ parada. Lo que el simulador no puede decirte está al final.
 
 ## 1. Qué necesitas
 
-- Un ordenador con macOS o Linux, `git` y Python 3.9 o posterior.
+- Un ordenador con macOS (Apple Silicon) o Linux ARM64, los dos en que se
+  prueba cada paso de esta página, `git` y Python 3.9 o posterior. En
+  Linux x86-64 las comprobaciones funcionan, y compilar para la consola
+  necesita emulación y no se ha probado.
 - Un entorno de contenedores que ejecute imágenes `linux/arm64`, con la
   orden `docker` (Docker Desktop, OrbStack, Colima o el propio Docker en
   Linux). El juego se compila para la consola dentro de él, y en un
@@ -67,7 +70,7 @@ del proyecto; usa el tuyo (minúsculas, dígitos y `-`).
 ./mdk new star-well --title "Star Well"
 ```
 
-Un programa pequeño con SDL y OpenGL ES: `src/game.c` es el juego,
+Un programa pequeño con SDL y OpenGL: `src/game.c` es el juego,
 `src/main.c` la sesión, el guardado y el bucle.
 
 ### Con Godot 3

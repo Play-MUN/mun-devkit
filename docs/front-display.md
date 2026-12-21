@@ -96,11 +96,13 @@ loop that draws:
   a second to answer, once. Every other call hands its picture over or
   drops it, at once. `MUN_BUSY` means dropped: send the next one when it
   is due.
-- **Send again, and give an expiry.** `MUN_OK` means handed over, never
-  seen. A picture is not put back after the panel sleeps, so a game that
-  wants it up sends it again (once a second is plenty for one that does
-  not change). The expiry takes the picture down if the game hangs; 0
-  means "until replaced", and leaves it there.
+- **Give an expiry, and send again before it passes.** `MUN_OK` means
+  handed over, never seen. When the panel wakes, or the player turns it on
+  again, the picture standing then is up again without the game sending
+  it, unless its expiry has passed. The expiry takes the picture down if
+  the game hangs, so a game that gives one sends its picture again while
+  it wants it up (once a second is plenty for one that does not change);
+  0 means "until replaced", and leaves it there.
 - **Sending faster than the panel shows gains nothing.** It shows
   `mun_display_rate(panel)` pictures a second (30), and a newer picture
   replaces one not yet shown.
@@ -164,7 +166,8 @@ the same stand-in as in Godot 4. The engine's guide has
 
 The panel's sixteen levels in sixteen bands, and under them a count of
 the seconds it has run, in digits of its own: the picture to judge a
-panel by, in a hundred lines. It draws nothing on the main screen.
+panel by, in one short C file (`main.c`). It draws nothing on the main
+screen.
 
 ```sh
 ./mdk build --project samples/panel-ramp
@@ -175,8 +178,11 @@ panel by, in a hundred lines. It draws nothing on the main screen.
 It leaves by itself after the five seconds asked for (without the
 variable it runs until it is stopped), and the run names the folder of
 its pictures: `/work` there is the project's folder, so the first run's
-are in `samples/panel-ramp/build/panel/run-0001/`. Then run it with `--front-display-state absent`, `busy`, `lost` and `asleep`:
-it runs the same in each, which is the one thing a game owes the panel.
+are in `samples/panel-ramp/build/panel/run-0001/`. Then run it with
+`--front-display-state busy`, `lost` and `asleep`, and with `absent`
+without `--front-display` (a session with no panel has no pictures to
+write, and the two together are refused): it runs the same in each, which
+is the one thing a game owes the panel.
 
 ### A scene: `samples/panel-sonar`
 
@@ -339,7 +345,9 @@ that declares no panel.
 
 A session ends with status 4 when the run asked for something that was
 not done: `lost` with a game that ended before it was ready
-(`E-SIM-NOT-DONE`), or pictures that could not be written.
+(`E-SIM-NOT-DONE`), or pictures that could not be written
+(`E-SIM-FRONT-DISPLAY`). The other reasons are in
+[errors.md](errors.md#how-mdk-sim-ends).
 
 `--env MUN_DISPLAY_SOCKET=...` is refused (`E-SIM-ENV`): the variable is
 the session's to set, as on a console.

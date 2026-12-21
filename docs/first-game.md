@@ -13,7 +13,10 @@ simulator cannot tell you is said at the end.
 
 ## 1. What you need
 
-- A computer with macOS or Linux, `git` and Python 3.9 or later.
+- A computer with macOS (Apple Silicon) or ARM64 Linux, the two every
+  step here is tried on, `git` and Python 3.9 or later. On x86-64 Linux
+  the checks run, and building for the console needs emulation and has
+  not been tried.
 - A container runtime that runs `linux/arm64` images, with the `docker`
   command (Docker Desktop, OrbStack, Colima, or Docker itself on Linux).
   The game is built for the console inside it, and on a computer that is not
@@ -67,7 +70,7 @@ use your own (lowercase letters, digits and `-`).
 ./mdk new star-well --title "Star Well"
 ```
 
-A small program with SDL and OpenGL ES: `src/game.c` is the game,
+A small program with SDL and OpenGL: `src/game.c` is the game,
 `src/main.c` the session, the save and the loop.
 
 ### With Godot 3

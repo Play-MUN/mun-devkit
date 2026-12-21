@@ -7,6 +7,15 @@ fails if `mdk` can say a code that is not here.
 
 `mdk check --json` gives the same reports as data, with the code in `code`.
 
+A command ends with 0 when it did what it was asked, and with 1 when it
+said an `E-` code. A command line `mdk` cannot read (an unknown command or
+option, a value an option does not take) ends with 2 and the usage on
+standard error, before anything is done; `mdk` with no command prints its
+help and ends with 64. `mdk os info` also ends with 2 when the tools mdk
+reads differ from the pinned ones, as information. Stopped by a person, a
+command ends with 128 + the signal's number (`E-INTERRUPTED`). `mdk sim`
+has statuses of its own, [below](#how-mdk-sim-ends).
+
 ## Your computer and the tools
 
 | Code | When |
@@ -32,7 +41,7 @@ fails if `mdk` can say a code that is not here.
 | `E-CARD-ID`, `E-CARD-TITLE`, `E-CARD-VERSION` | The identifier, title or version is not one a console accepts. A version is judged by the MUN OS in use: from v0.1.0-dev.6 one longer than it carries is refused, with the two lengths, and never shortened |
 | `E-NEW-NAME`, `E-NEW-EXISTS` | `mdk new`: the name cannot be a project's; or the destination is not a folder, is not empty, or something appeared in it while the project was being made. An existing empty folder is filled and kept as it is; nothing that was already there, or that arrives while the project is being made, is ever replaced or removed |
 | `E-NEW-WRITE` | `mdk new`: the project could not be written (no permission, no room, a folder that went away). Nothing of the attempt is left and the same command can be given again, unless someone edited, saved over or added a file there meanwhile: that is kept as it is, and the message names it |
-| `E-NEW-ENGINE` | `mdk new --engine` names a kind of project mdk cannot start. It starts a program in C (`c`), a Godot 3 project (`godot3`) or a Godot 4 project (`godot4`) |
+| `E-NEW-ENGINE` | A kind of project mdk cannot start was asked for. It starts a program in C (`c`), a Godot 3 project (`godot3`) or a Godot 4 project (`godot4`). On the command line `mdk new --engine` takes only those three: another value is refused as a usage error, with status 2, before this code is reached |
 | `E-NEW-TEMPLATE` | `mdk new`: the sample it copies has changed in a way the tool did not expect. A defect of the devkit: please report it |
 | `E-ARGUMENT` | An option of `mdk sim` has a value it cannot use |
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
@@ -109,9 +118,10 @@ fails if `mdk` can say a code that is not here.
 | --- | --- |
 | 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done |
 | 1 | The session was not run: a project, an option or a destination was refused before the game started (one of the errors above), or the simulator itself could not start |
+| 2 | The command line was not understood (an unknown option, or a value an option does not take): nothing was run, and the usage is on standard error |
 | 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3. A status other than 0 that answers a stop counts too, as the MUN build of Godot's 70 does when a stop cannot be finished within its bound (a game still loading on its main thread, [engines/godot](../engines/godot/README.md#telling-the-ends-apart)): the stop did not get a clean end. The record and the summary still tell that from a failure of the game's own |
 | 128 + N | A person stopped the run; N is the signal (130 for Ctrl-C, 143 for SIGTERM, 129 for a closed terminal). The game, which runs in a session of its own as on a console, is stopped as a console stops it (SIGTERM, then SIGKILL after the grace period), and the record is given, `stop.interrupt` naming the signal. Before the game starts nothing is run (`E-INTERRUPTED`). This comes before 3 and 4 |
-| 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, the simulator could not trigger the requested display loss, could not tell that every process of the game ended (`E-SIM-PROCESSES`) or did not see the save service stop (`E-SIM-SAVE-SERVICE`), or the files of a game with directory saves were not copied (`E-SIM-NOT-SAVED`) |
+| 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, the simulator could not trigger the requested display loss, the front display's state `lost` was not applied (`E-SIM-NOT-DONE`) or its pictures were not all written (`E-SIM-FRONT-DISPLAY`), the simulator could not tell that every process of the game ended (`E-SIM-PROCESSES`) or did not see the save service stop (`E-SIM-SAVE-SERVICE`), or the files of a game with directory saves were not copied (`E-SIM-NOT-SAVED`) |
 
 `mdk sim --json` gives each of these apart. Standard output is that one
 JSON value, or nothing when no session was run (status 1, or 128 + N when

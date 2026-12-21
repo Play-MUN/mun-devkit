@@ -99,12 +99,14 @@ Eso es todo. Las reglas que permiten llamarlo desde el bucle que dibuja:
   más o menos, para responder, una sola vez. Las demás llamadas entregan
   su imagen o la descartan, al momento. `MUN_BUSY` significa descartada:
   envía la siguiente cuando toque.
-- **Envía de nuevo, y da una caducidad.** `MUN_OK` significa entregada,
-  nunca vista. Una imagen no se repone después de que el panel entre en
-  reposo, así que un juego que la quiere visible la vuelve a enviar (una
-  vez por segundo sobra para una que no cambia). La caducidad retira la
-  imagen si el juego se cuelga; 0 significa «hasta que se sustituya», y
-  la deja ahí.
+- **Da una caducidad, y envía de nuevo antes de que pase.** `MUN_OK`
+  significa entregada, nunca vista. Cuando el panel despierta, o el
+  jugador lo vuelve a encender, la imagen vigente entonces vuelve a verse
+  sin que el juego la envíe, salvo que su caducidad haya pasado. La
+  caducidad retira la imagen si el juego se cuelga, así que un juego que
+  la da vuelve a enviar su imagen mientras la quiera visible (una vez por
+  segundo sobra para una que no cambia); 0 significa «hasta que se
+  sustituya», y la deja ahí.
 - **Enviar más rápido de lo que el panel muestra no aporta nada.**
   Muestra `mun_display_rate(panel)` imágenes por segundo (30), y una
   imagen más reciente sustituye a la que aún no se mostró.
@@ -170,7 +172,8 @@ motor tiene [más](../engines/godot3/README.md#the-front-display).
 
 Los dieciséis niveles del panel en dieciséis bandas, y debajo la cuenta
 de los segundos que lleva en marcha, con dígitos propios: la imagen para
-juzgar un panel, en cien líneas. No dibuja nada en la pantalla principal.
+juzgar un panel, en un solo fichero de C, corto (`main.c`). No dibuja
+nada en la pantalla principal.
 
 ```sh
 ./mdk build --project samples/panel-ramp
@@ -182,8 +185,10 @@ Sale por sí mismo tras los cinco segundos pedidos (sin la variable sigue
 hasta que se le detiene), y la ejecución nombra la carpeta de sus
 imágenes: `/work` es ahí la carpeta del proyecto, así que las de la
 primera ejecución están en `samples/panel-ramp/build/panel/run-0001/`.
-Luego ejecútalo con `--front-display-state absent`, `busy`, `lost` y `asleep`:
-se ejecuta igual en todos, que es lo único que un juego le debe al panel.
+Luego ejecútalo con `--front-display-state busy`, `lost` y `asleep`, y con
+`absent` sin `--front-display` (una sesión sin panel no tiene imágenes que
+escribir, y las dos juntas se rechazan): se ejecuta igual en todos, que es
+lo único que un juego le debe al panel.
 
 ### Una escena: `samples/panel-sonar`
 
@@ -217,8 +222,8 @@ recoge lo demás.
 
 ### Escenas a las que responde el jugador: `samples/panel-lock` y `samples/panel-terminal`
 
-Cerradura y Clave: una cerradura que forzar y una terminal bloqueada, las
-dos jugadas en el panel con el mando. Conservan la forma del sonar (las
+Una cerradura que forzar y una terminal bloqueada, las dos
+jugadas en el panel con el mando. Conservan la forma del sonar (las
 reglas en un fichero que no sabe nada de pantallas, pasos de una
 sesentava de segundo, la misma imagen en el panel y, ampliada, en la
 pantalla principal) y añaden lo que necesita una escena que espera al
@@ -354,7 +359,9 @@ juego que no declara el panel no se le pide nada.
 
 Una sesión termina con estado 4 cuando la ejecución pidió algo que no se
 hizo: `lost` con un juego que terminó antes de estar listo
-(`E-SIM-NOT-DONE`), o imágenes que no se pudieron escribir.
+(`E-SIM-NOT-DONE`), o imágenes que no se pudieron escribir
+(`E-SIM-FRONT-DISPLAY`). Los demás motivos están en
+[errors.md](errors.md#how-mdk-sim-ends) (en inglés).
 
 `--env MUN_DISPLAY_SOCKET=...` se rechaza (`E-SIM-ENV`): esa variable la
 pone la sesión, como en una consola.
