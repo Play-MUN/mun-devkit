@@ -16,6 +16,19 @@ extends Node
 ##
 ## Outside a MUN session (the editor, a desktop build) every fact is empty
 ## and the save functions report UNAVAILABLE; nothing fails.
+##
+## How the game ends is here too. A console stops a game with SIGTERM and
+## kills it three seconds later. The MUN build of the engine turns that stop
+## into `stop_requested` and the scene tree's own quit with status 0, and
+## bounds every end: STOP_DEADLINE_MS after a stop, or after quit(), a
+## process that is still there is ended with FORCED_EXIT_STATUS, so an end
+## that hangs never keeps the console waiting and is never taken for a clean
+## one. On another engine build (the editor, a desktop export) no stop is
+## told, the holds do nothing and quit() is the scene tree's.
+
+## The console asked the game to end. Emitted once, on the main thread;
+## unless a hold is taken (stop_hold), the scene tree quits in this frame.
+signal stop_requested
 
 enum Status {
 	OK,
@@ -36,6 +49,13 @@ enum Status {
 ## refuse a payload under this bound with "save_too_large".)
 const SAVE_MAX_BYTES := 65536
 const SAVE_FORMAT := "mun-save/1"
+## After a stop or quit(), how long the process may take to end by itself.
+const STOP_DEADLINE_MS := 2500
+## After a stop, how long holds keep the scene tree from quitting.
+const STOP_HOLD_MS := 1000
+## The exit status of a process the engine had to end. A game does not use
+## it for an exit of its own.
+const FORCED_EXIT_STATUS := 70
 const _SAVE_FILE_MAX_BYTES := 112 * 1024
 const _REPLY_MAX_BYTES := 4096
 
@@ -55,6 +75,8 @@ var menu_entry := ""
 
 var _save_file := ""
 var _save_socket := ""
+## The MUN build's own session object; null on any other engine build.
+var _engine: Object
 
 
 func _init() -> void:
@@ -68,6 +90,59 @@ func _init() -> void:
 	menu_entry = OS.get_environment("MUN_MENU_ENTRY")
 	_save_file = OS.get_environment("MUN_SAVE_FILE")
 	_save_socket = OS.get_environment("MUN_SAVE_SOCKET")
+	if Engine.has_singleton("MunSession"):
+		_engine = Engine.get_singleton("MunSession")
+		_engine.connect("stop_requested", _on_stop_requested)
+
+
+func _on_stop_requested() -> void:
+	stop_requested.emit()
+
+
+## True once the console has asked the game to end.
+func stop_was_requested() -> bool:
+	return _engine != null and _engine.stop_was_requested()
+
+
+## True when a console's stop reaches the game as `stop_requested` and the
+## scene tree's quit. False on another engine build, and in the MUN build
+## when what it needs could not be set up (it says why on standard error):
+## a stop then ends the game by the signal.
+func stop_is_handled() -> bool:
+	return _engine != null and _engine.stop_is_handled()
+
+
+## True when every end of the process is bounded by STOP_DEADLINE_MS.
+## False on another engine build, and in the MUN build when the thread that
+## enforces the bound could not be started (said on standard error): an end
+## that hangs then lasts until the console kills the game.
+func stop_is_bounded() -> bool:
+	return _engine != null and _engine.stop_is_bounded()
+
+
+## Keeps the scene tree from quitting at a stop until stop_release(): for
+## work that should finish first, such as a save the console has not
+## answered yet. Take it before the work starts, or while `stop_requested`
+## is emitted. Holds count: each needs its release. They hold for
+## STOP_HOLD_MS after the stop at most; then the game ends all the same,
+## cleanly, and what was pending is settled at the next start.
+func stop_hold() -> void:
+	if _engine != null:
+		_engine.stop_hold()
+
+
+func stop_release() -> void:
+	if _engine != null:
+		_engine.stop_release()
+
+
+## The game's own quit, with `status` (0 to 255) as its exit status: the
+## scene tree's quit, bounded by STOP_DEADLINE_MS in the MUN build.
+func quit(status: int = 0) -> void:
+	if _engine != null:
+		_engine.quit(status)
+	else:
+		get_tree().quit(status)
 
 
 ## The path of a file in the card's content, or "" when there is no content

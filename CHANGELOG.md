@@ -34,6 +34,15 @@ the README's [status](README.md#status).
   if its record names these sources and its bytes are the ones the record
   names, and checks the copy again. Without `--out` the standard build is
   as it was; its record gains the same list of inputs.
+- **Godot 4, how a game ends**: the engine module is the one handler of a
+  console's stop and bounds every end. 2.5 s after a stop or the game's
+  own `Mun.quit(status)`, a process still there is ended with status 70,
+  so a forced end is told apart from a clean one and comes before the
+  console's kill. `Mun.stop_requested`, `Mun.stop_hold()` and
+  `Mun.stop_release()` let a game finish a pending save first (1 s at
+  most). A module that cannot set up its handler or the bound says so at
+  start, and `Mun.stop_is_handled()` and `Mun.stop_is_bounded()` tell the
+  game.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 
