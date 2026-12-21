@@ -200,6 +200,13 @@ the README's [status](README.md#status).
   at `mun_display_close()`. It does not: a picture stays until its expiry,
   a clear or the end of the session, as in MUN OS and the simulator. Clear
   first to take it down at once.
+- Godot 4: `Mun.front_display()` in the adapter, with `open()`,
+  `show(picture, expiry_ms)`, `show_levels(frame, expiry_ms)`, `clear()`,
+  `rate()` and `close()`, each answering a word (`"ok"`, `"busy"`,
+  `"unavailable"`, ...). In the MUN build it is the engine class
+  `MunFrontDisplay`, the C client above compiled into the engine's module;
+  the build records the client's files among its inputs. On another engine
+  build it is a stand-in with the same checks that answers `"unavailable"`.
 - `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
   the first picture to put on it.
 - `samples/panel-sonar`: a sweeping beam, pings and contacts, drawn on

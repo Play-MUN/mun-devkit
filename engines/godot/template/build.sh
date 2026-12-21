@@ -171,7 +171,8 @@ module_raycast_enabled=no module_theora_enabled=no module_upnp_enabled=no module
 module_websocket_enabled=no module_webxr_enabled=no module_lightmapper_rd_enabled=no"
 
 docker run --rm --init --platform linux/arm64 --network none \
-    -v "$volume:/build" -v "$src:/src:ro" -v "$here:/template:ro" -v "$stage:/game:ro" -v "$out:/out" \
+    -v "$volume:/build" -v "$src:/src:ro" -v "$here:/template:ro" -v "$root/client/c:/client:ro" \
+    -v "$stage:/game:ro" -v "$out:/out" \
     -e "VERSION=$version" -e "NAME=$name" -e "OPTIONS=$options" -e "GAME_OPTIONS=$game_options" \
     -e "HARDEN_CC=$harden_cc" -e "HARDEN_LD=$harden_ld" \
     "$image" sh -euc '
@@ -194,6 +195,9 @@ if [ "$(cat .mun-sources 2>/dev/null || true)" != "$stamp" ]; then
 fi
 rm -rf modules/mun
 cp -r /template/modules/mun modules/mun
+# The C client of the front display, compiled into the module as it is (its SCsub).
+mkdir modules/mun/client
+cp /client/mun.h /client/mun.c /client/mun_display.h /client/mun_display.c modules/mun/client/
 # The engine writes the objects of a module beside its sources: those of
 # the game are compiled from a copy this container forgets, so never from
 # objects of an earlier build.
@@ -218,7 +222,7 @@ cp COPYRIGHT.txt /out/licenses/godot-COPYRIGHT.txt
     echo "compiler options: $HARDEN_CC"
     echo "linker options: $HARDEN_LD, and the module'"'"'s -Wl,--wrap=main"
     echo "module sha256:"
-    (cd modules/mun && sha256sum SCsub config.py ./*.cpp ./*.h | sed "s/^/  /")
+    (cd modules/mun && sha256sum SCsub config.py ./*.cpp ./*.h client/* | sed "s/^/  /")
     echo "environment:"
     sed "s/^/  /" /etc/mun-devkit-env
     echo "sha256:"
