@@ -27,7 +27,7 @@ from godot3 import fingerprint
 from pictures import pixel, read_png
 from support import HAS_MENU, MUN_OS, ROOT, isolate_git, needs, refused_for_its_menu
 
-from mdk import container, new, sim
+from mdk import checks, container, new, sim
 from mdk.errors import MdkError
 
 VERSION = "4.7.2-stable"
@@ -244,6 +244,11 @@ class GodotCard(unittest.TestCase):
         (cls.project / "build").mkdir()
         shutil.copyfile(MUN_BUILD, cls.project / "build" / "mun-godot4")
         (cls.project / "build" / "mun-godot4").chmod(0o755)
+        # With the commands it was compiled with, as the sample's Makefile copies them.
+        commands = MUN_BUILD.parent / f"compile-commands-{MUN_BUILD.name}.json"
+        if not commands.is_file():
+            raise AssertionError(f"{commands} is not there: build the engine again (engines/godot/template/build.sh)")
+        shutil.copyfile(commands, cls.project / "build" / checks.COMMANDS_FILE)
         done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
             [sys.executable, str(ROOT / "mdk"), "build", "--project", str(cls.project)],
             capture_output=True, text=True, timeout=900)
@@ -269,6 +274,8 @@ class GodotCard(unittest.TestCase):
     def test_the_engine_is_hardened_and_the_beta_profile_is_said_once(self):
         self.assertIn("branch protection: yes", self.built)
         self.assertIn("W-PROFILE-BETA", self.built)
+        # Every object's command carried the devkit's options, stack-clash protection included.
+        self.assertNotIn("W-HARDEN-BUILD", self.built)
         self.assertNotRegex(self.built, r"(?m)^E-[A-Z]")            # no error line
         self.assertIn("check: passed", self.built)
 

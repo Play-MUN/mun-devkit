@@ -12,6 +12,9 @@
 #   .local/godot/<version>/mun/mun-godot4[-gl]   what a game ships as its entry
 #   .local/godot/<version>/mun/licenses/         the texts a game that ships the engine includes
 #   .local/godot/<version>/mun/build-<name>.txt  what was built, with what
+#   .local/godot/<version>/mun/compile-commands-<name>.json
+#                                the command each object was compiled with,
+#                                which `mdk check` reads (commands.py)
 #
 # A game that needs more of the engine has one of its own built, into a
 # folder of its own:
@@ -30,7 +33,9 @@
 #                  these sources would record
 #   --verify       build nothing: check that the engine in DIR is the one
 #                  these sources make and the one its record names
-#   --copy-to FILE with --verify: then copy it to FILE, checked again there
+#   --copy-to FILE with --verify: then copy it to FILE, checked again there,
+#                  and its compile commands to compile-commands.json beside
+#                  it, where `mdk check` reads them when FILE is the entry
 #
 # A game's build step uses --verify --copy-to, never the engine unchecked.
 #
@@ -207,6 +212,14 @@ echo "building $NAME ..."
 scons -j"$(nproc)" $OPTIONS "ccflags=$HARDEN_CC" "linkflags=$HARDEN_LD" > "/out/build-$NAME.log" 2>&1 ||
     { tail -40 "/out/build-$NAME.log" >&2; exit 1; }
 cp bin/godot.linuxbsd.template_release.arm64 "/out/$NAME"
+# The command of every object in the engine, from SCons'"'"' own list of them
+# (its compilation database), written with the same options and nothing
+# built: stack-clash protection leaves no mark in a program, so `mdk check`
+# reads it from these (commands.py).
+# shellcheck disable=SC2086  # the options are a list of words
+scons $OPTIONS "ccflags=$HARDEN_CC" "linkflags=$HARDEN_LD" compiledb=yes compiledb_gen_only=yes \
+    >> "/out/build-$NAME.log" 2>&1 || { tail -40 "/out/build-$NAME.log" >&2; exit 1; }
+python3 /template/commands.py compile_commands.json "/out/$NAME" > "/out/compile-commands-$NAME.json"
 mkdir -p /out/licenses
 cp LICENSE.txt /out/licenses/godot-LICENSE.txt
 cp COPYRIGHT.txt /out/licenses/godot-COPYRIGHT.txt
@@ -221,8 +234,9 @@ cp COPYRIGHT.txt /out/licenses/godot-COPYRIGHT.txt
     (cd modules/mun && sha256sum SCsub config.py ./*.cpp ./*.h | sed "s/^/  /")
     echo "environment:"
     sed "s/^/  /" /etc/mun-devkit-env
+    echo "compile commands: compile-commands-$NAME.json, the command of each of the engine'"'"'s $(grep -c "^\[" "/out/compile-commands-$NAME.json") objects"
     echo "sha256:"
-    (cd /out && sha256sum "$NAME" | sed "s/^/  /")
+    (cd /out && sha256sum "$NAME" "compile-commands-$NAME.json" | sed "s/^/  /")
     # Every module the engine found is named in the generated list, built
     # or not: the ones built, in the order the engine starts them.
     echo "modules, in the order the engine starts them:"

@@ -93,6 +93,19 @@ and the devkit's hardening options. The program links against `libm.so.6`
 and `libc.so.6` only; everything else the engine opens by name once it
 runs.
 
+Beside it the build leaves `compile-commands-<name>.json`: the command
+every object of the engine was compiled with, taken from the engine
+build's own list of them (SCons' compilation database) and naming the
+engine by its SHA-256. Stack-clash protection leaves no mark in a program,
+so `mdk check` reads it from these commands. The sample copies them with
+the engine to `build/compile-commands.json`, beside its entry. `mdk check`
+reads them there, beside the entry, also when a game keeps its engine in a
+folder of `build/` of its own (`build/mun/`, say), and judges them as it
+judges those `mdk build` sees a C game's build print: every command
+must carry the devkit's options, and they count only for the program they
+name. A Godot 4 game's check therefore no longer warns `W-HARDEN-BUILD`;
+it still does when the commands are missing or name another engine.
+
 ### An engine of the game's own
 
 A game that needs more of the engine than the standard build gives (an
@@ -127,8 +140,9 @@ engines/godot/template/build.sh --out ../my-game/.local/engine --name my-game \
 - `--name NAME` names the executable (`mun-godot4` otherwise).
 
 The record lists everything the build read, the game's files with their
-SHA-256, the order the engine starts its modules in, the engine's own
-SHA-256, and one `inputs:` value over everything read. A game takes its
+SHA-256, the order the engine starts its modules in, the SHA-256 of the
+engine and of its compile commands, and one `inputs:` value over
+everything read. A game takes its
 engine only through the check, which needs no container and so can run in
 its `[build]` step:
 
@@ -141,11 +155,15 @@ sh "$MUN_DEVKIT/engines/godot/template/build.sh" --out .local/engine --name my-g
 
 With the same options the engine was built with, `--verify` refuses (exit
 status 1) an engine that is not there, one whose record is missing or
-names other sources (a stale build: build it again), and one whose bytes
-are not those its record names (replaced, cut short or changed since it
-was built). `--copy-to FILE` then copies it through a file beside `FILE`
-and checks the copy's bytes again before it takes `FILE`'s place, so
-`FILE` is either the checked engine or what it was before. The check is
+names other sources (a stale build: build it again), and one whose bytes,
+or those of its compile commands, are not those its record names
+(replaced, cut short or changed since it was built). `--copy-to FILE` then
+copies it through a file beside `FILE` and checks the copy's bytes again
+before it takes `FILE`'s place, so `FILE` is either the checked engine or
+what it was before. Its compile commands go the same way, first, to
+`compile-commands.json` beside `FILE`: with `FILE` the project's entry,
+in `build/` or in a folder of it, that is where `mdk check` reads them. An engine built before the recipe wrote its
+commands has none, and `--verify` asks for it to be built again. The check is
 against mistakes, not against someone who rewrites an engine and its
 record together. `--stamp` prints the `inputs:` value of the sources as
 they are, without checking any engine.

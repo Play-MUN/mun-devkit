@@ -18,12 +18,15 @@ tests/test_godot.py's."""
 
 import hashlib
 import importlib.util
+import json
 import shutil
 import stat
 import subprocess  # nosec B404: runs the recipe as a developer would
+import sys
 import tempfile
 import unittest
 from pathlib import Path
+from typing import Optional
 
 from support import MUN_OS, ROOT, isolate_git, needs, unavailable
 
@@ -162,13 +165,16 @@ class Asked(unittest.TestCase):
 
 class Verified(unittest.TestCase):
     """--verify, and --copy-to after it: a game takes its engine only when
-    the engine's record names these sources and the engine's bytes are the
-    ones the record names. The engine here is a file of the test's own and
-    its record holds the two lines build.sh writes that the check reads
-    (`  SHA256  NAME` under `sha256:`, and `inputs: STAMP`); the record of
-    a real build is read the same way in Built below."""
+    the engine's record names these sources and the bytes of the engine and
+    of its compile commands are the ones the record names. The engine and
+    its commands here are files of the test's own and its record holds the
+    lines build.sh writes that the check reads (`  SHA256  NAME` and
+    `  SHA256  compile-commands-NAME.json` under `sha256:`, and
+    `inputs: STAMP`); the record of a real build is read the same way in
+    Built below."""
 
     ENGINE = b"\x7fELF an engine, as far as this test goes\n" * 512
+    COMMANDS = b'{"format": "mdk-compile-commands/1", "commands": [["cc", "-c", "a.c"]]}\n'
 
     def setUp(self):
         isolate_git(self)
@@ -177,13 +183,17 @@ class Verified(unittest.TestCase):
         self.out = self.holder / "engine"
         self.out.mkdir()
         self.engine, self.record = self.out / NAME, self.out / f"build-{NAME}.txt"
+        self.commands = self.out / f"compile-commands-{NAME}.json"
         self.engine.write_bytes(self.ENGINE)
-        stamp = recipe("--out", str(self.out), *ASKED, "--stamp").stdout.strip()
-        self.write_record(hashlib.sha256(self.ENGINE).hexdigest(), stamp)
+        self.commands.write_bytes(self.COMMANDS)
+        self.stamp = recipe("--out", str(self.out), *ASKED, "--stamp").stdout.strip()
+        self.write_record(hashlib.sha256(self.ENGINE).hexdigest(), self.stamp)
 
-    def write_record(self, engine: str, stamp: str, extra: str = "") -> None:
-        self.record.write_text(f"The MUN build of the Godot 4 engine: {NAME}\nsha256:\n  {engine}  {NAME}\n{extra}"
-                               f"modules, in the order the engine starts them:\n  mun\ninputs: {stamp}\n"
+    def write_record(self, engine: str, stamp: str, extra: str = "", commands: Optional[str] = None) -> None:
+        commands = hashlib.sha256(self.COMMANDS).hexdigest() if commands is None else commands
+        listed = f"  {commands}  {self.commands.name}\n" if commands else ""
+        self.record.write_text(f"The MUN build of the Godot 4 engine: {NAME}\nsha256:\n  {engine}  {NAME}\n{listed}"
+                               f"{extra}modules, in the order the engine starts them:\n  mun\ninputs: {stamp}\n"
                                f"  recipe (sha256):\n    {'0' * 64}  {NAME}\n", encoding="utf-8")
 
     def verify(self, *more: str, asked=ASKED):
@@ -232,6 +242,19 @@ class Verified(unittest.TestCase):
         self.record.write_text(f"inputs: {stamp}\n", encoding="utf-8")
         self.assertIn("is not a record of build.sh", self.not_this_engine())
 
+    def test_compile_commands_missing_changed_or_not_named_are_not_taken(self):
+        target = self.holder / "build" / NAME
+        for case, change in (("missing", lambda: self.commands.unlink()),
+                             ("changed", lambda: self.commands.write_bytes(self.COMMANDS + b" "))):
+            with self.subTest(case=case):
+                change()
+                self.assertIn("not the compile commands the record names", self.not_this_engine("--copy-to", str(target)))
+                self.assertFalse(target.parent.exists())                # nothing copied, the commands included
+                self.commands.write_bytes(self.COMMANDS)
+        # A record of the recipe before it wrote them: no commands named.
+        self.write_record(hashlib.sha256(self.ENGINE).hexdigest(), self.stamp, commands="")
+        self.assertIn("is not a record of build.sh", self.not_this_engine())
+
     def test_the_copy_is_the_engine_checked_again(self):
         target = self.holder / "game" / "build" / NAME
         done = self.verify("--copy-to", str(target))
@@ -239,7 +262,11 @@ class Verified(unittest.TestCase):
         self.assertIn("checked after the copy", done.stdout)
         self.assertEqual(target.read_bytes(), self.ENGINE)
         self.assertTrue(target.stat().st_mode & stat.S_IXUSR)
-        self.assertEqual(sorted(path.name for path in target.parent.iterdir()), [NAME])
+        # Its compile commands beside it, under the name mdk check reads beside a project's entry.
+        commands = target.parent / checks.COMMANDS_FILE
+        self.assertEqual(commands.read_bytes(), self.COMMANDS)
+        self.assertFalse(commands.stat().st_mode & stat.S_IXUSR)
+        self.assertEqual(sorted(path.name for path in target.parent.iterdir()), sorted([NAME, checks.COMMANDS_FILE]))
 
     def test_an_engine_not_taken_is_not_copied_and_the_old_copy_stays(self):
         target = self.holder / "build" / NAME
@@ -276,6 +303,44 @@ class Verified(unittest.TestCase):
         self.assertIn("not both", done.stderr)
         self.assertFalse((self.holder / "x").exists())
 
+
+
+class Commands(unittest.TestCase):
+    """commands.py, which build.sh runs on the engine build's compilation
+    database: each command as its arguments, in the order of the sources,
+    with the SHA-256 of the program they built."""
+
+    def setUp(self):
+        self.holder = Path(tempfile.mkdtemp(prefix="godot-commands-"))
+        self.addCleanup(shutil.rmtree, self.holder, True)
+        self.program = self.holder / "engine"
+        self.program.write_bytes(b"\x7fELF the engine\n")
+
+    def convert(self, entries):
+        database = self.holder / "compile_commands.json"
+        database.write_text(json.dumps(entries), encoding="utf-8")
+        return subprocess.run(  # nosec B603: this Python and this repository's script, fixed arguments
+            [sys.executable, str(TEMPLATE / "commands.py"), str(database), str(self.program)],
+            capture_output=True, text=True, timeout=60)
+
+    def test_each_command_as_its_arguments_in_the_order_of_the_sources(self):
+        done = self.convert([
+            {"directory": "/build", "file": "core/b.cpp", "output": "core/b.o",
+             "command": "g++ -o core/b.o -c -Os \"-DNAME=two words\" core/b.cpp"},
+            {"directory": "/build", "file": "core/a.c", "arguments": ["gcc", "-o", "core/a.o", "-c", "core/a.c"]},
+        ])
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        said = json.loads(done.stdout)
+        self.assertEqual(said["format"], "mdk-compile-commands/1")
+        self.assertEqual(said["program_sha256"], hashlib.sha256(self.program.read_bytes()).hexdigest())
+        self.assertEqual(said["commands"], [["gcc", "-o", "core/a.o", "-c", "core/a.c"],
+                                            ["g++", "-o", "core/b.o", "-c", "-Os", "-DNAME=two words", "core/b.cpp"]])
+        self.assertEqual(len(done.stdout.splitlines()), 2 + len(said["commands"]) + 1)   # one command a line
+
+    def test_a_database_with_no_command_gives_no_record(self):
+        done = self.convert([])
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("lists no command", done.stderr)
 
 def built() -> str:
     record = OUT / f"build-{NAME}.txt"
@@ -328,7 +393,8 @@ class Built(unittest.TestCase):
 
     def test_the_folder_holds_the_engine_its_texts_and_its_record_and_nothing_else(self):
         self.assertEqual(sorted(path.name for path in OUT.iterdir()),
-                         sorted([NAME, f"build-{NAME}.log", f"build-{NAME}.txt", "licenses"]))
+                         sorted([NAME, f"build-{NAME}.log", f"build-{NAME}.txt", f"compile-commands-{NAME}.json",
+                                 "licenses"]))
         self.assertEqual(sorted(path.name for path in (OUT / "licenses").iterdir()),
                          ["godot-COPYRIGHT.txt", "godot-LICENSE.txt"])
         self.assertIn(f"  {sha256(OUT / NAME)}  {NAME}\n", self.record)
@@ -354,6 +420,19 @@ class Built(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual(sha256(target), sha256(OUT / NAME))
         self.assertIn(f"  {sha256(target)}  {NAME}\n", self.record)
+        self.assertEqual(sha256(target.parent / checks.COMMANDS_FILE), sha256(OUT / f"compile-commands-{NAME}.json"))
+
+    def test_every_object_was_compiled_with_the_devkit_s_options_and_the_record_says_so(self):
+        commands = OUT / f"compile-commands-{NAME}.json"
+        said = json.loads(commands.read_text(encoding="utf-8"))
+        self.assertEqual(said["program_sha256"], sha256(OUT / NAME))
+        self.assertIn(f"  {sha256(commands)}  {commands.name}\n", self.record)
+        self.assertIn(f"the command of each of the engine's {len(said['commands'])} objects\n", self.record)
+        # The same judgement mdk check makes of a C game's commands, and the game's own module among them.
+        self.assertEqual(checks.check_build_commands(said["commands"], "aarch64"), [])
+        compiled = {word for words in said["commands"] for word in words if word.endswith(".cpp")}
+        for source in sorted((GAME / "modules" / "mun_probe").glob("*.cpp")):
+            self.assertTrue(any(word.endswith(f"mun_probe/{source.name}") for word in compiled), source.name)
 
     def test_the_game_s_engine_is_hardened_as_the_standard_one(self):
         found = checks.hardening(elf.read(OUT / NAME))

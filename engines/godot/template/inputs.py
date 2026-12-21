@@ -10,11 +10,14 @@ the sources as they are now.
 
 With --verify OUT the engine in OUT is checked before a game uses it: its
 record must be there and name these sources (else the engine is stale), and
-the engine's bytes must be the ones the record names (else it was replaced,
-cut short or changed since it was built). With --copy-to FILE it is then
-copied to FILE through a file beside it, whose bytes are checked again
-before it takes FILE's place: FILE is the checked engine or stays as it
-was. This guards against mistakes, an old build, a copy of another game's
+the engine's bytes, and those of its compile commands (commands.py), must
+be the ones the record names (else they were replaced, cut short or changed
+since it was built). With --copy-to FILE it is then copied to FILE through
+a file beside it, whose bytes are checked again before it takes FILE's
+place: FILE is the checked engine or stays as it was. Its compile commands
+go the same way to compile-commands.json beside FILE, where `mdk check`
+reads them when FILE is the project's entry. This guards against
+mistakes, an old build, a copy of another game's
 engine, a write cut short; not against someone who rewrites the engine and
 its record together. Nothing here needs a container or the engine's source
 archive.
@@ -132,7 +135,7 @@ def patches(folder: Path) -> List[str]:
 def recipe() -> List[str]:
     """The devkit's part of the build: its steps and options, the build
     image's definition, its engine module and its fixes to the engine."""
-    own = [(name, HERE / name) for name in ("Dockerfile", "build.sh", "inputs.py")]
+    own = [(name, HERE / name) for name in ("Dockerfile", "build.sh", "commands.py", "inputs.py")]
     module = [(f"modules/{OURS}/{name}", path) for name, path in files(HERE / "modules" / OURS)]
     fixes = [(f"patches/{path.name}", path) for path in sorted((HERE / "patches").glob("*.patch"))]
     return listed(iter(own + module + fixes))
@@ -172,20 +175,32 @@ def manifest(arguments: argparse.Namespace) -> str:
     return "\n".join(lines) + "\n"
 
 
-def recorded(record: Path, name: str) -> Tuple[str, str]:
-    """The `inputs:` value and the engine's SHA-256 that a record of build.sh
-    states, each on a line of its own: `inputs: <sha256>`, and under
-    `sha256:` the line `  <sha256>  NAME`, two spaces before each (the
+def commands_of(name: str) -> str:
+    """The file of the engine's compile commands, beside it (commands.py)."""
+    return f"compile-commands-{name}.json"
+
+
+# Where --copy-to puts the compile commands, beside the engine's copy: the
+# name `mdk check` reads beside a project's entry (checks.COMMANDS_FILE).
+COMMANDS_COPY = "compile-commands.json"
+
+
+def recorded(record: Path, name: str) -> Tuple[str, str, str]:
+    """The `inputs:` value, the engine's SHA-256 and that of its compile
+    commands that a record of build.sh states, each on a line of its own:
+    `inputs: <sha256>`, and under `sha256:` the lines `  <sha256>  NAME` and
+    `  <sha256>  compile-commands-NAME.json`, two spaces before each (the
     inputs it lists are indented further)."""
     text = record.read_text(encoding="utf-8")
     inputs = re.findall(r"^inputs: ([0-9a-f]{64})$", text, re.MULTILINE)
     engine = re.findall(rf"^  ([0-9a-f]{{64}})  {re.escape(name)}$", text, re.MULTILINE)
-    if len(inputs) != 1 or len(engine) != 1:
+    commands = re.findall(rf"^  ([0-9a-f]{{64}})  {re.escape(commands_of(name))}$", text, re.MULTILINE)
+    if len(inputs) != 1 or len(engine) != 1 or len(commands) != 1:
         raise NotThisEngine(f"{record} is not a record of build.sh for {name}: build the engine again")
-    return inputs[0], engine[0]
+    return inputs[0], engine[0], commands[0]
 
 
-def copy_checked(engine: Path, wanted: str, target: Path) -> None:
+def copy_checked(engine: Path, wanted: str, target: Path, mode: int = 0o755) -> None:
     """Copy `engine` to `target` through a file beside `target`, and let it
     take `target`'s place only once its own bytes have the SHA-256 `wanted`."""
     if target.is_dir():
@@ -203,7 +218,8 @@ def copy_checked(engine: Path, wanted: str, target: Path) -> None:
             os.fsync(copy.fileno())
         if digest(Path(part)) != wanted:
             raise NotThisEngine(f"{engine} changed while it was copied to {target}: {target} is left as it was")
-        os.chmod(part, 0o755)  # nosec B103: the engine is a program, run by the game's user; only its owner writes it
+        # The engine 0755: a program the game's user runs and only its owner writes. Its commands 0644: read only.
+        os.chmod(part, mode)
         os.replace(part, target)
     finally:
         if os.path.exists(part):
@@ -213,22 +229,29 @@ def copy_checked(engine: Path, wanted: str, target: Path) -> None:
 def verify(stamp: str, out: Path, name: str, target: Optional[Path]) -> str:
     """Check the engine in `out` against these sources and its record, and
     copy it to `target` when one is given; what was established, in words."""
-    engine, record = out / name, out / f"build-{name}.txt"
+    engine, record, commands = out / name, out / f"build-{name}.txt", out / commands_of(name)
     if not record.is_file():
         raise NotThisEngine(f"{record}: no record of a build there: build the engine (build.sh ... --out {out})")
     if not engine.is_file():
         raise NotThisEngine(f"{engine}: no engine beside its record: build it again")
-    inputs, wanted = recorded(record, name)
+    inputs, wanted, wanted_commands = recorded(record, name)
     if inputs != stamp:
         raise NotThisEngine(f"{engine} was built from other sources than these (its record's inputs differ): "
                             "build it again")
     if digest(engine) != wanted:
         raise NotThisEngine(f"{engine} is not the engine its record names (another SHA-256): replaced, cut short or "
                             "changed since it was built; build it again")
+    if not commands.is_file() or digest(commands) != wanted_commands:
+        raise NotThisEngine(f"{commands}: not the compile commands the record names (missing or another SHA-256): "
+                            "build the engine again")
     if target is None:
-        return f"{engine}: built from these sources, and the engine its record names"
+        return f"{engine}: built from these sources, and the engine its record names, with its compile commands"
+    # The commands first: a copy cut short between the two leaves the earlier engine, never one beside
+    # commands that are not its own (mdk check also compares the SHA-256 they name with the engine's).
+    copy_checked(commands, wanted_commands, target.parent / COMMANDS_COPY, 0o644)
     copy_checked(engine, wanted, target)
-    return f"{target}: the engine built from these sources, checked after the copy (SHA-256 {wanted[:16]}...)"
+    return (f"{target}: the engine built from these sources, checked after the copy (SHA-256 {wanted[:16]}...), "
+            f"and its compile commands in {target.parent / COMMANDS_COPY}")
 
 
 def main() -> int:

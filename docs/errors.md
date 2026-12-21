@@ -56,7 +56,7 @@ fails if `mdk` can say a code that is not here.
 | `W-RUNPATH` | The entry has a library search path; nothing will be beside it on a console |
 | `E-HARDEN`, `W-HARDEN` | The entry lacks a hardening property: an error with `hardening = "required"`, a remark otherwise |
 | `E-HARDEN-BUILD` | A compile command lacks one of the devkit's options |
-| `W-HARDEN-BUILD` | `mdk` did not see the compile commands, so it cannot vouch for the option that leaves no mark in a program |
+| `W-HARDEN-BUILD` | `mdk` did not see the compile commands, or those saved beside the entry or in `build/` (`compile-commands.json`) name another program, so it cannot vouch for the option that leaves no mark in a program |
 
 ## The content and the game's image
 

@@ -10,12 +10,18 @@ BUILD      ?= build
 ENGINE     ?= mun-godot4
 VERSION    := $(shell sed -n 's/^version=//p' $(MUN_DEVKIT)/engines/godot/fetch.sh)
 BUILT       = $(MUN_DEVKIT)/.local/godot/$(VERSION)/mun/$(ENGINE)
+# The command each of the engine's objects was compiled with, which
+# `mdk check` reads beside the entry: build/compile-commands.json.
+COMMANDS    = $(dir $(BUILT))compile-commands-$(ENGINE).json
 
 all: $(BUILD)/mun-godot4 $(BUILD)/content/game.pck licenses
 
-# Looked at every time, by content: the entry is the engine that ENGINE names now.
+# Looked at every time, by content: the entry is the engine that ENGINE names now,
+# with the commands it was compiled with.
 $(BUILD)/mun-godot4: $(BUILT) FORCE
 	mkdir -p $(BUILD)
+	@test -f $(COMMANDS) || { echo "$(COMMANDS) is not there: build the engine again with engines/godot/template/build.sh" >&2; exit 1; }
+	cp $(COMMANDS) $(BUILD)/compile-commands.json
 	cmp -s $(BUILT) $@ || cp $(BUILT) $@
 
 $(BUILT):

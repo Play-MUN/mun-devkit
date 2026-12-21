@@ -87,6 +87,18 @@ the README's [status](README.md#status).
   (`libgl1-mesa-dri`). A MUN OS checkout without the list is refused
   (`E-OS-TOOLS`); with `--container` the list is read where MUN OS keeps
   it, read-only.
+- **The Godot 4 engine's compile commands.** The recipe leaves beside the
+  engine `compile-commands-<name>.json`: the command of every object in
+  it, from the engine build's own compilation database, naming the engine
+  by its SHA-256, which the record also lists. `--verify --copy-to` checks
+  them and copies them with the engine to `compile-commands.json`, and the
+  sample copies them to `build/`. `mdk check` reads them beside the entry,
+  also in a folder of `build/` of a game's own, or in `build/`, and judges
+  them as it judges a C game's, only for the program they name: a Godot 4 game whose engine
+  carries the devkit's options on every command no longer gets
+  `W-HARDEN-BUILD`, and commands that name another program are said
+  instead of judged. An engine built before this has no commands, and
+  `--verify` asks for it to be built again.
 - Directory saves (`[saves]`, `E-SAVES`) and a MUN Shape package
   (`card.shape`, `E-SHAPE`, `W-SHAPE-PARTIAL`) are judged by MUN OS's own
   rules.
