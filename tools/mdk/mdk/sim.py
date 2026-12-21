@@ -644,9 +644,12 @@ READY_VARIABLE = "MUN_SIM_READY_FILE"
 # simulator's own variable above. A run may add variables of the game's (--env), never one of these:
 # a game that passes with a card ID, a home or a socket the run invented has shown nothing about a
 # console, which gives it no say in them. Those a session of this kind leaves absent are kept absent.
+# MUN_LANGUAGE is the console's language, which MUN OS tells games under that name from a revision
+# after the one this devkit is pinned to: a run that set it would pass its own language off as the
+# console's, so it is kept absent here too.
 SESSION_VARIABLES = ("MUN_CARD_ID", "MUN_CONTENT_VERSION", "MUN_SESSION", "MUN_RUNTIME_PROFILE", "MUN_CONTENT_DIR",
                      "MUN_SAVE_FILE", "MUN_SAVE_SOCKET", "MUN_DISPLAY_MODE", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET",
-                     "HOME", READY_VARIABLE)
+                     "MUN_LANGUAGE", "HOME", READY_VARIABLE)
 # The option that chooses what the console would set, where the simulator has one.
 SESSION_OPTIONS = {"MUN_DISPLAY_MODE": "--display WIDTHxHEIGHT", "MUN_MENU_ENTRY": "--menu-entry ID"}
 
@@ -742,6 +745,7 @@ class Launch:
     panel_state: Optional[str] = None   # what the panel does this session (frontpanel.STATES) or "absent"; None: present
     panel_pictures: Optional[Path] = None   # the folder to write the game's pictures in (--front-display)
     panel_within: Optional[Path] = None     # the project that folder must be inside
+    mun_os: Optional[Path] = None       # the MUN OS whose list says what the profile promises (project.profile_record)
 
 
 @dataclass(frozen=True)
@@ -826,7 +830,7 @@ def _judge(card: SimCard, launch: Launch, policy: StopPolicy, faults: SaveFaults
     tracked = _ends_tracked(by_directory, policy, faults, launch)
     refuse_session_variables(launch.extra_env or {})
     no_panel = _front_display_asked(launch)
-    record_of = profile_record(profile)
+    record_of = profile_record(profile, launch.mun_os)
     session_of = record_of["session"]
     entry = Path(launch.entry)
     if not entry.is_file():
@@ -1052,7 +1056,9 @@ class _Session:
               when_ready: Optional[Callable[[], Any]]) -> Dict[str, Any]:
         """Wait for the game to end, stopping it as `policy` says. `when_ready`
         is called once, when the game has said it is ready (the file is looked
-        for every 20 ms while the game runs) and before any stop.
+        for every 20 ms while the game runs) and before any stop. One look a
+        round serves both: a stop at that word (`--stop-when ready`) never
+        comes without what the word asks for, whenever in a round it came.
 
         A session's display server is watched while the game runs. If it is
         lost, the session is over whatever the game goes on doing: the game is
@@ -1065,11 +1071,14 @@ class _Session:
         limit = None if policy.timeout is None else self.started + policy.timeout
         while process.poll() is None:
             now = time.monotonic()
-            if when_ready is not None and STOP_STATES["ready"](gate, ready):
+            said = STOP_STATES["ready"](gate, ready)
+            if when_ready is not None and said:
                 when_ready()
                 when_ready = None
+            # Looked at a second time, a word said meanwhile would stop the game before its picture.
+            at_stop = said if policy.when == "ready" else reached(gate, ready)
             reason = "display_lost" if compositor is not None and not compositor.alive() else \
-                     "stop" if (deadline is not None and now >= deadline) or reached(gate, ready) else \
+                     "stop" if (deadline is not None and now >= deadline) or at_stop else \
                      "timeout" if limit is not None and now >= limit else None
             if reason is None:
                 time.sleep(0.02)

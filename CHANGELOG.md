@@ -34,6 +34,15 @@ the README's [status](README.md#status).
   if its record names these sources and its bytes are the ones the record
   names, and checks the copy again. Without `--out` the standard build is
   as it was; its record gains the same list of inputs.
+- **Godot 4, how a game ends**: the engine module is the one handler of a
+  console's stop and bounds every end. 2.5 s after a stop or the game's
+  own `Mun.quit(status)`, a process still there is ended with status 70,
+  so a forced end is told apart from a clean one and comes before the
+  console's kill. `Mun.stop_requested`, `Mun.stop_hold()` and
+  `Mun.stop_release()` let a game finish a pending save first (1 s at
+  most). A module that cannot set up its handler or the bound says so at
+  start, and `Mun.stop_is_handled()` and `Mun.stop_is_bounded()` tell the
+  game.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 
@@ -61,6 +70,18 @@ the README's [status](README.md#status).
 
 ### Checks
 
+- **A profile promises what the MUN OS in use lists.** `mdk check` and
+  `mdk sim --libraries` keep of the devkit's record of a profile only the
+  libraries and packages that MUN OS's list of the profile's packages
+  names (`services/mun-launchd/deploy/runtime-NAME.packages`): a library
+  a later MUN OS adds is not taken as promised by an earlier one, and a
+  game checked with an earlier MUN OS is judged as that one's consoles
+  would judge it. The GL profile's record knows OpenGL ES
+  (`libGLESv2.so.2`, package `libgles2`), udev's library
+  (`libudev.so.1`, `libudev1`) and the drivers the GL libraries load
+  (`libgl1-mesa-dri`). A MUN OS checkout without the list is refused
+  (`E-OS-TOOLS`); with `--container` the list is read where MUN OS keeps
+  it, read-only.
 - Directory saves (`[saves]`, `E-SAVES`) and a MUN Shape package
   (`card.shape`, `E-SHAPE`, `W-SHAPE-PARTIAL`) are judged by MUN OS's own
   rules.
@@ -170,6 +191,10 @@ the README's [status](README.md#status).
   panel and leaves the first unharmed. `mun.h` gains the status `MUN_BUSY`
   for it (a picture dropped by a panel that is not keeping up); no other
   status changes its value.
+- The client's header said that the console takes a game's picture down
+  at `mun_display_close()`. It does not: a picture stays until its expiry,
+  a clear or the end of the session, as in MUN OS and the simulator. Clear
+  first to take it down at once.
 - `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
   the first picture to put on it.
 - `samples/panel-sonar`: a sweeping beam, pings and contacts, drawn on
@@ -200,11 +225,22 @@ the README's [status](README.md#status).
   until now a run could replace one, and a game could pass with a session
   no console would give it. A game's variables pass as before, whatever
   their names (`MUN_HELLO_SCRIPT`).
+- `MUN_LANGUAGE`, the console's language as MUN OS tells it to games, is
+  the session's too: `--env MUN_LANGUAGE=...` is refused with
+  `E-SIM-ENV`, so a run cannot pass a language of its own off as the
+  console's. The MUN OS revision the devkit is pinned to does not set it
+  yet, and neither does the simulator.
 - A temporary folder whose path is too long for the session's save socket
   is said as an error with what to do (`E-SIM-TEMPORARY`), where `mdk sim`
   ended in a traceback.
 - `--stop-when ready` stops a session once the game has created the file
   named in `MUN_SIM_READY_FILE`.
+- A game that said it was ready just as the simulator looked could be
+  stopped by `--stop-when ready` before what that word asks for was done:
+  the picture of `--screenshot`, the loss of `--lose-display`, or the front
+  display's `lost` state. The run then failed with `E-SIM-SCREENSHOT` or
+  `E-SIM-NOT-DONE` although the game had done everything right. The
+  simulator now looks once a round, for both.
 - `--libraries` reports what the game loads while it runs, and what of it
   the profile does not promise (`W-LIB-LOADED`).
 - A library the loader names by a relative path is no longer matched to a
@@ -257,6 +293,12 @@ the README's [status](README.md#status).
   room for the saves when the project names none, states the bounds of a
   content's tree, which `mdk check` now applies, and reads every file name
   back exactly, quotation marks included.
+- The pinned revision moves to MUN OS's `dev` at `75ec2bda0a1f`, still
+  v0.1.0-dev.6 in development. Its GL profile promises OpenGL ES
+  (`libgles2`) and udev's library (`libudev1`), which SDL opens at run time
+  for Godot 3's renderer and for input devices; the profile record maps
+  both, and against an earlier revision, whose list lacks them,
+  `mdk sim --libraries` still reports them as not promised.
 - `mdk doctor` and `mdk os` name the MUN OS revision they find by its exact
   tag, or by its commit when no tag names it.
 - The README links MUN OS's pages on its `dev` branch, where v0.1.0-dev.6

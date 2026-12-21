@@ -15,7 +15,7 @@ fails if `mdk` can say a code that is not here.
 | `E-ENV-RUNTIME` | A container runtime is installed and not running. Start it |
 | `E-ENV` | The SDK build environment has not been built here yet: `mdk env build` |
 | `E-ENV-BUILD` | Building that environment failed; the reason is printed above the report |
-| `E-OS-TOOLS` | No MUN OS checkout was found: `mdk os fetch` |
+| `E-OS-TOOLS` | No MUN OS checkout was found, or the one named lacks what `mdk` reads of it (`tools/mun-card`, the list of a profile's packages): `mdk os fetch` |
 | `E-OS-FETCH` | Git failed while fetching MUN OS |
 | `E-OS-PIN` | With `MDK_STRICT_PIN=1`: the MUN OS found is not the very commit the lock names, whether its tools differ or only the commit does. Also after a fetch that did not bring what the lock describes |
 | `E-TOOL` | A tool `mdk` runs (Git, the container runtime) ended with an error it did not expect; its own message follows |
@@ -37,7 +37,7 @@ fails if `mdk` can say a code that is not here.
 | `E-ARGUMENT` | An option of `mdk sim` has a value it cannot use |
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
 | `E-SIM-FRESH` | `mdk sim --fresh`: the simulated save could not be set aside (its folder cannot be written to). No session was run and the save is as it was |
-| `E-SIM-ENV` | `mdk sim --env NAME=...` names a variable the session sets, as a console does (`HOME`, `MUN_CARD_ID`, `MUN_SESSION`, `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET`, `MUN_DISPLAY_MODE`, `MUN_DISPLAY_SOCKET` and the others in MUN OS's `docs/runtime.md`, or the simulator's `MUN_SIM_READY_FILE`). `--env` is for the game's own variables. No session was run and the save is as it was |
+| `E-SIM-ENV` | `mdk sim --env NAME=...` names a variable the session sets, as a console does (`HOME`, `MUN_CARD_ID`, `MUN_SESSION`, `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET`, `MUN_DISPLAY_MODE`, `MUN_DISPLAY_SOCKET`, the console's language `MUN_LANGUAGE` and the others in MUN OS's `docs/runtime.md`, or the simulator's `MUN_SIM_READY_FILE`). `--env` is for the game's own variables. No session was run and the save is as it was |
 | `E-SIM-MENU` | `mdk sim --menu-entry ID` names an option the project's menu does not have, which a console refuses to start (`entry_unknown`); or `--env MUN_MENU_ENTRY=...`, a variable only the console sets, from the option chosen. No session was run and the save is as it was |
 | `E-SIM-TEMPORARY` | `mdk sim`: the session's save socket could not be made under this computer's temporary folder, because that folder's path is too long for a UNIX socket (about 100 bytes) or because the system refused it there; the message says which. Point `TMPDIR` at a shorter one, or at one where a socket may be made. No session was run and the save is as it was |
 | `E-SIM-SAVES` | `mdk sim` on a project that declares directory saves (`[saves]`), refused before anything is touched: on a computer where the simulator cannot establish that every process of the game has ended (anything but Linux: run it with `--container`), or with an option that belongs to the save service of a game that saves through the session (`--stop-when saving` or `saved`, `--fail`, `--save-delay`, `--hold-saves`, `--env` for `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET` or `HOME`). No session was run |

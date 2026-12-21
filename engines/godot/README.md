@@ -12,7 +12,7 @@ is welcome.
 | --- | --- |
 | `addons/mun/mun.gd`: session facts (the option of the game's menu included), restored save, acknowledged saves, in GDScript | Tested with the pinned engine build against the session simulator |
 | `samples/hello-mun-godot`: the sample (count, sound, save, exit) | Builds with `mdk build`: the engine as entry, the exported pack as content. In the simulator it draws through the session's display server with the engine's Vulkan renderer on a software device, and the server's own screenshot shows it; never on a real display |
-| `template/`: the MUN build of the engine | Built from the release's source archive in the SDK environment. In the simulator it starts the game's pack from the card's content with no arguments, saves, and ends cleanly on SIGTERM; `mdk check` finds it hardened |
+| `template/`: the MUN build of the engine | Built from the release's source archive in the SDK environment. In the simulator it starts the game's pack from the card's content with no arguments, saves, ends cleanly on SIGTERM, and ends one that hangs with status 70 within 2.5 s; `mdk check` finds it hardened |
 | A game package for a console | **Not yet**: a Godot 4 game needs a display server, and the profile that would give one is a beta, the devkit's own reading of a profile MUN OS does not have yet. See below |
 
 ## The adapter
@@ -68,10 +68,12 @@ cannot use, with three things added:
   entry with no arguments. Started that way in a session, this build is
   given `--main-pack $MUN_CONTENT_DIR/game.pck`, the engine's own option.
   (`template/modules/mun`; the same as in the Godot 3 build.)
-- **A console's stop as the engine's own quit.** The stock engine installs
-  no handler for SIGTERM and dies by it. With the module the scene tree is
-  asked to quit with status 0, nodes get their notifications, and the
-  process exits by itself: 0.04 s in the simulator.
+- **A console's stop as the engine's own quit, and a bound on every
+  end.** The stock engine installs no handler for SIGTERM and dies by it.
+  With the module the scene tree is asked to quit with status 0, nodes get
+  their notifications, and the process exits by itself: 0.04 s in the
+  simulator. An end that hangs is ended with status 70 before the console's
+  kill ([*How a game ends*](#how-a-game-ends)).
 - **A fix for an exit that never ends under Wayland**
   (`template/patches/`): the engine's thread that waits on the display
   could be left waiting for ever when the game closed. It follows the change
@@ -144,6 +146,51 @@ The game's `mun-project.toml` then names that copy as its entry, as the
 sample names `build/mun-godot4`.
 
 Without `--out` the script builds the standard engine exactly as before.
+
+## How a game ends
+
+A console stops a game with SIGTERM and kills it three seconds later. In
+the MUN build the engine module is the one handler of that signal, and it
+bounds how long any end may take:
+
+- **A stop.** The adapter emits `Mun.stop_requested` on the main thread,
+  then the scene tree quits with status 0 in the same frame. Nodes get
+  their notifications as on any quit.
+- **Work that should finish first**, such as a save the console has not
+  answered yet: call `Mun.stop_hold()` before it starts (or while
+  `stop_requested` is emitted) and `Mun.stop_release()` when it is done.
+  The quit waits for the last release, `Mun.STOP_HOLD_MS` (1 s) at most,
+  and then comes all the same, with status 0. A save left unanswered is
+  settled at the next start: the console keeps the last one it confirmed.
+- **The game's own quit.** `Mun.quit(status)` is the scene tree's quit,
+  bounded as a stop is. `get_tree().quit()` still works and is not bounded.
+- **The bound.** `Mun.STOP_DEADLINE_MS` (2.5 s) after a stop or
+  `Mun.quit()`, a process still there is ended with
+  `Mun.FORCED_EXIT_STATUS` (70). An end the game reached by itself keeps
+  its own status, so a forced end is never taken for a clean one; a game
+  does not use 70 for anything else. In the simulator a 3D Godot 4 game
+  took up to 1.1 s from SIGTERM to its end after a long session, most of
+  it the window and the Vulkan device going: the bound leaves more than
+  twice that, and the forced end half a second before the console's kill.
+- **When the bound cannot be kept.** The module needs a pipe, two threads
+  of its own and the signal's handler. If one cannot be set up it says so
+  on standard error at start (a line beginning `mun:`), and
+  `Mun.stop_is_handled()` or `Mun.stop_is_bounded()` is false: without the
+  handler a stop ends the game by the signal, as in stock Godot; without
+  the thread that enforces the bound, a stop is still the quit, and an end
+  that hangs lasts until the console's kill.
+
+Outside the MUN build (the editor, a desktop export) no stop is told,
+`stop_is_handled()` and `stop_is_bounded()` are false, the holds do
+nothing and `Mun.quit()` is the scene tree's. A game module in C++ reaches
+the same through the engine singleton `MunSession`
+(`template/modules/mun/mun_session.h`).
+
+What is established, and where: the stop, the holds, the game's own quit
+and the forced ends with the engine itself in the simulator
+(`tests/test_godot.py`); a failed pipe, thread or handler with the
+module's code compiled into a test program (`tests/test_godot_stop.py`).
+Not yet on a console.
 
 ## A game
 
