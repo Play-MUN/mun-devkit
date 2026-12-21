@@ -22,17 +22,23 @@ again, where the editor's has the random ones it drew. (The list of the
 files' identifiers may also come in another order.) The game builds the
 same tree from both packs. A project without models is exported as before;
 a model the editor cannot import is said and left as the editor leaves it;
-and the step's failures leave no pack behind.
+and an export that fails leaves an earlier pack as it was.
 
-Skipped, with the reason, without the environment or the engine
-(`engines/godot/fetch.sh`)."""
+Where the pack may go is checked without the environment: an output in the
+project's tree, however it is spelt, is refused before anything is written
+(TheOutput, with a stand-in for the editor).
+
+The other classes are skipped, with the reason, without the environment or
+the engine (`engines/godot/fetch.sh`)."""
 
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
 import struct
+import subprocess  # nosec B404: runs the devkit's own export script, as a build does
 import tempfile
 import unittest
 import zlib
@@ -479,12 +485,13 @@ class Failures(unittest.TestCase):
         make_project(self.holder / "game")
         self.exports = Exports(self.holder)
 
-    def test_a_pack_left_by_an_earlier_export_is_gone_when_an_export_fails(self):
+    def test_an_export_that_fails_leaves_an_earlier_pack_as_it_was(self):
         (self.holder / "game.pck").write_bytes(b"an earlier export")
         done = self.exports.run("sh", EXPORT, "game", "game.pck", "No such preset")
         self.assertNotEqual(done.returncode, 0)
         self.assertIn("export-pack.sh: the editor could not export the project", done.stderr)
-        self.assertFalse((self.holder / "game.pck").exists())
+        self.assertEqual((self.holder / "game.pck").read_bytes(), b"an earlier export")
+        self.assertEqual(sorted(path.name for path in self.holder.glob(".export-pack.*")), [])
 
     def test_a_project_with_a_folder_of_the_step_s_name_is_refused(self):
         (self.holder / "game" / HELPER).mkdir()
@@ -492,6 +499,119 @@ class Failures(unittest.TestCase):
         self.assertNotEqual(done.returncode, 0)
         self.assertIn(f"the project has a file or folder named {HELPER}", done.stderr)
         self.assertFalse((self.holder / "game.pck").exists())
+
+
+# A stand-in for the pinned editor: it notes each call in $STAND_IN_CALLS,
+# exits 85 when $STAND_IN_FAILS is set, and otherwise writes a pack where
+# --export-pack asks for one.
+STAND_IN = """#!/bin/sh
+printf '%s\\n' "$*" >> "$STAND_IN_CALLS"
+[ -z "${STAND_IN_FAILS:-}" ] || exit 85
+while [ $# -gt 0 ]; do
+    if [ "$1" = --export-pack ]; then printf 'a new pack' > "$3"; exit 0; fi
+    shift
+done
+"""
+
+
+class TheOutput(unittest.TestCase):
+    """Where export-pack.sh writes, with the devkit's own script and a
+    stand-in for the editor, on the machine that runs the tests: an output
+    in the project's tree, however its path is spelt, is refused before the
+    editor is called or anything is made, written or removed; an export
+    that fails leaves an earlier pack as it was."""
+
+    def setUp(self):
+        self.holder = Path(tempfile.mkdtemp(prefix="godot-output-"))
+        self.addCleanup(shutil.rmtree, self.holder, True)
+        devkit = self.holder / "devkit"
+        (devkit / "engines" / "godot").mkdir(parents=True)
+        shutil.copy(ROOT / "engines" / "godot" / "fetch.sh", devkit / "engines" / "godot" / "fetch.sh")
+        shutil.copytree(ROOT / "engines" / "godot" / "template", devkit / "engines" / "godot" / "template")
+        editor = devkit / ".local" / "godot" / VERSION / ENGINE.name
+        editor.parent.mkdir(parents=True)
+        editor.write_text(STAND_IN, encoding="utf-8")
+        editor.chmod(0o755)
+        self.script = devkit / "engines" / "godot" / "template" / "export-pack.sh"
+        self.calls = self.holder / "calls.txt"
+        self.project = self.holder / "game"
+        self.project.mkdir()
+        (self.project / "project.godot").write_text("config_version=5\n", encoding="utf-8")
+        self.before = tree_digest(self.project)
+
+    def export(self, out: Path, fails: bool = False) -> subprocess.CompletedProcess:
+        environment = {**os.environ, "STAND_IN_CALLS": str(self.calls)}
+        if fails:
+            environment["STAND_IN_FAILS"] = "1"
+        return subprocess.run(  # nosec B603, B607: sh from the PATH runs the devkit's own script, no shell between
+            ["sh", str(self.script), str(self.project), str(out)], capture_output=True, text=True,
+            env=environment, timeout=60)
+
+    def refused(self, out: Path, said: str) -> None:
+        done = self.export(out)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn(said, done.stderr)
+        self.assertFalse(self.calls.exists(), "the editor was called")
+        self.assertEqual(tree_digest(self.project), self.before)
+        self.assertEqual(sorted(str(path) for path in self.holder.rglob(".export-pack.*")), [])
+
+    def test_a_file_of_the_project_is_refused_however_its_path_is_spelt(self):
+        (self.project / "original.pck").write_bytes(b"a file of the game")
+        self.before = tree_digest(self.project)
+        for out in (self.project / "original.pck", self.project / ".." / "game" / "original.pck",
+                    self.project / "project.godot", self.project / "." / "new.pck"):
+            with self.subTest(str(out)):
+                self.refused(out, "is inside the project")
+
+    def test_a_folder_in_the_project_is_neither_made_nor_used(self):
+        self.refused(self.project / "build" / "content" / "game.pck", "is inside the project")
+        self.assertFalse((self.project / "build").exists())
+        self.refused(self.project, "is a folder")
+
+    def test_a_link_to_a_file_of_the_project_is_refused(self):
+        link = self.holder / "link.pck"
+        link.symlink_to(self.project / "project.godot")
+        self.refused(link, "is a file of the project")
+        self.assertTrue(link.is_symlink())
+
+    def test_another_name_of_a_file_of_the_project_is_refused(self):
+        other = self.holder / "other.pck"
+        os.link(self.project / "project.godot", other)
+        self.refused(other, "is a file of the project")
+
+    def test_a_folder_that_links_to_the_project_is_refused(self):
+        alias = self.holder / "alias"
+        alias.symlink_to(self.project, target_is_directory=True)
+        self.refused(alias / "game.pck", "is inside the project")
+
+    def test_a_folder_the_project_links_to_is_refused(self):
+        # The copy follows the link and would carry the pack into the game.
+        shared = self.holder / "shared"
+        shared.mkdir()
+        (self.project / "shared").symlink_to(shared, target_is_directory=True)
+        self.before = tree_digest(self.project)
+        self.refused(shared / "game.pck", "which the project")
+
+    def test_an_export_that_fails_leaves_an_earlier_pack_as_it_was(self):
+        out = self.holder / "build" / "game.pck"
+        out.parent.mkdir()
+        out.write_bytes(b"an earlier export")
+        done = self.export(out, fails=True)
+        self.assertNotEqual(done.returncode, 0)
+        self.assertIn("the editor could not export the project", done.stderr)
+        self.assertTrue(self.calls.exists())
+        self.assertEqual(out.read_bytes(), b"an earlier export")
+        self.assertEqual(sorted(path.name for path in out.parent.iterdir()), ["game.pck"])
+
+    def test_an_export_takes_the_output_s_name_once_it_is_whole(self):
+        out = self.holder / "build" / "game.pck"
+        out.parent.mkdir()
+        out.write_bytes(b"an earlier export")
+        done = self.export(out)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(out.read_bytes(), b"a new pack")
+        self.assertEqual(sorted(path.name for path in out.parent.iterdir()), ["game.pck"])
+        self.assertEqual(tree_digest(self.project), self.before)
 
 
 if __name__ == "__main__":

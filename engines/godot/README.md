@@ -266,6 +266,15 @@ the Godot project in `game/` with one export preset, and beside it a
 `mdk build` exports the pack with the pinned editor
 (`template/export-pack.sh`) and checks the result.
 
+`export-pack.sh PROJECT_DIR OUT.pck` never writes into the project:
+an `OUT.pck` inside it, or the same file or folder as one of it under
+another name (through `..`, a link, or a folder the project links to),
+is refused before anything is made, written or removed. The pack is
+written beside `OUT.pck` under another name and takes its name only once
+it is whole and checked. An export that fails leaves an earlier `OUT.pck`
+as it was and ends with a status other than 0, so a build that runs it
+must stop on that status, as `make` does.
+
 ```sh
 cd samples/hello-mun-godot
 ../../mdk build

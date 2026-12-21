@@ -61,6 +61,12 @@ the README's [status](README.md#status).
   editor plugins take part in the import as before, a file the editor
   cannot import is said and exported as the editor leaves it, and a
   project without models is exported as before.
+- **Godot 4, the export never writes into the project**: `export-pack.sh`
+  refuses an output inside the project, or the same file or folder as one
+  of it under another name (`..`, a link, a folder the project links to),
+  before it makes, writes or removes anything. The pack takes the output's
+  name only once it is whole and checked: an export that fails leaves an
+  earlier pack as it was, and ends with a status other than 0.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 - **Godot 4, the shaders it compiles kept between sessions**: when the

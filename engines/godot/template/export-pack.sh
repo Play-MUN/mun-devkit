@@ -10,6 +10,14 @@
 # import cache is never written into the game's folder. PRESET is the name
 # of a preset in the project's export_presets.cfg (default: MUN).
 #
+# OUT.pck must be outside the project's tree, as the copy reaches it: an
+# output inside it, or the same file or folder as one of it under another
+# name (`..`, a link, a folder the project links to), is refused before
+# anything is made, written or removed. The pack is written beside OUT.pck
+# under another name and takes OUT.pck's name only once it is whole and
+# checked, so an export that fails leaves an earlier OUT.pck as it was and
+# says so with its status, which the caller must read.
+#
 # A project with 3D models takes one step more, because Godot 4.7.2 gives
 # the nodes of a scene it imports from one new, random identifiers at every
 # import. The copy is imported first. Then stable-ids/stable_ids.gd, enabled
@@ -28,24 +36,69 @@ here=$(cd "$(dirname "$0")" && pwd)
 version=$(sed -n 's/^version=//p' "$here/../fetch.sh")
 editor=$here/../../../.local/godot/$version/Godot_v${version}_linux.arm64
 [ -x "$editor" ] || { echo "export-pack.sh: the pinned editor is not there: run engines/godot/fetch.sh" >&2; exit 1; }
+
+refuse() {
+    echo "export-pack.sh: $1" >&2
+    exit 1
+}
+
+# Whether the project's tree, as the copy below reaches it (links followed),
+# holds PATH itself: the same file or folder, whatever its name.
+project_holds() {
+    found=$(find -L "$project" -exec sh -c \
+        'for entry do if [ "$entry" -ef "$0" ]; then echo "$entry"; exit 0; fi; done' "$1" {} + \
+        2>/dev/null | head -n 1) || true
+    [ -n "$found" ]
+}
+
+[ -d "$project" ] || refuse "$project is not a folder"
+[ ! -d "$out" ] || refuse "$out is a folder: give the pack's file"
+root=$(cd -P "$project" && pwd -P)
+# The nearest folder of the output's path that exists; the ones below it are made later.
+above=$(dirname "$out")
+while [ ! -d "$above" ]; do above=$(dirname "$above"); done
+place=$(cd -P "$above" && pwd -P)
+case $place/ in "$root"/*) refuse "$out is inside the project, $project: give a path outside it" ;; esac
+if [ -e "$out" ] && project_holds "$out"; then
+    refuse "$out is a file of the project, $project, under another name: give a path outside it"
+fi
+# A link in the project brings what it points to into the copy: the output's
+# folder must not be in a folder the project reaches that way either.
+if [ -n "$(find "$project" -type l | head -n 1)" ]; then
+    folder=$place
+    while :; do
+        if project_holds "$folder"; then
+            refuse "$out is in $folder, which the project $project reaches through a link: give a path outside it"
+        fi
+        [ "$folder" != / ] || break
+        folder=$(dirname "$folder")
+    done
+fi
+
 work=$(mktemp -d)
-trap 'rm -rf "$work"' EXIT
+staged=
+trap 'rm -rf "$work"; if [ -n "$staged" ]; then rm -rf "$staged"; fi' EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 game=$work/game
 cp -RL "$project" "$game"
 mkdir -p "$(dirname "$out")"
 target=$(cd "$(dirname "$out")" && pwd)/$(basename "$out")
-# A pack an earlier export left there is never taken for this one's.
-rm -f "$target"
+# The pack, until it is whole and checked: beside the output, so that taking
+# the output's name is a rename. Its name keeps the output's, whose extension
+# tells the editor what to write.
+staged=$(mktemp -d "$(dirname "$target")/.export-pack.XXXXXX")
+pack=$staged/$(basename "$target")
 # The step's own folder in the copy, under a name a project would not use.
 helper=mun_devkit_stable_ids
 tab=$(printf '\t')
 
 # Show the end of what the editor said (the file given, if any), say why it
-# is not enough, and stop, with no pack left behind.
+# is not enough, and stop. The output stays as it was.
 fail() {
     if [ -n "$1" ] && [ -s "$1" ]; then tail -30 "$1" >&2; fi
     echo "export-pack.sh: $2" >&2
-    rm -f "$target"
     exit 1
 }
 
@@ -111,15 +164,18 @@ if has_models; then
     stable=yes
 fi
 # The editor says a great deal while it imports; its words are kept for a failure.
-"$editor" --headless --path "$game" --export-pack "$preset" "$target" > "$work/export.log" 2>&1 ||
+"$editor" --headless --path "$game" --export-pack "$preset" "$pack" > "$work/export.log" 2>&1 ||
     fail "$work/export.log" "the editor could not export the project"
-[ -s "$target" ] || fail "$work/export.log" "no pack was written"
+[ -s "$pack" ] || fail "$work/export.log" "no pack was written"
 if [ "$stable" = yes ]; then
     # Had the export imported a model again, its scene would have new, random identifiers.
     written | while IFS=$tab read -r scene md5 source; do
         [ "$(md5sum < "$game/$scene" | cut -d ' ' -f 1)" = "$md5" ] ||
             fail "$work/export.log" "the export imported $source again, and gave its scene new identifiers"
     done
+fi
+mv -f "$pack" "$target"
+if [ "$stable" = yes ]; then
     if [ "$count" = 1 ]; then scenes=scene; else scenes=scenes; fi
     echo "$out: $count imported $scenes with stable node identifiers"
 fi
