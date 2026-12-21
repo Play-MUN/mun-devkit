@@ -70,6 +70,18 @@ the README's [status](README.md#status).
 
 ### Checks
 
+- **A profile promises what the MUN OS in use lists.** `mdk check` and
+  `mdk sim --libraries` keep of the devkit's record of a profile only the
+  libraries and packages that MUN OS's list of the profile's packages
+  names (`services/mun-launchd/deploy/runtime-NAME.packages`): a library
+  a later MUN OS adds is not taken as promised by an earlier one, and a
+  game checked with an earlier MUN OS is judged as that one's consoles
+  would judge it. The GL profile's record knows OpenGL ES
+  (`libGLESv2.so.2`, package `libgles2`), udev's library
+  (`libudev.so.1`, `libudev1`) and the drivers the GL libraries load
+  (`libgl1-mesa-dri`). A MUN OS checkout without the list is refused
+  (`E-OS-TOOLS`); with `--container` the list is read where MUN OS keeps
+  it, read-only.
 - Directory saves (`[saves]`, `E-SAVES`) and a MUN Shape package
   (`card.shape`, `E-SHAPE`, `W-SHAPE-PARTIAL`) are judged by MUN OS's own
   rules.
@@ -270,6 +282,12 @@ the README's [status](README.md#status).
   room for the saves when the project names none, states the bounds of a
   content's tree, which `mdk check` now applies, and reads every file name
   back exactly, quotation marks included.
+- The pinned revision moves to MUN OS's `dev` at `75ec2bda0a1f`, still
+  v0.1.0-dev.6 in development. Its GL profile promises OpenGL ES
+  (`libgles2`) and udev's library (`libudev1`), which SDL opens at run time
+  for Godot 3's renderer and for input devices; the profile record maps
+  both, and against an earlier revision, whose list lacks them,
+  `mdk sim --libraries` still reports them as not promised.
 - `mdk doctor` and `mdk os` name the MUN OS revision they find by its exact
   tag, or by its commit when no tag names it.
 - The README links MUN OS's pages on its `dev` branch, where v0.1.0-dev.6

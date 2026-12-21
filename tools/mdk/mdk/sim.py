@@ -745,6 +745,7 @@ class Launch:
     panel_state: Optional[str] = None   # what the panel does this session (frontpanel.STATES) or "absent"; None: present
     panel_pictures: Optional[Path] = None   # the folder to write the game's pictures in (--front-display)
     panel_within: Optional[Path] = None     # the project that folder must be inside
+    mun_os: Optional[Path] = None       # the MUN OS whose list says what the profile promises (project.profile_record)
 
 
 @dataclass(frozen=True)
@@ -829,7 +830,7 @@ def _judge(card: SimCard, launch: Launch, policy: StopPolicy, faults: SaveFaults
     tracked = _ends_tracked(by_directory, policy, faults, launch)
     refuse_session_variables(launch.extra_env or {})
     no_panel = _front_display_asked(launch)
-    record_of = profile_record(profile)
+    record_of = profile_record(profile, launch.mun_os)
     session_of = record_of["session"]
     entry = Path(launch.entry)
     if not entry.is_file():

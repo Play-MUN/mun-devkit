@@ -88,12 +88,15 @@ devkit. Una imagen dibujada por un dispositivo Vulkan por software en el
 simulador no dice nada sobre una consola.
 
 Godot 3 está todavía sin validar en una consola. El motor abre
-`libGLESv2.so.2` cuando empieza a dibujar. La lista de paquetes del
-perfil GL no nombra el paquete que la trae (`libgles2`), y la imagen del
-sistema construida desde el `dev` de MUN OS en `9666e3292f91` no tiene la
-biblioteca. Así que de un paquete de Godot 3 que pasa `mdk check`, se
-empaqueta y funciona en el simulador, donde el entorno del SDK sí tiene
-la biblioteca, no se sabe que dibuje en una consola, y en esa imagen no
-se espera que lo haga. `mdk sim --libraries` nombra la biblioteca para
-cualquier juego que la cargue. Que el perfil llegue a prometerla lo
-decide MUN OS.
+`libGLESv2.so.2` cuando empieza a dibujar, y SDL abre `libudev.so.1` para
+encontrar los dispositivos de entrada; ninguna está en la lista de
+bibliotecas del propio programa. La revisión de MUN OS a la que está
+fijado el devkit promete las dos a un juego del perfil GL (`libgles2` y
+`libudev1`), y el devkit toma los paquetes de un perfil de la lista del
+MUN OS con el que comprueba. Frente a una revisión anterior, como el `dev`
+de MUN OS en `9666e3292f91`, cuya lista e imagen del sistema no tienen
+ninguna, `mdk sim --libraries` las nombra como no prometidas, y no se
+espera que un paquete de Godot 3 dibuje allí. De un paquete de Godot 3
+que pasa `mdk check`, se empaqueta y funciona en el simulador todavía no
+se sabe que dibuje en una consola: eso lo ha de mostrar una consola con
+la revisión fijada.
