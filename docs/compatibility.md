@@ -48,6 +48,34 @@ each, and the record beside the package says which made it.
 | `mdk sim --container` | The same, with the libraries of the SDK environment and, for a beta profile, a display server and a software renderer | The console's GPU, its driver or its speed |
 | A console | Everything else | |
 
+## Contract by contract
+
+Against v0.1.0-dev.6. *The same* means MUN OS's own code decides it here,
+or the devkit's was run beside MUN OS's with the same input and answered
+alike. *In part* is a difference of the simulator to know about. *Needs a
+console* is what nothing here can show.
+
+| Contract | The same | In part | Needs a console |
+| --- | --- | --- | --- |
+| The package `NAME.mun`: its format and validation | All of it: MUN OS's tool makes it, reads it back and judges it | — | — |
+| Identity, edition and version | The ID, the version's rule and the edition, which is the one a console gives | The simulator keeps saves by ID, a console's library by edition | — |
+| Size and content bounds | The automatic size, the content's depth, entries and paths | A session does not refuse a write to the content | — |
+| Saves through the session | The request, its bounds, the answers and their codes, the file written | A slow, full or missing card only when asked for (`--save-delay`, `--fail`); `save_timeout` never | A power cut, storage taken out |
+| Directory saves | The declaration, which files are taken or left out and why, the size, the restore | One capture, at the end; a console also takes them during play | The same |
+| A damaged save | The previous copy is given back, or none, as on a console | A previous copy written by hand, in UTF-16 or nested past 64 levels, is given back here and refused there | — |
+| Memory, tasks and storage | The entry's size and what it leaves of the launch store | — | The bounds applied: [limits](limits.md) |
+| The session's variables | Every name and value that is the game's to read, and the refusal to set one | `PATH`, `XDG_RUNTIME_DIR` and the simulator's own are added; `LANG` and the console's settings for SDL and OpenAL are not set | — |
+| How a session ends | SIGTERM, 3 s, SIGKILL, for every process of the game (Linux); the game's own status | A deadline for the first picture is not applied | The system button, storage taken out while playing |
+| The game's own menu | Its rule, the order, `MUN_MENU_ENTRY` | — | How the options look |
+| MUN Shape | The console's own checker, and the files byte for byte | — | How it looks and moves |
+| The front display, `mun-display/1` | Every message taken or dropped, every answer, the picture's levels, its expiry | `asleep` lasts the whole session, so waking is not simulated; the count of pictures "that can have been shown" is an estimate and can fall short by a few | A picture on the panel, its brightness, its care, its sleep |
+| Runtime profiles and libraries | `linux-arm64-v0` and `linux-arm64-gl-v0`: the list is MUN OS's | OpenGL is drawn in software | The GPU, its driver, speed |
+| Errors | The codes of saves, of the package and of a menu option, as MUN OS spells them | A request longer than the console reads is noted `not_saved` here and `no_save_asked` there | Results only its launcher gives: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
+
+Not supported by v0.1.0-dev.6, and so by no package: a display server and
+Vulkan (`linux-arm64-wayland-v0`, the devkit's beta), and telling a game
+the console's language (`MUN_LANGUAGE`), which belongs to a later MUN OS.
+
 ## What a console has shown
 
 One game made with the devkit has been played on a console, by a person at
@@ -86,7 +114,7 @@ own checks establish about it, and what only a console can:
 | The Godot 4 adapter: the client in the MUN build of the engine, its pictures as the panel takes them, its refusals, a cleared and a closed panel, a busy one, and a game without one | yes | `mdk sim --container`, the MUN build of Godot 4 with its headless display |
 | The Godot 3 adapter: the same, and its stand-in with FRT's own build | yes | `mdk sim --container`, the MUN build of Godot 3 and FRT's own, drawing off screen in software |
 | The rules of the sonar, the lock and the terminal (`make test`) | yes | any computer |
-| The drawing of the sonar, the lock and the terminal on the main screen | by hand only, with a software renderer and a virtual display | not part of the checks |
+| The drawing of the sonar, the lock and the terminal on the main screen | by hand only, with a software renderer and a virtual display, and played with no panel in MUN OS's virtual console | not part of the checks |
 | A picture from the devkit's clients on a console's panel; its brightness, dimming, pixel shift and sleep; the rate it really shows. MUN OS reports 57 frames from a test game on a console's panel, none dropped; that game was not made with these clients | no | needs a console |
 | The display service as the console runs it: its own user, its check of who connects, its restart in the middle of a session | no | needs a console |
 | A pad's buttons and stick, and a loss of focus, reaching the scenes; their main screen on a television | no | needs a console |

@@ -179,7 +179,10 @@ motor tiene [más](../engines/godot3/README.md#the-front-display).
 Los dieciséis niveles del panel en dieciséis bandas, y debajo la cuenta
 de los segundos que lleva en marcha, con dígitos propios: la imagen para
 juzgar un panel, en un solo fichero de C, corto (`main.c`). No dibuja
-nada en la pantalla principal.
+nada en la pantalla principal, así que una consola la termina a los dos
+minutos, como a cualquier juego de su perfil que no haya mostrado ninguna
+imagen allí (`no_image`): basta para juzgar el panel, y no es un modelo
+para un juego, que tiene que dibujar.
 
 ```sh
 ./mdk build --project samples/panel-ramp
@@ -188,7 +191,7 @@ nada en la pantalla principal.
 ```
 
 Sale por sí mismo tras los cinco segundos pedidos (sin la variable sigue
-hasta que se le detiene), y la ejecución nombra la carpeta de sus
+hasta que se le detiene, o dos minutos en una consola), y la ejecución nombra la carpeta de sus
 imágenes: `/work` es ahí la carpeta del proyecto, así que las de la
 primera ejecución están en `samples/panel-ramp/build/panel/run-0001/`.
 Luego ejecútalo con `--front-display-state busy`, `lost` y `asleep`, y con
@@ -222,8 +225,8 @@ cercano a la vista. Tiene la forma de un juego que usa bien el panel:
 
 Así se ejecuta como en las pruebas, sin ventana: trescientos pasos, con
 A pulsado en el primero y en el sexagésimo. Su dibujo en la pantalla
-principal necesita una consola o un escritorio con OpenGL, y todavía no
-se ha probado en una consola. [Qué se ha probado, y dónde](compatibility.es.md#la-pantalla-frontal-qué-se-ha-probado-y-dónde)
+principal necesita una consola o un escritorio con OpenGL. Se ha visto en
+la consola virtual de MUN OS, y todavía no en una consola. [Qué se ha probado, y dónde](compatibility.es.md#la-pantalla-frontal-qué-se-ha-probado-y-dónde)
 recoge lo demás.
 
 ### Escenas a las que responde el jugador: `samples/panel-lock` y `samples/panel-terminal`
@@ -294,7 +297,8 @@ cuando la consola lo indica. La revisión de MUN OS con la que se comprueba
 este devkit no lo hace, ni tampoco el simulador, y sin él se juegan en
 inglés. `MUN_LOCK_LANGUAGE` y `MUN_TERMINAL_LANGUAGE` (`es` o `en`) eligen
 en su lugar, para una comprobación. Su dibujo en la pantalla principal
-solo se ha mirado con un renderizador por software, no en una consola.
+solo se ha mirado con un renderizador por software, incluida la consola
+virtual de MUN OS, y no en una consola.
 
 ## Qué se rechaza, y por qué
 

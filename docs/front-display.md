@@ -173,7 +173,9 @@ the same stand-in as in Godot 4. The engine's guide has
 The panel's sixteen levels in sixteen bands, and under them a count of
 the seconds it has run, in digits of its own: the picture to judge a
 panel by, in one short C file (`main.c`). It draws nothing on the main
-screen.
+screen, so a console ends it after two minutes, as it ends any game of its
+profile that has shown no picture there (`no_image`): enough to judge the
+panel, and not a model for a game, which must draw.
 
 ```sh
 ./mdk build --project samples/panel-ramp
@@ -182,7 +184,7 @@ screen.
 ```
 
 It leaves by itself after the five seconds asked for (without the
-variable it runs until it is stopped), and the run names the folder of
+variable it runs until it is stopped, or for two minutes on a console), and the run names the folder of
 its pictures: `/work` there is the project's folder, so the first run's
 are in `samples/panel-ramp/build/panel/run-0001/`. Then run it with
 `--front-display-state busy`, `lost` and `asleep`, and with `absent`
@@ -215,8 +217,8 @@ the shape of a game that uses the panel well:
 
 That runs it as the tests do, with no window: three hundred steps, A
 pressed at the first and the sixtieth. Its drawing on the main screen
-needs a console or a desktop with OpenGL, and has not been tried on a
-console yet. [What has been tried, and where](compatibility.md#the-front-display-what-has-been-tried-and-where)
+needs a console or a desktop with OpenGL. It has been seen in MUN OS's
+virtual console, and not on a console yet. [What has been tried, and where](compatibility.md#the-front-display-what-has-been-tried-and-where)
 lists the rest.
 
 ### Scenes a player answers: `samples/panel-lock` and `samples/panel-terminal`
@@ -281,7 +283,8 @@ the console tells it. The MUN OS revision this devkit is checked against
 does not, nor does the simulator, and without it they play in English.
 `MUN_LOCK_LANGUAGE` and `MUN_TERMINAL_LANGUAGE` (`es` or `en`) choose
 instead, for a check. Their drawing on the main screen has been looked at
-with a software renderer only, not on a console.
+with a software renderer only, MUN OS's virtual console included, and not
+on a console.
 
 ## What is refused, and why
 
