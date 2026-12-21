@@ -142,8 +142,9 @@ stabilise() {
             case $kind in error | skipped) echo "export-pack.sh: $source: $reason" >&2 ;; esac
         done < "$work/ids.txt"
     fi
-    [ "${status:-0}" = 0 ] && [ "$(tail -n 1 "$work/ids.txt" 2>/dev/null | cut -f 1)" = "done" ] ||
+    if [ "${status:-0}" != 0 ] || [ "$(tail -n 1 "$work/ids.txt" 2>/dev/null | cut -f 1)" != "done" ]; then
         fail "$work/ids.log" "the imported scenes could not be given stable node identifiers"
+    fi
     count=$(tail -n 1 "$work/ids.txt" | cut -f 2)
     [ "$(written | wc -l | tr -d ' ')" = "$count" ] || fail "$work/ids.txt" "the step's report does not add up"
     # Back to the import's state, but for the scenes written again and the records of their imports.
