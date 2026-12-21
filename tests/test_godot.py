@@ -400,11 +400,14 @@ class GodotStop(unittest.TestCase):
         self.assertLess(record["stop"]["seconds_to_end"], self.KILL)
 
     def test_a_game_that_never_hears_the_stop_is_ended_at_the_bound_too(self):
+        # As a game that still loads on its main thread: no frame comes, so the stop cannot be answered.
         record, log = self.stopped("deaf")
         self.assertNotIn("stop-probe: told", log)
         self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
         self.assertGreaterEqual(record["stop"]["seconds_to_end"], self.DEADLINE)
         self.assertLess(record["stop"]["seconds_to_end"], self.KILL)
+        self.assertFalse(record["stop"]["killed"])
+        self.assertIn("that status came after the stop it was asked for, not by itself", sim.describe(record))
 
     def test_the_game_s_own_quit_keeps_its_status(self):
         for case, status in (("quit-3", 3), ("tree-quit-4", 4)):
@@ -420,6 +423,7 @@ class GodotStop(unittest.TestCase):
         self.assertFalse(record["stop"]["requested"])
         self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
         self.assertLess(record["seconds"], 30)
+        self.assertIn(", by itself: no stop was asked", sim.describe(record))   # its own quit, not a stop
 
 
 

@@ -107,15 +107,17 @@ fails if `mdk` can say a code that is not here.
 | --- | --- |
 | 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done |
 | 1 | The session was not run: a project, an option or a destination was refused before the game started (one of the errors above), or the simulator itself could not start |
-| 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3 |
+| 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3. A status other than 0 that answers a stop counts too, as the MUN build of Godot's 70 does when a stop cannot be finished within its bound (a game still loading on its main thread, [engines/godot](../engines/godot/README.md#telling-the-ends-apart)): the stop did not get a clean end. The record and the summary still tell that from a failure of the game's own |
 | 128 + N | A person stopped the run; N is the signal (130 for Ctrl-C, 143 for SIGTERM, 129 for a closed terminal). The game, which runs in a session of its own as on a console, is stopped as a console stops it (SIGTERM, then SIGKILL after the grace period), and the record is given, `stop.interrupt` naming the signal. Before the game starts nothing is run (`E-INTERRUPTED`). This comes before 3 and 4 |
 | 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, the simulator could not trigger the requested display loss, could not tell that every process of the game ended (`E-SIM-PROCESSES`) or did not see the save service stop (`E-SIM-SAVE-SERVICE`), or the files of a game with directory saves were not copied (`E-SIM-NOT-SAVED`) |
 
 `mdk sim --json` gives each of these apart. Standard output is that one
 JSON value, or nothing when no session was run (status 1, or 128 + N when
-it was interrupted; the error is on standard error): `result` and `exit_code` or `signal` are the game's own; `stop`
+it was interrupted; the error is on standard error): `result` and `exit_code` or `signal` are the game's own, as its process ended; `stop`
 says whether and why it was stopped (`stop`, `timeout`, `display_lost`,
-`interrupted`, with the signal that stopped `mdk` in `interrupt`);
+`interrupted`, with the signal that stopped `mdk` in `interrupt`). With
+`stop.requested` false, a `result` other than `exited` is a failure of the
+game's own; with it true, it is how the game answered that stop;
 `display.lost` says whether the display server was lost;
 `display.loss` (`requested`, `triggered`) and `display.screenshot` (`file`,
 `taken`, `reason`) say what was asked of the simulator and whether it was

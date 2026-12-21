@@ -250,6 +250,13 @@ the README's [status](README.md#status).
   record comes out. Until now `mdk sim` ended in a traceback with no
   record, and with `--container` an interrupt sent to `mdk` alone left the
   container running.
+- **An end after a stop is told from a failure of the game's own.** A game
+  that ends with a status other than 0, or a signal, is said to have done
+  so "by itself: no stop was asked", or "after the stop it was asked for":
+  the record keeps its status as it was, beside `stop`. The Godot
+  engine's guide says what a stop during loading costs (the forced end,
+  70, while the main thread is held) and how the three are told apart in
+  the record and on a console.
 - `--stop-when ready` stops a session once the game has created the file
   named in `MUN_SIM_READY_FILE`.
 - A game that said it was ready just as the simulator looked could be
