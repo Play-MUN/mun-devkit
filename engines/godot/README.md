@@ -302,6 +302,33 @@ and a project made by `mdk new` leave it out of Git, and `mdk new` does not
 copy it. The identifiers it writes beside scripts (`*.uid`) are files of the
 game.
 
+### Two exports, the same bytes
+
+`mdk build` exports from a copy of `game/` without the editor's state, so
+each export imports the project afresh. With the pinned editor, two exports
+of the same files give the same pack, byte for byte, when:
+
+- **Every scene was saved by the pinned editor.** Godot 4.7 gives each node
+  of a scene an identifier (`unique_id=` on the node's line in the `.tscn`)
+  and keeps it there. A node without one (a scene written by hand, or saved
+  before the editor kept these identifiers) gets a new, random one at each
+  export, and that scene in the pack differs by those bytes. Open and save
+  such a scene once in the pinned editor, and keep what it writes.
+- **The `*.uid` and `*.import` files are kept with the game, in Git.** They
+  hold the identifiers that scenes and code refer to (`uid://…`). When one
+  is missing, the 4.7.2 editor makes it again from the project's name, the
+  file's path and its content: the same identifier while the file is
+  unchanged, and after an edit one that the scenes saved before no longer
+  name.
+
+Two exports of the sample from fresh copies give the same pack; the
+devkit's tests check it. Not settled in 4.7.2: a scene imported from a 3D
+file, such as a glTF file, gets new node identifiers at every import, so
+its imported scene in the pack differs from one export to the next in
+those identifiers alone, while the rest of the pack stays the same. The
+editor draws them when it imports, so nothing in the project can keep them
+yet.
+
 ## Not settled
 
 - **The profile.** A Godot 4 game draws through a display server, which
