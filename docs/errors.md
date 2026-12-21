@@ -67,7 +67,7 @@ has statuses of its own, [below](#how-mdk-sim-ends).
 | `W-RUNPATH` | The entry has a library search path; nothing will be beside it on a console |
 | `E-HARDEN`, `W-HARDEN` | The entry lacks a hardening property: an error with `hardening = "required"`, a remark otherwise |
 | `E-HARDEN-BUILD` | A compile command lacks one of the devkit's options |
-| `W-HARDEN-BUILD` | `mdk` did not see the compile commands, or those saved beside the entry or in `build/` (`compile-commands.json`) name another program, so it cannot vouch for the option that leaves no mark in a program |
+| `W-HARDEN-BUILD` | `mdk` did not see the compile commands, or those saved beside the entry or in `build/` (`compile-commands.json`) name another program, so it cannot vouch for the option that leaves no mark in a program. A Godot 3 project always gets it: that engine's `build.sh` does not keep its commands and has no `--verify`, and nothing is to be done about it |
 
 ## The content and the game's image
 
@@ -116,7 +116,7 @@ has statuses of its own, [below](#how-mdk-sim-ends).
 
 | Status | Meaning |
 | --- | --- |
-| 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done |
+| 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done. One case is not told by the status: a `--stop-when` whose moment never came. The game then ran until it left or `--timeout` stopped it, and only `--json` says so (`stop.reason` is `timeout`, or `ready` is `null`) |
 | 1 | The session was not run: a project, an option or a destination was refused before the game started (one of the errors above), or the simulator itself could not start |
 | 2 | The command line was not understood (an unknown option, or a value an option does not take): nothing was run, and the usage is on standard error |
 | 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3. A status other than 0 that answers a stop counts too, as the MUN build of Godot's 70 does when a stop cannot be finished within its bound (a game still loading on its main thread, [engines/godot](../engines/godot/README.md#telling-the-ends-apart)): the stop did not get a clean end. The record and the summary still tell that from a failure of the game's own |

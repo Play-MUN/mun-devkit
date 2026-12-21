@@ -57,7 +57,10 @@ rama o etiqueta clonaste.
 ```
 
 Ejecuta `./mdk doctor` otra vez: cada línea debe decir `ok`. Una línea que
-dice `MISSING` dice también qué hacer.
+dice `MISSING` dice también qué hacer. `container runtime` puede decir
+además `absent` (instala Docker, u otro motor que tenga la orden `docker`)
+o `stopped` (ponlo en marcha): `doctor` termina entonces igualmente con
+estado 0, pero no se puede compilar nada para una consola.
 
 ## 3. Empieza tu juego
 
@@ -71,7 +74,10 @@ del proyecto; usa el tuyo (minúsculas, dígitos y `-`).
 ```
 
 Un programa pequeño con SDL y OpenGL: `src/game.c` es el juego,
-`src/main.c` la sesión, el guardado y el bucle.
+`src/main.c` la sesión, el guardado y el bucle. Los datos del juego son lo
+que el makefile pone en `build/content/`. Un archivo que añadas a
+`content/` no está en el juego hasta que lo copie el objetivo `content` del
+makefile, como hace con `content/hello.cfg`.
 
 ### Con Godot 3
 
@@ -115,6 +121,10 @@ el aviso `W-HARDEN-BUILD`: el motor se compiló antes, así que no se vieron
 las órdenes de compilación de esta vez. El motor de Godot 4 trae las
 órdenes con las que se compiló, y `check` juzga esas; un proyecto de
 Godot 4 recibe `W-PROFILE-BETA`.
+
+Ni `build` ni `check` ejecutan tu juego ni leen sus scripts. Un error en un
+script de Godot aparece por primera vez en la sesión de abajo, entre las
+líneas del propio motor.
 
 ## 5. Juega, guarda y recupera la partida
 

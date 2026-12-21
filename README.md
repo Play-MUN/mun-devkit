@@ -46,9 +46,16 @@ MUN OS this repository is checked against (`mun-os.lock.json`). MUN OS's
 
 ## Status
 
-Early. Everything listed here has been seen on computers (the checks, the
-build environment, the session simulator) and nothing on a console's
-hardware: the last column says what each part still needs a console for.
+**MUN Devkit — Compatible with MUN OS v0.1.0-dev.6.** The devkit has no
+numbered release yet, so its [changelog](CHANGELOG.md) says *Unreleased*.
+It will have version numbers of its own when it is released; MUN OS's are
+not the devkit's.
+
+Early. Everything listed here has been seen on computers: the checks, the
+build environment and the session simulator. One game made with an earlier
+revision of the devkit, with Godot 3, has also been played on a console
+([what that shows](docs/compatibility.md#what-a-console-has-shown)). The
+last column says what each part still needs a console for.
 **Available** follows the contracts of the MUN OS revision this devkit is
 checked against (`mun-os.lock.json`) and is part of every pull request's
 checks. **Beta** is the devkit's own early reading of a profile MUN OS does
@@ -56,16 +63,16 @@ not have yet: it may change, and no image of the game is made for it.
 
 | Part | State | Not yet seen on a console |
 | --- | --- | --- |
-| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | An image `mdk pack` made, started on a console |
+| `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | A package made with the pinned MUN OS. One made with an earlier revision was started, played and closed on a console |
 | MUN OS followed | **Available**: v0.1.0-dev.6, a development preview released by MUN OS (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
-| Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written on a console |
+| Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written on a console by a game in C. They have been in MUN OS's virtual console |
 | Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS v0.1.0-dev.6 names them ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a console's storage, the first picture on screen |
 | Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, written into the game's manifest, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or storage taken out |
 | A MUN Shape package (`card.shape`) | **Available**: judged by the checker a console reads it with; the copy that was checked is the one on the card ([more](#the-card)) | How a console draws it |
-| A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`), from MUN OS v0.1.0-dev.6 | **Available**: judged by MUN OS's rule, written by its card tool into the game's manifest in the order declared, read back from the image, and simulated with the variable set for an option and absent for Play ([more](#the-card)). With v0.1.0-dev.5, which has no menu, a project that declares one is refused (`E-MENU`) | The row of options on a console, and an option chosen there |
+| A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`), from MUN OS v0.1.0-dev.6 | **Available**: judged by MUN OS's rule, written by its card tool into the game's manifest in the order declared, read back from the image, and simulated with the variable set for an option and absent for Play ([more](#the-card)). With v0.1.0-dev.5, which has no menu, a project that declares one is refused (`E-MENU`) | The row of options on a console, and an option chosen there. Both have been seen in MUN OS's virtual console |
 | The front display (`[front_display]`, `MUN_DISPLAY_SOCKET`), from MUN OS v0.1.0-dev.6 | **Experimental**, as it is in MUN OS: a project declares it, `mdk check` judges the declaration by MUN OS's rule and `mdk pack` carries it into the package ([more](docs/front-display.md)). `mdk sim` gives the game a simulated panel, writes its pictures and runs it with the panel absent, busy, lost or asleep (on Linux; `--container` on macOS). A C client, `client/c/mun_display.h`, `Mun.front_display()` in the Godot 4 and Godot 3 adapters, and four samples, `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` and `samples/panel-terminal` | A panel |
 | Sample `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | **Available**: builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer | A display, sound, a controller |
-| Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | A display, sound, a controller, a console's storage |
+| Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | This build of the engine. An earlier build of the same version drew, saved and restored on a console ([more](engines/godot3/README.md#on-a-console)) |
 | Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit, every end bounded (2.5 s, then status 70) and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no image of the game is made for it ([more](engines/godot/README.md)) | Everything: no image yet |
 | A display server and Vulkan 1.3 (profile `linux-arm64-wayland-v0`, off unless a project names it) | **Beta**: MUN OS does not have this profile yet, in which a game draws through a display server and may use Vulkan 1.3; the devkit has its own early reading of it. A project that names it can be built and checked against that reading, and `mdk sim --container` gives its session a display server of its own (Weston, with no screen) and a software Vulkan device: `samples/hello-vulkan` and the Godot 4 sample draw there, and the display server's own screenshot shows it. `mdk pack` refuses it (`E-PROFILE-BETA`). OpenGL and the profiles a released MUN OS has are unchanged | A console's GPU, its driver and its speed: nothing about them is known from this |
 | Other engines | Nothing yet | |
@@ -163,7 +170,10 @@ To try the game in MUN OS's virtual console, start one as MUN OS's
 `NAME.mun` is the same image) and put it in with `./mun dev vm play
 card-attach NAME`, or start with `./mun play --card NAME`. Played that way
 it is a whole card, and its save is kept on that card, with either
-revision. On a console whose library is enabled (experimental in
+revision: **the saves are inside `.local/gamecards/NAME.img`**, so copying
+a new package over that file deletes them. Keep a copy first, or give the
+new one another name. After the virtual console restarts, put the card in
+again with `card-attach`. On a console whose library is enabled (experimental in
 v0.1.0-dev.6; MUN OS's `docs/library.md`), copy `NAME.mun` into a folder
 named `MUN` at the root of an exFAT microSD and open **Games**: the save is
 kept on the console, by the package's edition, so a package whose game
@@ -413,6 +423,22 @@ session follows the game's own process only. A Linux that does not allow it
 the game leaves running) has the session refused before anything is
 touched, the save kept even with `--fresh` (`E-SIM-PROCESSES`).
 
+`--stop-when ready`, `--screenshot` and the front display's state `lost`
+wait for the game to say that it is ready, by creating the file named in
+`MUN_SIM_READY_FILE`, a variable only the simulator sets. The two Godot
+samples do it at the step `ready` of `MUN_HELLO_SCRIPT`. The C sample does
+not; in C it is this, once the first picture is up:
+
+```c
+const char *ready = getenv("MUN_SIM_READY_FILE");
+FILE *mark = ready != NULL ? fopen(ready, "w") : NULL;
+if (mark != NULL)
+    fclose(mark);
+```
+
+The lines a Godot game prints reach the terminal when the session ends,
+not as they are printed; those of the C sample arrive at once.
+
 The record keeps apart what the simulator saw and what the game said.
 `stages` are the steps the simulator itself takes, in seconds from the
 session's start, named as a console's launch record names the same steps
@@ -440,8 +466,13 @@ lost (`lost_after`, `not_delivered`), a launcher restarted (`not_watched`,
 `unchecked`, `not_finished`) and the system button.
 
 It does not reproduce the sandbox (user, devices, read-only system,
-non-executable content, memory and task limits), the display, sound or
-input devices, or a real card. A game that passes in it follows the
+read-only and non-executable content, memory, task, `/dev/shm` and storage
+limits), the display, sound or input devices, or a real card. In
+particular, a game can write into its content in the simulator, and on a
+console that fails (`EROFS`): write only in the working directory. A
+console with v0.1.0-dev.6 also sets `LANG=C.UTF-8` and a few settings of
+SDL and OpenAL for its own screen and sound, which the simulator leaves
+out. A game that passes in it follows the
 contracts; whether it runs on a console is established on a console.
 
 #### Directory saves in the simulator
@@ -524,6 +555,7 @@ What a refusal means for the game:
 | `no_space`, `card_removed`, `card_mismatch`, `card_unavailable`, `save_path_unsafe`, `write_failed`, `sync_failed`, `reader_unavailable` | The card, or the reader, could not take the save. The save it held before is intact | Tell the player; the next attempt needs the card's situation to change |
 | `save_failed`, `save_busy` | The console could not attend this request (it was busy with another save, or could not pass this one on). Nothing was written | Passing: say "not saved" and offer the save again at the game's next save point. Do not retry in a loop |
 | `save_too_large`, `save_invalid` | The request itself | A fault in the game: fix the payload |
+| `save_timeout` | The request reached the card and no answer came back within the console's 20 s. The save may or may not be on the card | Say "not confirmed", never "lost" and never "saved"; the game may ask again. `mdk sim` does not produce this answer |
 
 Two things a game does not see as a save's answer, on MUN OS
 v0.1.0-dev.6:

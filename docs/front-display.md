@@ -154,9 +154,15 @@ panel.open()                                # once; with no panel, every call be
 
 var picture = PoolByteArray()
 picture.resize(256 * 64)                    # one byte a pixel: 0 dark, 255 full
-draw_score(picture, score)
+for i in range(picture.size()):
+    picture[i] = 0                          # resize() leaves it as the memory was
+picture = draw_score(picture, score)        # returns the array it drew in
 panel.show(picture, 2000)                   # "ok", "busy" or "unavailable"
 ```
+
+Godot 3 hands a `PoolByteArray` to a function as a copy, unlike the
+`PackedByteArray` of Godot 4: a function that draws in it must return it,
+and the caller must take what it returns.
 
 With FRT's own build, in the editor or in a desktop export the object is
 the same stand-in as in Godot 4. The engine's guide has
@@ -329,7 +335,7 @@ that declares no panel.
   | `present` (the default) | The panel answers the hello and takes frames |
   | `absent` | No `MUN_DISPLAY_SOCKET`: a console without a panel, or a game that declared none |
   | `busy` | The panel reads nothing: no answer to the hello, and sends that would block once the socket is full. A game must never wait for it |
-  | `lost` | The panel goes once the game says it is ready: sends fail from then on, and the game has no panel for the rest of the session |
+  | `lost` | The panel goes once the game says it is ready ([how it says so](../README.md#the-simulator)): sends fail from then on, and the game has no panel for the rest of the session |
   | `asleep` | Frames are taken and none is shown. The game is not told, and nothing fails: this is not a lost panel |
 
 - **What it reports** comes from what the session counted: frames taken

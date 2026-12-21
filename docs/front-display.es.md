@@ -160,9 +160,15 @@ panel.open()                                # once; with no panel, every call be
 
 var picture = PoolByteArray()
 picture.resize(256 * 64)                    # one byte a pixel: 0 dark, 255 full
-draw_score(picture, score)
+for i in range(picture.size()):
+    picture[i] = 0                          # resize() leaves it as the memory was
+picture = draw_score(picture, score)        # returns the array it drew in
 panel.show(picture, 2000)                   # "ok", "busy" or "unavailable"
 ```
+
+Godot 3 entrega un `PoolByteArray` a una función como una copia, al
+contrario que el `PackedByteArray` de Godot 4: una función que dibuja en él
+tiene que devolverlo, y quien la llama tiene que tomar lo que devuelve.
 
 Con la compilación propia de FRT, en el editor o en una exportación de
 escritorio, el objeto es el mismo sustituto que en Godot 4. La guía del
@@ -343,7 +349,7 @@ juego que no declara el panel no se le pide nada.
   | `present` (por defecto) | El panel responde al saludo y acepta fotogramas |
   | `absent` | No hay `MUN_DISPLAY_SOCKET`: una consola sin panel, o un juego que no lo declaró |
   | `busy` | El panel no lee nada: sin respuesta al saludo, y envíos que se bloquearían cuando el socket se llena. Un juego nunca debe esperarlo |
-  | `lost` | El panel desaparece cuando el juego dice que está listo: los envíos fallan desde entonces, y el juego no tiene panel el resto de la sesión |
+  | `lost` | El panel desaparece cuando el juego dice que está listo ([cómo lo dice](../README.es.md#el-simulador)): los envíos fallan desde entonces, y el juego no tiene panel el resto de la sesión |
   | `asleep` | Los fotogramas se aceptan y no se muestra ninguno. Al juego no se le avisa, y nada falla: no es un panel perdido |
 
 - **Lo que informa** sale de lo que la sesión contó: fotogramas aceptados

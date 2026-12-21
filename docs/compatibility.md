@@ -2,6 +2,8 @@
 
 **English** · [Español](compatibility.es.md)
 
+**MUN Devkit — Compatible with MUN OS v0.1.0-dev.6**
+
 Which MUN OS the devkit works with, what changes with each, and what each
 of its steps does and does not establish. The state of each part of the
 devkit is in the README's [status](../README.md#status).
@@ -46,7 +48,28 @@ each, and the record beside the package says which made it.
 | `mdk sim --container` | The same, with the libraries of the SDK environment and, for a beta profile, a display server and a software renderer | The console's GPU, its driver or its speed |
 | A console | Everything else | |
 
-Nothing the devkit makes has yet been started on a console's hardware.
+## What a console has shown
+
+One game made with the devkit has been played on a console, by a person at
+the screen, on 20 December 2026. The board was a Radxa Dragon Q6A. MUN OS
+lists the same session in its [notes on that
+board](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/mun-dev.md#what-has-been-checked).
+
+| | |
+| --- | --- |
+| The system | MUN OS build `20261220T125618Z-3be61b834089`. What changed from it to v0.1.0-dev.6 is documentation and tools for the computer |
+| The package | A Godot 3 game, `linux-arm64-gl-v0`, made by `mdk pack` on 16 December with an earlier revision of the devkit and of MUN OS |
+| The engine | The MUN build of Godot 3.6.3 as it was that day, before it had the front display's client |
+| Seen | The game drew on the television with the console's GPU (OpenGL ES 2.0), its first picture 1.75 s after the first launch. It answered a controller. Its saves were confirmed by the console, and restored after leaving the game, after two power cycles and after *Reset settings*. The system button closed it, with its save kept |
+| Not seen | Its frame rate; the system button held while a game loads; many launches in a row; *Reset console*; any game made with the devkit as it is now |
+
+MUN OS's virtual console is not a console: it draws in software and has no
+front display. In the one of the public v0.1.0-dev.6, a game in C and one
+in Godot 3, as `mdk new` starts them and made with this devkit, were
+inspected, played and closed with the system button; each saved, and got
+its save back after the machine was powered off. A game with a menu and
+directory saves was started from Play and from its option.
+
 What has only been seen on computers is marked as such in the README.
 
 ## The front display: what has been tried, and where
@@ -64,7 +87,7 @@ own checks establish about it, and what only a console can:
 | The Godot 3 adapter: the same, and its stand-in with FRT's own build | yes | `mdk sim --container`, the MUN build of Godot 3 and FRT's own, drawing off screen in software |
 | The rules of the sonar, the lock and the terminal (`make test`) | yes | any computer |
 | The drawing of the sonar, the lock and the terminal on the main screen | by hand only, with a software renderer and a virtual display | not part of the checks |
-| A picture on a console's panel; its brightness, dimming, pixel shift and sleep; the rate it really shows | no | needs a console |
+| A picture from the devkit's clients on a console's panel; its brightness, dimming, pixel shift and sleep; the rate it really shows. MUN OS reports 57 frames from a test game on a console's panel, none dropped; that game was not made with these clients | no | needs a console |
 | The display service as the console runs it: its own user, its check of who connects, its restart in the middle of a session | no | needs a console |
 | A pad's buttons and stick, and a loss of focus, reaching the scenes; their main screen on a television | no | needs a console |
 
@@ -77,7 +100,7 @@ pictures look right on the panel itself is for a console to show.
 | Engine | State | Package |
 | --- | --- | --- |
 | C with SDL2, OpenGL and OpenAL | available | yes |
-| Godot 3, the build `engines/godot3/engine.pin` names | available in the simulator; not yet validated on a console (below) | yes |
+| Godot 3, the build `engines/godot3/engine.pin` names | available; an earlier build of the same version was played on a console (below) | yes |
 | Godot 4.7.2 | beta | no |
 | A display server and Vulkan 1.3 (`linux-arm64-wayland-v0`) | beta | no |
 
@@ -86,7 +109,11 @@ MUN OS has an accepted runtime profile that gives a game a display server:
 the beta profile is the devkit's own early reading of one. A picture drawn
 by a software Vulkan device in the simulator says nothing about a console.
 
-Godot 3 is still to be validated on a console. The engine opens
+Godot 3.6.3 has drawn, saved and restored on a console, in the build and
+with the versions [above](#what-a-console-has-shown). The build
+`engine.pin` and `template/build.sh` make today adds the front display's
+client and has been seen in the simulator and in MUN OS's virtual console.
+The engine opens
 `libGLESv2.so.2` when it starts drawing, and SDL opens `libudev.so.1` to
 find input devices; neither is in the program's own list of libraries.
 The MUN OS revision the devkit is pinned to promises both to a game of
@@ -94,7 +121,5 @@ the GL profile (`libgles2` and `libudev1`), and the devkit takes a
 profile's packages from the list of the MUN OS it checks against. Against
 an earlier revision, such as MUN OS's `dev` at `9666e3292f91`, whose list
 and system image have neither, `mdk sim --libraries` names them as not
-promised, and a Godot 3 package is not expected to draw there. A Godot 3
-package that passes `mdk check`, packs and plays in the simulator is still
-not known to draw on a console: that is for a console with the pinned
-revision to show.
+promised, and a Godot 3 package is not expected to draw there. How fast a
+Godot 3 game runs on a console has not been measured.

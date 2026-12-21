@@ -2,7 +2,8 @@
 
 For games made with Godot 3, a part of the devkit like the native sample:
 everything below was seen in the build environment and the session
-simulator, and nothing yet on a console.
+simulator, and an earlier build of the same engine version was played on a
+console ([*On a console*](#on-a-console)).
 
 A Godot 3 game for MUN is two files. The entry is the engine, the same file
 for every game: the **MUN build** of
@@ -17,9 +18,9 @@ is used and checked, the one named in [`engine.pin`](engine.pin).
 | --- | --- |
 | `addons/mun/mun.gd`: session facts (the option of the game's menu included), restored save, acknowledged saves, in GDScript | Tested with the pinned build against the session simulator |
 | `Mun.front_display()`: the console's front display, experimental as it is in MUN OS | The devkit's C client compiled into the MUN build of the engine. Tested in the simulator's panel: its pictures, refusals, a cleared, closed or busy panel, and a game without one. With FRT's own build, also tested, it answers "unavailable" |
-| `template/`: the MUN build of the engine | Built from the pinned sources in the SDK environment; `mdk check` finds it hardened and, in what it links against, inside the profile. What it loads to draw is an open point: see *Not settled* |
+| `template/`: the MUN build of the engine | Built from the pinned sources in the SDK environment; `mdk check` finds it hardened and, in what it links against, inside the profile. What it loads to draw is in [*What the engine loads to draw*](#what-the-engine-loads-to-draw) |
 | `samples/hello-mun-godot3`: the sample (count, sound, save, exit) | Builds, checks and runs in the simulator, drawn off screen in software |
-| On a console | **Not tried yet**: a display, a sound device, a controller, a real card |
+| On a console | An earlier build drew, took a controller, saved and restored. **Not tried yet**: this build, with the front display's client |
 
 ## The adapter
 
@@ -231,7 +232,8 @@ godot3` made and given a picture, a sound and a font to import. The pack
 passed both looks. In the simulator the engine loaded from it the picture,
 with the pixels it was given, the sound, with its rate and length, and the
 font, and the game saved and then restored its save. Exported a second
-time, the pack was the same bytes. It was not tried on a console.
+time, the pack was the same bytes. A pack exported this way was in the game
+played on a console ([*On a console*](#on-a-console)).
 
 The editor keeps its own state in `game/.import/`. It belongs to one
 computer: the sample and a project made by `mdk new` leave it out of Git,
@@ -260,19 +262,30 @@ Two things about how the engine behaves, both seen in the simulator:
   `_exit_tree` is the last code that runs: keep it short, and do not start
   a save there.
 
-## Not settled
+## What the engine loads to draw
 
-- **What the engine loads to draw.** It asks SDL for an OpenGL ES context,
-  and SDL then loads `libGLESv2.so.2`, and `libudev.so.1` to find input
-  devices. `mdk check` does not see them: it reads what a program links
-  against, not what it loads later. `mdk sim --container --libraries`
-  does. The MUN OS revision the devkit is pinned to promises both to the
-  GL profile; an earlier one does not, and its system image lacks them
-  ([compatibility](../../docs/compatibility.md#engines)). That the engine
-  draws on a console is still to be seen on one.
-- **A display.** A console gives a game the display through SDL's KMS/DRM
-  driver. FRT is made for that; it was not tried.
-- **Sound and a controller**: not tried.
+It asks SDL for an OpenGL ES context, and SDL then loads `libGLESv2.so.2`,
+and `libudev.so.1` to find input devices. `mdk check` does not see them: it
+reads what a program links against, not what it loads later. `mdk sim
+--container --libraries` does. The MUN OS revision the devkit is pinned to
+promises both to the GL profile; an earlier one does not, and its system
+image lacks them ([compatibility](../../docs/compatibility.md#engines)).
+
+## On a console
+
+On 20 December 2026 a game made with this part of the devkit was played on
+a console. It had the engine as `template/build.sh` built it on 16
+December (Godot 3.6.3, the same version and sources; the front display's
+client was added later) and a pack exported by the Godot editor.
+[Compatibility](../../docs/compatibility.md#what-a-console-has-shown) has
+the versions and the whole list.
+
+- **Seen:** the engine drew through SDL's KMS/DRM driver with OpenGL ES
+  2.0 on the console's GPU, took a controller, saved, got its save back
+  after power cycles, and ended when the system button asked it to.
+- **Not seen:** the build with the front display's client, which has run
+  only in the simulator and in MUN OS's virtual console; the frame rate; a
+  game of any size.
 
 ## Changing the engine build
 

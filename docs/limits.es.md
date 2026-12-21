@@ -38,6 +38,7 @@ Estos son de la consola, y nada en el devkit los aplica. Un juego que pasa
 
 | Límite | Cifra | Qué ocurre en una consola |
 | --- | --- | --- |
+| El contenido | solo lectura, en un paquete montado | una escritura falla con `EROFS`. En el simulador sale bien, y cambia la carpeta del propio proyecto |
 | El almacén de arranque | 128 MiB en RAM para una sesión: la copia del ejecutable, la carpeta de trabajo del juego y los guardados que se están escribiendo | una escritura que no cabe falla con `ENOSPC` |
 | Memoria | 512 MiB (`linux-arm64-v0`), 2 GiB (`linux-arm64-gl-v0`), incluidos los búferes gráficos; provisional | el juego se termina |
 | Tareas | 32, 64; provisional | un hilo o proceso nuevo falla con `EAGAIN` |

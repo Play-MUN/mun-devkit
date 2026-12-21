@@ -57,7 +57,10 @@ check which branch or tag you cloned.
 ```
 
 Run `./mdk doctor` again: every line should say `ok`. A line that says
-`MISSING` also says what to do about it.
+`MISSING` also says what to do about it. `container runtime` can also say
+`absent` (install Docker, or another runtime that has the `docker`
+command) or `stopped` (start it): `doctor` still ends with status 0 then,
+but nothing can be built for a console.
 
 ## 3. Start your game
 
@@ -71,7 +74,10 @@ use your own (lowercase letters, digits and `-`).
 ```
 
 A small program with SDL and OpenGL: `src/game.c` is the game,
-`src/main.c` the session, the save and the loop.
+`src/main.c` the session, the save and the loop. The game's data is what
+the makefile puts in `build/content/`. A file you add to `content/` is not
+in the game until the makefile's `content` target copies it, as it does
+`content/hello.cfg`.
 
 ### With Godot 3
 
@@ -112,6 +118,10 @@ cd star-well
 commands were not seen. The Godot 4 engine brings the commands it was
 compiled with, which `check` judges instead; a Godot 4 project gets
 `W-PROFILE-BETA`.
+
+Neither `build` nor `check` runs your game or reads its scripts. A mistake
+in a Godot script first shows in the session below, among the engine's own
+lines.
 
 ## 5. Play, save, and get the save back
 

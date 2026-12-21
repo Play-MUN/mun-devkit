@@ -2,6 +2,8 @@
 
 [English](compatibility.md) · **Español**
 
+**MUN Devkit — Compatible with MUN OS v0.1.0-dev.6**
+
 Con qué MUN OS funciona el devkit, qué cambia con cada uno, y qué
 establece y qué no cada uno de sus pasos. El estado de cada parte del
 devkit está en el [estado](../README.es.md#estado) del README.
@@ -46,9 +48,31 @@ empaqueta con cada uno, y el registro junto al paquete dice cuál lo hizo.
 | `mdk sim --container` | Lo mismo, con las bibliotecas del entorno del SDK y, para un perfil beta, un servidor gráfico y un renderizador por software | La GPU de la consola, su controlador ni su velocidad |
 | Una consola | Todo lo demás | |
 
-Nada de lo que hace el devkit se ha arrancado todavía en el hardware de
-una consola. Lo que solo se ha visto en ordenadores está marcado así en el
-README.
+## Qué ha mostrado una consola
+
+Un juego hecho con el devkit se ha jugado en una consola, con una persona
+delante de la pantalla, el 20 de diciembre de 2026. La placa era una Radxa
+Dragon Q6A. MUN OS recoge la misma sesión en sus [notas sobre esa
+placa](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/mun-dev.md#what-has-been-checked)
+(en inglés).
+
+| | |
+| --- | --- |
+| El sistema | La compilación `20261220T125618Z-3be61b834089` de MUN OS. Lo que cambió desde ella hasta v0.1.0-dev.6 es documentación y herramientas para el ordenador |
+| El paquete | Un juego de Godot 3, `linux-arm64-gl-v0`, hecho con `mdk pack` el 16 de diciembre con una revisión anterior del devkit y de MUN OS |
+| El motor | La compilación de Godot 3.6.3 para MUN tal como era ese día, antes de llevar el cliente de la pantalla frontal |
+| Se vio | El juego dibujó en el televisor con la GPU de la consola (OpenGL ES 2.0), con su primera imagen a los 1,75 s del primer arranque. Respondió a un mando. La consola confirmó sus partidas, y las restauró después de salir del juego, de dos ciclos de apagado y de *Reset settings*. El botón del sistema lo cerró y la partida se conservó |
+| No se vio | Su velocidad de imagen; el botón del sistema mantenido mientras un juego carga; muchos arranques seguidos; *Reset console*; ningún juego hecho con el devkit tal como es ahora |
+
+La consola virtual de MUN OS no es una consola: dibuja por software y no
+tiene pantalla frontal. En la de la v0.1.0-dev.6 pública, un juego en C y
+otro en Godot 3, tal como los empieza `mdk new` y hechos con este devkit,
+se inspeccionaron, se jugaron y se cerraron con el botón del sistema; los
+dos guardaron, y recuperaron su partida después de apagar la máquina. Un
+juego con menú y guardados por directorio se arrancó desde Jugar y desde su
+opción.
+
+Lo que solo se ha visto en ordenadores está marcado así en el README.
 
 ## La pantalla frontal: qué se ha probado, y dónde
 
@@ -66,7 +90,7 @@ establecer una consola:
 | El adaptador de Godot 3: lo mismo, y su sustituto con la compilación propia de FRT | sí | `mdk sim --container`, la compilación de Godot 3 para MUN y la propia de FRT, dibujando fuera de pantalla por software |
 | Las reglas del sonar, la cerradura y la terminal (`make test`) | sí | cualquier ordenador |
 | El dibujo del sonar, la cerradura y la terminal en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual | fuera de las comprobaciones |
-| Una imagen en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad | no | hace falta una consola |
+| Una imagen de los clientes del devkit en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad. MUN OS informa de 57 fotogramas de un juego de prueba en el panel de una consola, ninguno descartado; ese juego no se hizo con estos clientes | no | hace falta una consola |
 | El servicio de pantalla tal como lo ejecuta la consola: su propio usuario, su comprobación de quién se conecta, su reinicio en mitad de una sesión | no | hace falta una consola |
 | Los botones y la palanca de un mando, y una pérdida de foco, llegando a las escenas; su pantalla principal en un televisor | no | hace falta una consola |
 
@@ -79,7 +103,7 @@ imágenes se ven bien en el propio panel lo tiene que mostrar una consola.
 | Motor | Estado | Paquete |
 | --- | --- | --- |
 | C con SDL2, OpenGL y OpenAL | disponible | sí |
-| Godot 3, la compilación que nombra `engines/godot3/engine.pin` | disponible en el simulador; sin validar todavía en una consola (abajo) | sí |
+| Godot 3, la compilación que nombra `engines/godot3/engine.pin` | disponible; una compilación anterior de la misma versión se jugó en una consola (abajo) | sí |
 | Godot 4.7.2 | beta | no |
 | Un servidor gráfico y Vulkan 1.3 (`linux-arm64-wayland-v0`) | beta | no |
 
@@ -89,7 +113,11 @@ servidor gráfico: el perfil beta es una lectura temprana del propio
 devkit. Una imagen dibujada por un dispositivo Vulkan por software en el
 simulador no dice nada sobre una consola.
 
-Godot 3 está todavía sin validar en una consola. El motor abre
+Godot 3.6.3 ha dibujado, guardado y restaurado en una consola, en la
+compilación y con las versiones de [más
+arriba](#qué-ha-mostrado-una-consola). La que hacen hoy `engine.pin` y
+`template/build.sh` añade el cliente de la pantalla frontal y se ha visto
+en el simulador y en la consola virtual de MUN OS. El motor abre
 `libGLESv2.so.2` cuando empieza a dibujar, y SDL abre `libudev.so.1` para
 encontrar los dispositivos de entrada; ninguna está en la lista de
 bibliotecas del propio programa. La revisión de MUN OS a la que está
@@ -98,7 +126,5 @@ fijado el devkit promete las dos a un juego del perfil GL (`libgles2` y
 MUN OS con el que comprueba. Frente a una revisión anterior, como el `dev`
 de MUN OS en `9666e3292f91`, cuya lista e imagen del sistema no tienen
 ninguna, `mdk sim --libraries` las nombra como no prometidas, y no se
-espera que un paquete de Godot 3 dibuje allí. De un paquete de Godot 3
-que pasa `mdk check`, se empaqueta y funciona en el simulador todavía no
-se sabe que dibuje en una consola: eso lo ha de mostrar una consola con
-la revisión fijada.
+espera que un paquete de Godot 3 dibuje allí. No se ha medido a qué
+velocidad funciona un juego de Godot 3 en una consola.

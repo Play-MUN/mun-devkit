@@ -7,6 +7,9 @@ the README's [status](README.md#status).
 
 ## Unreleased
 
+Compatible with MUN OS v0.1.0-dev.6. The devkit's own version numbers start
+with its first release.
+
 ### Engines
 
 - **Godot 3** (`engines/godot3`): a GDScript adapter that gives a game
@@ -295,6 +298,9 @@ the README's [status](README.md#status).
   has not been tried on a console yet.
 - `docs/compatibility.md` says what the checks establish about the front
   display and what only a console can show.
+- The guide's Godot 3 example draws in a cleared picture and takes back the
+  array its function returns: as it was, it sent the panel whatever the
+  memory held.
 
 ### Simulator
 
@@ -428,6 +434,17 @@ the README's [status](README.md#status).
   MUN OS's virtual console with either revision, and on a console whose
   library is enabled: there the save is kept by the package's edition, so
   a package whose game changed starts without saves.
+
+### Documentation
+
+- What a console has shown of the devkit, with the versions it was: a
+  Godot 3 game drawn, saved and restored on one
+  ([compatibility](docs/compatibility.md#what-a-console-has-shown)).
+- `save_timeout` is told apart from a refusal, in the README, `mun.h` and
+  both Godot adapters: the save may or may not be on the card.
+- A session's content can be written in the simulator and not on a console;
+  the saves of a virtual console's card are inside its image; how a game
+  written in C says that it is ready.
 
 ### Development
 

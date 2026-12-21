@@ -281,6 +281,8 @@ func save_load() -> Dictionary:
 ## the console with "save_busy". "save_failed" and "save_busy" are passing:
 ## the console could not attend this request and nothing was written. Do not
 ## retry in a loop; offer the save again at the game's next save point.
+## "save_timeout" is a REFUSED whose outcome is unknown too: the card did not
+## answer the console in time. Show it as not confirmed.
 func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000) -> Dictionary:
 	if schema < 1:
 		return {"status": Status.ARGUMENT}
