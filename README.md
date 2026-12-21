@@ -59,7 +59,7 @@ not have yet: it may change, and no image of the game is made for it.
 | `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | An image `mdk pack` made, started on a console |
 | MUN OS followed | **Available**: v0.1.0-dev.6, a development preview released by MUN OS (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
 | Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written on a console |
-| Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS names them after v0.1.0-dev.5 ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a console's storage, the first picture on screen |
+| Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS v0.1.0-dev.6 names them ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a console's storage, the first picture on screen |
 | Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, written into the game's manifest, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or storage taken out |
 | A MUN Shape package (`card.shape`) | **Available**: judged by the checker a console reads it with; the copy that was checked is the one on the card ([more](#the-card)) | How a console draws it |
 | A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`), from MUN OS v0.1.0-dev.6 | **Available**: judged by MUN OS's rule, written by its card tool into the game's manifest in the order declared, read back from the image, and simulated with the variable set for an option and absent for Play ([more](#the-card)). With v0.1.0-dev.5, which has no menu, a project that declares one is refused (`E-MENU`) | The row of options on a console, and an option chosen there |
@@ -408,8 +408,8 @@ game started) and `result` (it ended). `ready` is when the simulator saw
 the game's own word, the file named in `MUN_SIM_READY_FILE` (it looks every
 20 ms while the game runs), or `null`: what the game says, not a sign that
 anything was on screen. No first picture is ever noted: `first_image.seen`
-is false, and `first_image.why` says why for the profile. After
-v0.1.0-dev.5, MUN OS's launcher tells a game's first picture where it can,
+is false, and `first_image.why` says why for the profile. In
+v0.1.0-dev.6, MUN OS's launcher tells a game's first picture where it can,
 from the buffer the display card shows, and ends a game that shows none
 (`no_image`); the simulator has nothing to tell it from, and a
 `--screenshot` is what the display server held when the game said it was
@@ -512,8 +512,8 @@ What a refusal means for the game:
 | `save_failed`, `save_busy` | The console could not attend this request (it was busy with another save, or could not pass this one on). Nothing was written | Passing: say "not saved" and offer the save again at the game's next save point. Do not retry in a loop |
 | `save_too_large`, `save_invalid` | The request itself | A fault in the game: fix the payload |
 
-Two things a game does not see as a save's answer, on MUN OS after
-v0.1.0-dev.5:
+Two things a game does not see as a save's answer, on MUN OS
+v0.1.0-dev.6:
 
 - A session that could not be prepared ends before the game starts, with
   the launch result `prepare_failed`. The player is back in the console's

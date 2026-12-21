@@ -63,7 +63,7 @@ MUN OS aún no tiene: puede cambiar, y no se hace imagen del juego para él.
 | `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Disponible** en macOS (Apple Silicon) y en Linux ARM64 con un motor de contenedores: cada pull request ejecuta allí el recorrido completo (Ubuntu 24.04). En Linux x86-64 se ejecutan las comprobaciones de ordenador; compilar para una consola necesita allí emulación y no se ha probado | Una imagen hecha con `mdk pack`, arrancada en una consola |
 | MUN OS seguido | **Disponible**: v0.1.0-dev.6, una versión preliminar de desarrollo publicada por MUN OS (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
 | Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | **Disponible**: probado contra el simulador y contra partidas guardadas tal como las escribe una consola | Guardados escritos en una consola |
-| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS después de v0.1.0-dev.5 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, el almacenamiento de una consola, la primera imagen en pantalla |
+| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS v0.1.0-dev.6 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, el almacenamiento de una consola, la primera imagen en pantalla |
 | Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se escriben en el manifiesto del juego y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o un almacenamiento retirado |
 | Un paquete MUN Shape (`card.shape`) | **Disponible**: lo juzga el comprobador con el que lo lee una consola; la copia que se comprobó es la que va en la tarjeta ([más](#la-tarjeta)) | Cómo lo dibuja una consola |
 | El menú propio de un juego (`[menu.ID]`, `MUN_MENU_ENTRY`), desde MUN OS v0.1.0-dev.6 | **Disponible**: lo juzga la regla de MUN OS, lo escribe su herramienta de tarjetas en el manifiesto del juego en el orden declarado, se lee de vuelta en la imagen y se simula con la variable puesta para una opción y ausente para Jugar ([más](#la-tarjeta)). Con v0.1.0-dev.5, que no tiene menú, se rechaza un proyecto que lo declara (`E-MENU`) | La fila de opciones en una consola, y una opción elegida allí |
@@ -436,7 +436,7 @@ el archivo que nombra `MUN_SIM_READY_FILE` (lo busca cada 20 ms mientras el
 juego se ejecuta), o `null`: lo que dice el juego, no una señal de que
 hubiera algo en pantalla. Nunca se anota una primera imagen:
 `first_image.seen` es falso, y `first_image.why` dice por qué para el
-perfil. Después de v0.1.0-dev.5, el lanzador de MUN OS distingue la
+perfil. En v0.1.0-dev.6, el lanzador de MUN OS distingue la
 primera imagen de un juego donde puede, por el búfer que muestra la tarjeta
 gráfica, y termina un juego que no muestra ninguna (`no_image`); el
 simulador no tiene de dónde distinguirla, y una `--screenshot` es lo que
@@ -549,7 +549,7 @@ Qué significa un rechazo para el juego:
 | `save_too_large`, `save_invalid` | La propia petición | Un fallo del juego: corregir los datos |
 
 Dos cosas que un juego no ve como respuesta a un guardado, en MUN OS
-posterior a v0.1.0-dev.5:
+v0.1.0-dev.6:
 
 - Una sesión que no se pudo preparar termina antes de que el juego
   arranque, con el resultado de lanzamiento `prepare_failed`. El jugador

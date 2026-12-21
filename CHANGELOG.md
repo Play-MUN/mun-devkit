@@ -61,7 +61,7 @@ the README's [status](README.md#status).
 ### Starting a project
 
 - A new project names no size for its package (`card.size_mib`): MUN OS's
-  card tool chooses it. After v0.1.0-dev.5 that tool fits the image to the
+  card tool chooses it. From v0.1.0-dev.6 that tool fits the image to the
   game and keeps room for its saves, which it does not check for a size
   the project gives. A project that names a size keeps it.
 
@@ -317,32 +317,22 @@ the README's [status](README.md#status).
   one computer, and `MDK_OS_REFERENCE=development` checks against it as
   strictly as against the published pin.
 - The devkit is checked against MUN OS v0.1.0-dev.6, a development
-  revision on MUN OS's `dev` branch not yet tagged as a release
-  (`mun-os.lock.json`), whose card tool writes game packages. The front
-  display that revision defines is not in the devkit yet: `mdk` refuses its
-  table. The simulator repeats that
-  console's sentences for a save it refuses or a damaged one: it now says
-  "tarjeta" where v0.1.0-dev.5 said "Game Card". The codes are unchanged.
-- The pinned revision moves along MUN OS's `dev`, still v0.1.0-dev.6 in
-  development: its card tool fits a package's size to the content with
+  preview MUN OS released (`911d927e8f4a`, `mun-os.lock.json`). Its card
+  tool writes game packages, fits a package's size to the content with
   room for the saves when the project names none, states the bounds of a
   content's tree, which `mdk check` now applies, and reads every file name
-  back exactly, quotation marks included.
-- The pinned revision moves to MUN OS's `dev` at `75ec2bda0a1f`, still
-  v0.1.0-dev.6 in development. Its GL profile promises OpenGL ES
-  (`libgles2`) and udev's library (`libudev1`), which SDL opens at run time
-  for Godot 3's renderer and for input devices; the profile record maps
-  both, and against an earlier revision, whose list lacks them,
-  `mdk sim --libraries` still reports them as not promised.
-- The pin is v0.1.0-dev.6 as MUN OS released it, a development preview
-  (`911d927e8f4a`). What the devkit reads from it, the card tool and the
-  GL profile's list of libraries, is the same as at `75ec2bda0a1f`, so a
-  game meets no change. The README and the guides link MUN OS's pages as
-  that release states them.
+  back exactly, quotation marks included. Its GL profile promises OpenGL
+  ES (`libgles2`) and udev's library (`libudev1`), which SDL opens at run
+  time for Godot 3's renderer and for input devices; the profile record
+  maps both, and against an earlier revision, whose list lacks them,
+  `mdk sim --libraries` still reports them as not promised. The simulator
+  repeats that console's sentences for a save it refuses or a damaged one:
+  it now says "tarjeta" where v0.1.0-dev.5 used the earlier name of the
+  medium. The codes are unchanged.
 - `mdk doctor` and `mdk os` name the MUN OS revision they find by its exact
   tag, or by its commit when no tag names it.
-- The README links MUN OS's pages on its `dev` branch, where v0.1.0-dev.6
-  is prepared, the library's among them, and says how to try a game in
+- The README and the guides link MUN OS's pages as v0.1.0-dev.6 states
+  them, the library's among them. The README says how to try a game in
   MUN OS's virtual console with either revision, and on a console whose
   library is enabled: there the save is kept by the package's edition, so
   a package whose game changed starts without saves.
