@@ -747,6 +747,7 @@ class Launch:
     panel_pictures: Optional[Path] = None   # the folder to write the game's pictures in (--front-display)
     panel_within: Optional[Path] = None     # the project that folder must be inside
     mun_os: Optional[Path] = None       # the MUN OS whose list says what the profile promises (project.profile_record)
+    cache: Optional[Path] = None        # the game's cache, kept between its sessions; None: one of this session's
 
 
 @dataclass(frozen=True)
@@ -957,8 +958,35 @@ class _Session:
             # The console gives such a game a display server of its own; so does the simulator.
             self.compositor = display_server.start(self.dest / "runtime", launch.display or "1920x1080")
             environment.update(self.compositor.environment())
-            environment["XDG_CACHE_HOME"] = str(work / ".cache")
+            environment["XDG_CACHE_HOME"] = str(self._cache())
         return environment
+
+    def _cache(self) -> Path:
+        """The game's cache, for a profile whose games draw through a display
+        server: the one the run names, kept between the game's sessions as the
+        profile's proposal keeps one (its shaders, the graphics driver's), or
+        else one of this session's. Never inside the card's folder: a cache is
+        regenerable and no save, and --fresh gives up the saves, not it. Made
+        before the game starts, as a console gives it.
+
+        A named cache that cannot be used (a file where it or a folder above
+        it should be, or a folder this user cannot write to) costs the game
+        nothing but the time to make it again: the session says so and has one
+        of its own, and whatever is at that path is left as it was."""
+        own = self.work / ".cache"
+        named = self.launch.cache
+        if named is not None:
+            try:
+                named.mkdir(mode=0o700, parents=True, exist_ok=True)
+                if os.access(named, os.W_OK | os.X_OK):
+                    return named
+                why = "this user cannot write to it"
+            except OSError as exc:
+                why = exc.strerror or str(exc)
+            self.said(f"the cache {named} cannot be used ({why}); this session has one of its own instead, "
+                      "gone with it, and what is at that path was left as it was")
+        own.mkdir(mode=0o700, exist_ok=True)
+        return own
 
     def _services(self, environment: Dict[str, str], faults: SaveFaults) -> None:
         """The save service, the front display and the following of the game's

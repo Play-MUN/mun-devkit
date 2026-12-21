@@ -258,7 +258,9 @@ def cmd_sim(args) -> int:
                         lose_display=args.lose_display, menu_entry=entry, panel=panel,
                         panel_state=args.front_display_state,
                         panel_pictures=(found.directory / args.front_display) if args.front_display else None,
-                        panel_within=found.directory, mun_os=mun_os)
+                        panel_within=found.directory, mun_os=mun_os,
+                        # Beside the card's folder, never in it: --fresh gives up the saves, not the cache.
+                        cache=found.output / "sim-cache" / found.card["id"])
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     # --fresh is the simulator's to carry out, once nothing else can refuse the session.
