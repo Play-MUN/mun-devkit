@@ -322,12 +322,48 @@ of the same files give the same pack, byte for byte, when:
   name.
 
 Two exports of the sample from fresh copies give the same pack; the
-devkit's tests check it. Not settled in 4.7.2: a scene imported from a 3D
-file, such as a glTF file, gets new node identifiers at every import, so
-its imported scene in the pack differs from one export to the next in
-those identifiers alone, while the rest of the pack stays the same. The
-editor draws them when it imports, so nothing in the project can keep them
-yet.
+devkit's tests check it.
+
+A scene the editor imports from a 3D file (glTF, GLB, FBX or Collada, or
+an OBJ file imported as a scene) is the one case the project cannot settle:
+Godot 4.7.2 gives its nodes new, random identifiers at every import. For a
+project with such files, `export-pack.sh` takes one step more:
+
+1. It imports its copy of the project, as the export would.
+2. It opens the copy once in an editor session of its own, with
+   `template/stable-ids/stable_ids.gd`, an editor plugin enabled after the
+   project's own. The plugin writes each imported scene again, with node
+   identifiers derived from the source file's path and the node's path:
+   the first four bytes of the SHA-256 of `SOURCE\nNODE\nATTEMPT`, read
+   little-endian, with the top bit cleared. Every other byte of the scene
+   stays as the importer wrote it, the `uid://` of its textures included,
+   which only an editor session knows.
+3. It puts the copy back as the import left it but for those scenes and the
+   records of their imports, and exports. The export must not import those
+   files again: if it did, `export-pack.sh` fails.
+
+`mdk build` then says how many imported scenes it gave stable identifiers.
+The game's folder is never written and the editor is the pinned one,
+unchanged. A project without 3D files is exported as before, without the
+step. A file the editor cannot import stops neither the step nor the
+export, as it does not stop the editor's own export: the step names it, and
+it is exported as the editor leaves it.
+
+The identifiers in the pack are not the ones the developer's own editor
+drew when it imported the files. A scene that inherits from an imported
+scene, or changes a node inside one, keeps those in its `.tscn`. Godot
+finds such nodes by their names first, and the export gives the scene the
+identifiers of the imported scene, so the game builds the same tree, and
+that scene in the pack is the same from one export to the next as well.
+The devkit's tests check it with a project that has a glTF file with a
+texture file of its own and an animation, a GLB file with its texture
+inside, a scene that inherits from one, a scene that changes a node inside
+one and an editor plugin of its own: two exports give the same pack, which
+differs from the pinned editor's own export in those identifiers alone,
+and the game builds the same tree from both. The list of the files'
+`uid://` identifiers in the pack (`.godot/uid_cache.bin`) may come in
+another order: the editor writes it in the order it met the files, and
+the export finds them imported already, as an export after an import does.
 
 ## Not settled
 

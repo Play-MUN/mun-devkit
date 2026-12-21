@@ -46,10 +46,21 @@ the README's [status](README.md#status).
 - **Godot 4, two exports, the same bytes**: the guide says what makes two
   exports of a project give the same pack (scenes saved by the pinned
   editor, with their nodes' `unique_id`; the `*.uid` and `*.import` files
-  kept in Git) and what does not yet (a scene imported from a 3D file gets
-  new node identifiers at every import). The sample's scene now carries its
+  kept in Git). The sample's scene now carries its
   node's identifier, so two fresh exports of it give the same pack, and a
   test checks it.
+- **Godot 4, the same pack for a project with 3D models**: Godot 4.7.2
+  gives the nodes of a scene it imports from a glTF, GLB, FBX, Collada or
+  OBJ file new, random identifiers at every import, and the export copies
+  them into the scenes that inherit from it or change it. For a project
+  with such files, `export-pack.sh` imports its copy, then writes each
+  imported scene again, in an editor session of its own with an editor
+  plugin of the devkit's, with identifiers derived from the source file's
+  path and the node's path, and exports. Two exports give the same pack.
+  The game's folder and the editor are not changed, the project's own
+  editor plugins take part in the import as before, a file the editor
+  cannot import is said and exported as the editor leaves it, and a
+  project without models is exported as before.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 - **Godot 4, the shaders it compiles kept between sessions**: when the
