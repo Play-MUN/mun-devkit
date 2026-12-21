@@ -60,7 +60,7 @@ placa](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/mun-dev.md#what
 | --- | --- |
 | El sistema | La compilación `20261220T125618Z-3be61b834089` de MUN OS. Lo que cambió desde ella hasta v0.1.0-dev.6 es documentación y herramientas para el ordenador |
 | El paquete | Un juego de Godot 3, `linux-arm64-gl-v0`, hecho con `mdk pack` el 16 de diciembre con una revisión anterior del devkit y de MUN OS |
-| El motor | La compilación de Godot 3.6.3 para MUN tal como era ese día, antes de llevar el cliente de la pantalla frontal |
+| El motor | La compilación de Godot 3 para MUN tal como era ese día, antes de llevar el cliente de la pantalla frontal. Su versión es la que nombra `engines/godot3/engine.pin`; las notas de MUN OS dan el número |
 | Se vio | El juego dibujó en el televisor con la GPU de la consola (OpenGL ES 2.0), con su primera imagen a los 1,75 s del primer arranque. Respondió a un mando. La consola confirmó sus partidas, y las restauró después de salir del juego, de dos ciclos de apagado y de *Reset settings*. El botón del sistema lo cerró y la partida se conservó |
 | No se vio | Su velocidad de imagen; el botón del sistema mantenido mientras un juego carga; muchos arranques seguidos; *Reset console*; ningún juego hecho con el devkit tal como es ahora |
 
@@ -113,7 +113,7 @@ servidor gráfico: el perfil beta es una lectura temprana del propio
 devkit. Una imagen dibujada por un dispositivo Vulkan por software en el
 simulador no dice nada sobre una consola.
 
-Godot 3.6.3 ha dibujado, guardado y restaurado en una consola, en la
+Godot 3 ha dibujado, guardado y restaurado en una consola, en la
 compilación y con las versiones de [más
 arriba](#qué-ha-mostrado-una-consola). La que hacen hoy `engine.pin` y
 `template/build.sh` añade el cliente de la pantalla frontal y se ha visto

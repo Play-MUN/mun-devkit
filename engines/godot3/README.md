@@ -275,8 +275,8 @@ image lacks them ([compatibility](../../docs/compatibility.md#engines)).
 
 On 20 December 2026 a game made with this part of the devkit was played on
 a console. It had the engine as `template/build.sh` built it on 16
-December (Godot 3.6.3, the same version and sources; the front display's
-client was added later) and a pack exported by the Godot editor.
+December (the same version and sources; the front display's client was
+added later) and a pack exported by the Godot editor.
 [Compatibility](../../docs/compatibility.md#what-a-console-has-shown) has
 the versions and the whole list.
 

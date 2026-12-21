@@ -59,7 +59,7 @@ board](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/mun-dev.md#what
 | --- | --- |
 | The system | MUN OS build `20261220T125618Z-3be61b834089`. What changed from it to v0.1.0-dev.6 is documentation and tools for the computer |
 | The package | A Godot 3 game, `linux-arm64-gl-v0`, made by `mdk pack` on 16 December with an earlier revision of the devkit and of MUN OS |
-| The engine | The MUN build of Godot 3.6.3 as it was that day, before it had the front display's client |
+| The engine | The MUN build of Godot 3 as it was that day, before it had the front display's client. Its version is the one `engines/godot3/engine.pin` names; MUN OS's notes give the number |
 | Seen | The game drew on the television with the console's GPU (OpenGL ES 2.0), its first picture 1.75 s after the first launch. It answered a controller. Its saves were confirmed by the console, and restored after leaving the game, after two power cycles and after *Reset settings*. The system button closed it, with its save kept |
 | Not seen | Its frame rate; the system button held while a game loads; many launches in a row; *Reset console*; any game made with the devkit as it is now |
 
@@ -109,7 +109,7 @@ MUN OS has an accepted runtime profile that gives a game a display server:
 the beta profile is the devkit's own early reading of one. A picture drawn
 by a software Vulkan device in the simulator says nothing about a console.
 
-Godot 3.6.3 has drawn, saved and restored on a console, in the build and
+Godot 3 has drawn, saved and restored on a console, in the build and
 with the versions [above](#what-a-console-has-shown). The build
 `engine.pin` and `template/build.sh` make today adds the front display's
 client and has been seen in the simulator and in MUN OS's virtual console.
