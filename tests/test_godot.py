@@ -26,9 +26,10 @@ from unittest import mock
 
 from godot3 import fingerprint
 from pictures import pixel, read_png
-from support import HAS_MENU, MUN_OS, ROOT, isolate_git, needs, refused_for_its_menu
+from support import (HAS_MENU, LANGUAGE_KEPT, MUN_OS, ROOT, isolate_git, language_probe, language_wanted, needs,
+                     refused_for_its_menu)
 
-from mdk import container, new, sim
+from mdk import checks, container, new, sim
 from mdk.errors import MdkError
 
 VERSION = "4.7.2-stable"
@@ -142,6 +143,28 @@ class GodotProbe(unittest.TestCase):
         record, _ = self.session("up save wait idle:100000", "--stop-when", "saved")
         self.assertEqual((record["result"], record.get("signal")), ("crashed", "SIGTERM"))
         self.assertFalse(record["stop"]["killed"])
+
+
+@needs(ready())
+class Language(unittest.TestCase):
+    """What the adapter keeps of the language a console tells, with the
+    pinned engine in a session: the sample's scene script is replaced by
+    tests/godot-language/main.gd, which gives a fresh adapter each value."""
+
+    def test_only_a_code_of_two_letters_told_in_a_session_is_kept(self):
+        isolate_git(self)
+        project = Path(tempfile.mkdtemp(prefix="godot-language-", dir=str(ROOT / ".local")))
+        self.addCleanup(shutil.rmtree, project, True)
+        (project / "mun-project.toml").write_text(PROJECT)
+        (project / "run.sh").write_text(RUN.replace(
+            "exec ", 'cp /opt/mun-devkit/tests/godot-language/main.gd "$HOME/project/main.gd"\nexec ', 1))
+        (project / "run.sh").chmod(0o755)
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(project), "--container", "--json",
+             "--timeout", "240", "--env", "PROBE_TOLD=" + "|".join(LANGUAGE_KEPT)],
+            capture_output=True, text=True, timeout=900)
+        self.assertEqual(json.loads(done.stdout)["result"], "exited", done.stderr)
+        self.assertEqual(language_probe(done.stderr), language_wanted())
 
 
 @needs(ready())
@@ -272,6 +295,11 @@ class GodotCard(unittest.TestCase):
         (cls.project / "build").mkdir()
         shutil.copyfile(MUN_BUILD, cls.project / "build" / "mun-godot4")
         (cls.project / "build" / "mun-godot4").chmod(0o755)
+        # With the commands it was compiled with, as the sample's Makefile copies them.
+        commands = MUN_BUILD.parent / f"compile-commands-{MUN_BUILD.name}.json"
+        if not commands.is_file():
+            raise AssertionError(f"{commands} is not there: build the engine again (engines/godot/template/build.sh)")
+        shutil.copyfile(commands, cls.project / "build" / checks.COMMANDS_FILE)
         done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
             [sys.executable, str(ROOT / "mdk"), "build", "--project", str(cls.project)],
             capture_output=True, text=True, timeout=900)
@@ -297,13 +325,15 @@ class GodotCard(unittest.TestCase):
     def test_the_engine_is_hardened_and_the_beta_profile_is_said_once(self):
         self.assertIn("branch protection: yes", self.built)
         self.assertIn("W-PROFILE-BETA", self.built)
+        # Every object's command carried the devkit's options, stack-clash protection included.
+        self.assertNotIn("W-HARDEN-BUILD", self.built)
         self.assertNotRegex(self.built, r"(?m)^E-[A-Z]")            # no error line
         self.assertIn("check: passed", self.built)
 
     def test_it_starts_the_pack_in_the_content_and_saves_and_restores(self):
         record, log = self.session("up up up save wait quit", "--fresh")
         self.assertIn("in a MUN session; card mun.hellogodot", log)
-        self.assertIn(", menu entry -;", log)                       # Play: no MUN_MENU_ENTRY
+        self.assertIn(", menu entry -, language -;", log)   # Play: no MUN_MENU_ENTRY; the pinned MUN OS tells no language
         self.assertEqual(record["result"], "exited")
         self.assertEqual(record["saves"], [{"ok": True, "bytes": (self.save / "save.json").stat().st_size}])
         self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 3, "saves": 1})
@@ -318,7 +348,7 @@ class GodotCard(unittest.TestCase):
             settings.write_text(CARD_PROJECT + GALLERY)
             return refused_for_its_menu(self, self.project, "--container", "--env", "MUN_HELLO_SCRIPT=quit")
         record, log = self.session("quit", "--menu-entry", "gallery")
-        self.assertIn(", menu entry gallery;", log)
+        self.assertIn(", menu entry gallery, language -;", log)
         self.assertEqual((record["result"], record["menu_entry"]), ("exited", "gallery"))
 
     def test_a_console_s_stop_is_the_engine_s_own_quit(self):
@@ -428,11 +458,14 @@ class GodotStop(unittest.TestCase):
         self.assertLess(record["stop"]["seconds_to_end"], self.KILL)
 
     def test_a_game_that_never_hears_the_stop_is_ended_at_the_bound_too(self):
+        # As a game that still loads on its main thread: no frame comes, so the stop cannot be answered.
         record, log = self.stopped("deaf")
         self.assertNotIn("stop-probe: told", log)
         self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
         self.assertGreaterEqual(record["stop"]["seconds_to_end"], self.DEADLINE)
         self.assertLess(record["stop"]["seconds_to_end"], self.KILL)
+        self.assertFalse(record["stop"]["killed"])
+        self.assertIn("that status came after the stop it was asked for, not by itself", sim.describe(record))
 
     def test_the_game_s_own_quit_keeps_its_status(self):
         for case, status in (("quit-3", 3), ("tree-quit-4", 4)):
@@ -448,6 +481,7 @@ class GodotStop(unittest.TestCase):
         self.assertFalse(record["stop"]["requested"])
         self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
         self.assertLess(record["seconds"], 30)
+        self.assertIn(", by itself: no stop was asked", sim.describe(record))   # its own quit, not a stop
 
 
 

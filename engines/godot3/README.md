@@ -58,6 +58,15 @@ A game that offers options of its own menu (the main README's
 [*The card*](../../README.md#the-card)) reads the one it was started from
 in `Mun.menu_entry`: the option's ID, or empty for Play.
 
+`Mun.language` is the console's language, as the console told it: a code
+of two lowercase letters (`"en"`, `"es"`), or empty when none was told.
+That is outside a session, on a MUN OS that tells games no language (the
+revision the devkit is pinned to is one), or when what was told is not
+such a code. It is read once, as the game starts. A console tells only
+languages it has; which of them the game has, and what it shows for one it
+lacks, is the game's to decide. `mdk sim --language CODE` tells it in the
+simulator, as the MUN OS in use would.
+
 ## The MUN build of the engine
 
 ```sh

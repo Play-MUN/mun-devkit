@@ -27,6 +27,26 @@ PATIENCE = 60.0
 
 MUN_OS = osrepo.find()
 SAVES = osrepo.mun_card(MUN_OS).saves
+# What a Godot adapter keeps of the language a console tells (engines/godot/README.md, `Mun.language`): a
+# code of two letters a-z told in a session, and nothing for anything else. tests/godot-language/main.gd
+# tells each of these, then one empty and one outside a session, which keep nothing either; the autoload,
+# started in a session of the pinned MUN OS, which tells no language, kept nothing.
+LANGUAGE_KEPT = {"en": "en", "es": "es", "fr": "fr", "ES": "", "e": "", "esp": "", "e ": "", "es_ES": "", "e1": "",
+                 "\u00f1e": ""}
+
+
+def language_probe(said: str) -> list:
+    """What tests/godot-language/main.gd printed, in its order: what the adapter kept each time. The cases
+    are not matched by what was told, as printed back: Godot 3 reads the environment as Latin-1, so a value
+    outside ASCII comes back other than it was told (and is kept as nothing all the same)."""
+    marker = "language-probe: "
+    return [line.rpartition(" -> [")[2][:-1] for line in said.splitlines()
+            if line.startswith(marker) and " -> [" in line and line.endswith("]")]
+
+
+def language_wanted() -> list:
+    """What language_probe must give, from LANGUAGE_KEPT: the autoload, each value told, empty, outside."""
+    return ["", *LANGUAGE_KEPT.values(), "", ""]
 SAMPLE = ROOT / "samples" / "hello-mun"
 # Whether the MUN OS in use gives a game a menu of its own. v0.1.0-dev.5 does not: its consoles offer
 # Play alone, and mdk refuses a project that declares options rather than making a game without them.

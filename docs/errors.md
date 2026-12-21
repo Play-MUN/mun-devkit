@@ -37,7 +37,8 @@ fails if `mdk` can say a code that is not here.
 | `E-ARGUMENT` | An option of `mdk sim` has a value it cannot use |
 | `E-FAULT` | `mdk sim --fail` names a save fault that does not exist |
 | `E-SIM-FRESH` | `mdk sim --fresh`: the simulated save could not be set aside (its folder cannot be written to). No session was run and the save is as it was |
-| `E-SIM-ENV` | `mdk sim --env NAME=...` names a variable the session sets, as a console does (`HOME`, `MUN_CARD_ID`, `MUN_SESSION`, `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET`, `MUN_DISPLAY_MODE`, `MUN_DISPLAY_SOCKET`, the console's language `MUN_LANGUAGE` and the others in MUN OS's `docs/runtime.md`, or the simulator's `MUN_SIM_READY_FILE`). `--env` is for the game's own variables. No session was run and the save is as it was |
+| `E-SIM-ENV` | `mdk sim --env NAME=...` names a variable the session sets, as a console does (`HOME`, `MUN_CARD_ID`, `MUN_SESSION`, `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET`, `MUN_DISPLAY_MODE`, `MUN_DISPLAY_SOCKET`, the console's language `MUN_LANGUAGE`, `LANG` and `LANGUAGE` (`--language`), and the others in MUN OS's `docs/runtime.md`, or the simulator's `MUN_SIM_READY_FILE`). `--env` is for the game's own variables. No session was run and the save is as it was |
+| `E-SIM-LANGUAGE` | `mdk sim --language CODE` asks for a language the MUN OS in use would not tell: that MUN OS tells games no language (as up to the revision this devkit is pinned to), or does not have that one; the message lists those it has. No session was run and the save is as it was |
 | `E-SIM-MENU` | `mdk sim --menu-entry ID` names an option the project's menu does not have, which a console refuses to start (`entry_unknown`); or `--env MUN_MENU_ENTRY=...`, a variable only the console sets, from the option chosen. No session was run and the save is as it was |
 | `E-SIM-TEMPORARY` | `mdk sim`: the session's save socket could not be made under this computer's temporary folder, because that folder's path is too long for a UNIX socket (about 100 bytes) or because the system refused it there; the message says which. Point `TMPDIR` at a shorter one, or at one where a socket may be made. No session was run and the save is as it was |
 | `E-SIM-SAVES` | `mdk sim` on a project that declares directory saves (`[saves]`), refused before anything is touched: on a computer where the simulator cannot establish that every process of the game has ended (anything but Linux: run it with `--container`), or with an option that belongs to the save service of a game that saves through the session (`--stop-when saving` or `saved`, `--fail`, `--save-delay`, `--hold-saves`, `--env` for `MUN_SAVE_FILE`, `MUN_SAVE_SOCKET` or `HOME`). No session was run |
@@ -47,6 +48,7 @@ fails if `mdk` can say a code that is not here.
 | Code | When |
 | --- | --- |
 | `E-BUILD` | The project's own build command failed |
+| `E-OUTPUT` | `build/` is a link or a file, not a folder of the project's own, or could not be made. `mdk build` and `mdk pack` write only into such a folder, and a link found at the name of a file they write is replaced, never written through |
 | `E-ENTRY` | The entry named in `mun-project.toml` does not exist: build first |
 | `E-NOT-ELF`, `E-NOT-PROGRAM` | The entry is not a program a console can start |
 | `E-ARCH` | The entry is not a 64-bit AArch64 Linux program |
@@ -56,7 +58,7 @@ fails if `mdk` can say a code that is not here.
 | `W-RUNPATH` | The entry has a library search path; nothing will be beside it on a console |
 | `E-HARDEN`, `W-HARDEN` | The entry lacks a hardening property: an error with `hardening = "required"`, a remark otherwise |
 | `E-HARDEN-BUILD` | A compile command lacks one of the devkit's options |
-| `W-HARDEN-BUILD` | `mdk` did not see the compile commands, so it cannot vouch for the option that leaves no mark in a program |
+| `W-HARDEN-BUILD` | `mdk` did not see the compile commands, or those saved beside the entry or in `build/` (`compile-commands.json`) name another program, so it cannot vouch for the option that leaves no mark in a program |
 
 ## The content and the game's image
 
@@ -107,15 +109,17 @@ fails if `mdk` can say a code that is not here.
 | --- | --- |
 | 0 | The game exited with 0, by itself or when it was stopped, and everything asked of the simulator was done |
 | 1 | The session was not run: a project, an option or a destination was refused before the game started (one of the errors above), or the simulator itself could not start |
-| 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3 |
+| 3 | The game failed, crashed, or had to be killed after the grace period. This comes first: a game that fails after its display was lost ends with 3. A status other than 0 that answers a stop counts too, as the MUN build of Godot's 70 does when a stop cannot be finished within its bound (a game still loading on its main thread, [engines/godot](../engines/godot/README.md#telling-the-ends-apart)): the stop did not get a clean end. The record and the summary still tell that from a failure of the game's own |
 | 128 + N | A person stopped the run; N is the signal (130 for Ctrl-C, 143 for SIGTERM, 129 for a closed terminal). The game, which runs in a session of its own as on a console, is stopped as a console stops it (SIGTERM, then SIGKILL after the grace period), and the record is given, `stop.interrupt` naming the signal. Before the game starts nothing is run (`E-INTERRUPTED`). This comes before 3 and 4 |
 | 4 | The game ended well and the run is still not a success: its display server was lost (by itself or with `--lose-display`), a picture asked for with `--screenshot` was not taken, the simulator could not trigger the requested display loss, could not tell that every process of the game ended (`E-SIM-PROCESSES`) or did not see the save service stop (`E-SIM-SAVE-SERVICE`), or the files of a game with directory saves were not copied (`E-SIM-NOT-SAVED`) |
 
 `mdk sim --json` gives each of these apart. Standard output is that one
 JSON value, or nothing when no session was run (status 1, or 128 + N when
-it was interrupted; the error is on standard error): `result` and `exit_code` or `signal` are the game's own; `stop`
+it was interrupted; the error is on standard error): `result` and `exit_code` or `signal` are the game's own, as its process ended; `stop`
 says whether and why it was stopped (`stop`, `timeout`, `display_lost`,
-`interrupted`, with the signal that stopped `mdk` in `interrupt`);
+`interrupted`, with the signal that stopped `mdk` in `interrupt`). With
+`stop.requested` false, a `result` other than `exited` is a failure of the
+game's own; with it true, it is how the game answered that stop;
 `display.lost` says whether the display server was lost;
 `display.loss` (`requested`, `triggered`) and `display.screenshot` (`file`,
 `taken`, `reason`) say what was asked of the simulator and whether it was

@@ -24,6 +24,11 @@ the README's [status](README.md#status).
   a project with an export preset, and `mdk build` exports its pack with the
   pinned editor. A Godot 4 game needs a display server, so the sample names
   the beta profile below and no image of the game is made for it.
+- **`Mun.language`** in both Godot adapters: the console's language as
+  the console told it (`MUN_LANGUAGE`), a code of two lowercase letters,
+  or empty when none was told or what was told is not such a code. Read
+  once, as the game starts. The samples print it with the session's
+  facts.
 - **Godot 4, a game's own engine**: `engines/godot/template/build.sh --out
   DIR` builds an engine for one game with the standard recipe, its options,
   hardening and environment, plus what the game gives: engine modules
@@ -46,10 +51,27 @@ the README's [status](README.md#status).
 - **Godot 4, two exports, the same bytes**: the guide says what makes two
   exports of a project give the same pack (scenes saved by the pinned
   editor, with their nodes' `unique_id`; the `*.uid` and `*.import` files
-  kept in Git) and what does not yet (a scene imported from a 3D file gets
-  new node identifiers at every import). The sample's scene now carries its
+  kept in Git). The sample's scene now carries its
   node's identifier, so two fresh exports of it give the same pack, and a
   test checks it.
+- **Godot 4, the same pack for a project with 3D models**: Godot 4.7.2
+  gives the nodes of a scene it imports from a glTF, GLB, FBX, Collada or
+  OBJ file new, random identifiers at every import, and the export copies
+  them into the scenes that inherit from it or change it. For a project
+  with such files, `export-pack.sh` imports its copy, then writes each
+  imported scene again, in an editor session of its own with an editor
+  plugin of the devkit's, with identifiers derived from the source file's
+  path and the node's path, and exports. Two exports give the same pack.
+  The game's folder and the editor are not changed, the project's own
+  editor plugins take part in the import as before, a file the editor
+  cannot import is said and exported as the editor leaves it, and a
+  project without models is exported as before.
+- **Godot 4, the export never writes into the project**: `export-pack.sh`
+  refuses an output inside the project, or the same file or folder as one
+  of it under another name (`..`, a link, a folder the project links to),
+  before it makes, writes or removes anything. The pack takes the output's
+  name only once it is whole and checked: an export that fails leaves an
+  earlier pack as it was, and ends with a status other than 0.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 - **Godot 4, the shaders it compiles kept between sessions**: when the
@@ -82,6 +104,23 @@ the README's [status](README.md#status).
 
 ### Checks
 
+- **Input mdk does not trust** (SECURITY.md):
+  - `mdk build` and `mdk pack` write only into a `build/` that is a folder
+    of the project's own (`E-OUTPUT` otherwise). The build's log, its
+    compile commands and its record are written beside and renamed into
+    place, so a link the build left at one of those names is replaced,
+    never written through to a file outside the project.
+  - The entry's tables are read once per name and within a bound
+    (16 MiB of names): a symbol table whose entries all name one long
+    string no longer makes `mdk check` hold some hundred times the file's
+    size, and a file beyond the bound is a damaged one (`E-NOT-ELF`). Of a
+    program's required versions, only those written as the GNU toolchain
+    writes them (`GLIBC_2.17`) say which glibc it needs: a name such as
+    `GLIBC_2..5` no longer ends `mdk check` with a traceback.
+  - `card.profile` names one of the devkit's profile records, never a
+    path to another file (`E-PROFILE`), and `build.content` and
+    `card.cover` are strings (`E-PROJECT`), where either ended in a
+    traceback.
 - **A profile promises what the MUN OS in use lists.** `mdk check` and
   `mdk sim --libraries` keep of the devkit's record of a profile only the
   libraries and packages that MUN OS's list of the profile's packages
@@ -94,6 +133,18 @@ the README's [status](README.md#status).
   (`libgl1-mesa-dri`). A MUN OS checkout without the list is refused
   (`E-OS-TOOLS`); with `--container` the list is read where MUN OS keeps
   it, read-only.
+- **The Godot 4 engine's compile commands.** The recipe leaves beside the
+  engine `compile-commands-<name>.json`: the command of every object in
+  it, from the engine build's own compilation database, naming the engine
+  by its SHA-256, which the record also lists. `--verify --copy-to` checks
+  them and copies them with the engine to `compile-commands.json`, and the
+  sample copies them to `build/`. `mdk check` reads them beside the entry,
+  also in a folder of `build/` of a game's own, or in `build/`, and judges
+  them as it judges a C game's, only for the program they name: a Godot 4 game whose engine
+  carries the devkit's options on every command no longer gets
+  `W-HARDEN-BUILD`, and commands that name another program are said
+  instead of judged. An engine built before this has no commands, and
+  `--verify` asks for it to be built again.
 - Directory saves (`[saves]`, `E-SAVES`) and a MUN Shape package
   (`card.shape`, `E-SHAPE`, `W-SHAPE-PARTIAL`) are judged by MUN OS's own
   rules.
@@ -251,8 +302,15 @@ the README's [status](README.md#status).
 - `MUN_LANGUAGE`, the console's language as MUN OS tells it to games, is
   the session's too: `--env MUN_LANGUAGE=...` is refused with
   `E-SIM-ENV`, so a run cannot pass a language of its own off as the
-  console's. The MUN OS revision the devkit is pinned to does not set it
-  yet, and neither does the simulator.
+  console's.
+- **`--language CODE`** tells the game the console's language as a MUN OS
+  that has languages tells it: `MUN_LANGUAGE`, with `LANG` and `LANGUAGE`
+  for the engine, and `language` in the record. The codes are those of the
+  MUN OS in use, read from its launcher's table without running it; a MUN
+  OS that tells games no language, as the revision the devkit is pinned
+  to, refuses the option (`E-SIM-LANGUAGE`). `--env` now refuses `LANG`
+  and `LANGUAGE` too. With `--container`, the launcher is given to the
+  environment read-only, and the lock records its SHA-256.
 - A temporary folder whose path is too long for the session's save socket
   is said as an error with what to do (`E-SIM-TEMPORARY`), where `mdk sim`
   ended in a traceback.
@@ -268,6 +326,13 @@ the README's [status](README.md#status).
   record comes out. Until now `mdk sim` ended in a traceback with no
   record, and with `--container` an interrupt sent to `mdk` alone left the
   container running.
+- **An end after a stop is told from a failure of the game's own.** A game
+  that ends with a status other than 0, or a signal, is said to have done
+  so "by itself: no stop was asked", or "after the stop it was asked for":
+  the record keeps its status as it was, beside `stop`. The Godot
+  engine's guide says what a stop during loading costs (the forced end,
+  70, while the main thread is held) and how the three are told apart in
+  the record and on a console.
 - `--stop-when ready` stops a session once the game has created the file
   named in `MUN_SIM_READY_FILE`.
 - A game that said it was ready just as the simulator looked could be

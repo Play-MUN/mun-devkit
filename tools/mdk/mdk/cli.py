@@ -128,21 +128,19 @@ def cmd_build(args) -> int:
     # (stack-clash protection) leaves no mark in the program itself. A build
     # that compiled nothing leaves the record of the one that did.
     log = found.build["run"] + "\n" + done.stdout
-    found.output.mkdir(parents=True, exist_ok=True)
-    (found.output / "build.log").write_text(log, encoding="utf-8")
+    found.write_output("build.log", log)
     commands = checks.compiler_commands(log)
     if commands:
-        (found.output / checks.COMMANDS_FILE).write_text(
-            json.dumps({"format": "mdk-compile-commands/1", "commands": commands}, indent=2) + "\n", encoding="utf-8")
+        found.write_output(checks.COMMANDS_FILE,
+                           json.dumps({"format": "mdk-compile-commands/1", "commands": commands}, indent=2) + "\n")
     if done.returncode != 0:
         raise MdkError("E-BUILD", f"The build command failed (exit code {done.returncode}).", "Its output is above.")
     if not found.entry.is_file():
         raise MdkError("E-BUILD", f"The build finished without producing {found.build['entry']}.",
                        "Check build.entry in mun-project.toml.")
-    found.output.mkdir(parents=True, exist_ok=True)
     record = {"format": "mdk-build-record/1", "mdk": __version__, "environment": container.describe(),
               "entry": found.build["entry"], "entry_sha256": checks.sha256_file(found.entry)}
-    (found.output / "BUILD-INFO.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    found.write_output("BUILD-INFO.json", json.dumps(record, indent=2) + "\n")
     report = checks.check_project(found, mun_os)
     print(checks.render(report))
     return 0 if report["ok"] else 2
@@ -211,7 +209,7 @@ def _sim_arguments(args) -> List[str]:
     """The simulator's own options, to repeat inside the environment."""
     passed: List[str] = []
     for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot", "menu_entry",
-                 "front_display", "front_display_state"):
+                 "front_display", "front_display_state", "language"):
         value = getattr(args, name)
         if value is not None:
             passed += ["--" + name.replace("_", "-"), str(value)]
@@ -241,6 +239,8 @@ def cmd_sim(args) -> int:
     # option it does not declare is never started; its variable is the console's alone to set.
     menu.refuse_variable(extra)
     entry = menu.chosen(menu.declared(found.menu, mun_os), args.menu_entry)
+    # The console's language, told only as the MUN OS in use tells one.
+    language = sim.console_language(mun_os, args.language)
     # The front display: a declaration a console would not take is refused as `mdk check` refuses it.
     panel = frontdisplay.declared(found.front_display, mun_os)
     mun_card = osrepo.mun_card(mun_os)
@@ -258,7 +258,7 @@ def cmd_sim(args) -> int:
                         lose_display=args.lose_display, menu_entry=entry, panel=panel,
                         panel_state=args.front_display_state,
                         panel_pictures=(found.directory / args.front_display) if args.front_display else None,
-                        panel_within=found.directory, mun_os=mun_os,
+                        panel_within=found.directory, mun_os=mun_os, language=language,
                         # Beside the card's folder, never in it: --fresh gives up the saves, not the cache.
                         cache=found.output / "sim-cache" / found.card["id"])
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
@@ -346,6 +346,10 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--menu-entry", metavar="ID",
                    help="start the game from that option of its menu ([menu.ID]), as a console does: MUN_MENU_ENTRY=ID. "
                         "Without it, the session starts as Play does, with no such variable")
+    p.add_argument("--language", metavar="CODE",
+                   help="tell the game the console's language, as a MUN OS that has languages tells it: "
+                        "MUN_LANGUAGE=CODE, with LANG and LANGUAGE. CODE is one of that MUN OS's languages; a MUN OS "
+                        "that tells games no language refuses it (E-SIM-LANGUAGE). Without it, none is told")
     p.add_argument("--screenshot", metavar="FILE",
                    help="for a profile with a display server: write the server's own picture of the screen to FILE "
                         "(a PNG, in the project's folder) once the game says it is ready; a picture not taken leaves "

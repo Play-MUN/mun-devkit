@@ -107,8 +107,9 @@ class FreshCard(Scratch):
         would have given it up) and before any game starts."""
         started = self.scratch / "started"
         self.entry.write_text(f"#!{sys.executable}\nopen({str(started)!r}, 'w').close()\n")
-        # MUN_LANGUAGE: the console's language, named in MUN OS's runtime.md only after this devkit's pin.
-        for name in sorted(self.of_the_session() | {"MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", sim.READY_VARIABLE}):
+        # MUN_LANGUAGE, LANG and LANGUAGE: the console's language, told by MUN OS only after this devkit's pin.
+        for name in sorted(self.of_the_session() | {"MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", "LANG", "LANGUAGE",
+                                                    sim.READY_VARIABLE}):
             for value in ("mine", ""):
                 with self.subTest(name=name, value=value):
                     status, record, errors = self.sim("--fresh", "--env", f"{name}={value}", "--env", "MINE=1")
@@ -119,7 +120,7 @@ class FreshCard(Scratch):
                     self.assertFalse(started.exists())
                     self.assertEqual(self.holds(), self.held)
         card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
-        for name in ("HOME", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET", "MUN_LANGUAGE"):      # asked of the simulator directly
+        for name in ("HOME", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", "LANG"):   # asked of the simulator directly
             launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch, extra_env={name: "x"})
             with self.subTest(direct=name), self.assertRaises(MdkError) as failed:
                 sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)

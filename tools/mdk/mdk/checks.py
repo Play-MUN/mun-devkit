@@ -404,6 +404,51 @@ def check_front_display(project: Project, mun_os: Path) -> Tuple[List[MdkError],
         return [error], None
 
 
+def saved_commands(path: Path) -> Tuple[List[List[str]], Optional[str]]:
+    """The commands a COMMANDS_FILE holds and the SHA-256 of the program it
+    names, None when it names none (as `mdk build` writes it): ([], None)
+    for a file that is not there or not one."""
+    try:
+        record = json.loads(path.read_text(encoding="utf-8"))
+        return [words for words in record["commands"] if isinstance(words, list)], record.get("program_sha256")
+    except (OSError, ValueError, KeyError, TypeError, AttributeError):
+        return [], None
+
+
+def check_saved_commands(project: Project, entry: Dict[str, Any]) -> Tuple[List[MdkError], List[MdkError]]:
+    """The compile commands saved for the project's entry, judged for it
+    (`entry` as check_entry describes it): (errors, warnings).
+
+    Two places are read: beside the entry, where `build.sh --verify
+    --copy-to` puts an engine built earlier with its commands (a game may
+    keep its engine in a folder of build/ of its own), and the build folder,
+    where `mdk build` writes those it saw the build print. Commands that
+    name a program by its SHA-256 (engines/godot/template/commands.py) are
+    judged only for that program: those naming the entry are taken first,
+    wherever they are; then those naming none, as `mdk build` saves them;
+    those naming another program are said, never counted."""
+    places = list(dict.fromkeys((project.entry.parent / COMMANDS_FILE, project.output / COMMANDS_FILE)))
+    found = [(place, *saved_commands(place)) for place in places]
+    found = [(place, commands, program) for place, commands, program in found if commands]
+    for wanted in (entry["sha256"], None):
+        for _place, commands, program in found:
+            if program == wanted:
+                return check_build_commands(commands, entry.get("machine", "")), []
+    if found:
+        return [], [MdkError(
+            "W-HARDEN-BUILD", "The compile commands saved are those of another program.",
+            f"{', '.join(str(place) for place, _, _ in found)} "
+            f"{'names' if len(found) == 1 else 'name'} a program with another SHA-256 than "
+            f"{project.entry.name}. Copy the engine with its commands (build.sh --verify --copy-to), "
+            "or build again with `mdk build`.")]
+    return [], [MdkError(
+        "W-HARDEN-BUILD", "The build's compile commands were not seen.",
+        "Stack-clash protection leaves no mark in a program: mdk reads it from the commands "
+        f"`mdk build` saw the build print ({COMMANDS_FILE} in build/), or from those an engine built "
+        f"earlier brings ({COMMANDS_FILE} beside the entry). Build with `mdk build`, with a tool that "
+        "prints them, or copy the engine with its commands (build.sh --verify --copy-to).")]
+
+
 def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path] = None) -> Dict[str, Any]:
     """Everything mdk checks for a project. Returns a report:
     {"ok", "errors", "warnings", "entry", "content", "card", "shape", "menu",
@@ -461,18 +506,9 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
         required = project.build.get("hardening") == "required"
         (errors if required else warnings).extend(check_hardening(project.entry.name, entry, required))
         if required:
-            try:
-                record = json.loads((project.output / COMMANDS_FILE).read_text(encoding="utf-8"))
-                commands = [words for words in record["commands"] if isinstance(words, list)]
-            except (OSError, ValueError, KeyError, TypeError):
-                commands = []
-            if commands:
-                errors += check_build_commands(commands, entry.get("machine", ""))
-            else:
-                warnings.append(MdkError(
-                    "W-HARDEN-BUILD", "The build's compile commands were not seen.",
-                    "Stack-clash protection leaves no mark in a program: mdk reads it from the commands "
-                    "`mdk build` saw the build print. Build with `mdk build`, with a tool that prints them."))
+            commands_errors, commands_warnings = check_saved_commands(project, entry)
+            errors += commands_errors
+            warnings += commands_warnings
     content: Dict[str, Any] = {}
     if project.content is not None:
         if not project.profile["content"]:
