@@ -5,6 +5,9 @@
 
 #include "core/object/class_db.h"
 #include "core/object/object.h"
+// The devkit's client, already in the engine (its module compiles it):
+// a game module includes its header and compiles no copy of its own.
+#include "modules/mun/client/mun.h"
 
 // The header the fix in ../../patches adds to the engine: there only when
 // the game's fixes were applied before its modules were compiled.
@@ -19,6 +22,7 @@ class MunProbe : public Object {
 protected:
     static void _bind_methods() {
         ClassDB::bind_static_method("MunProbe", D_METHOD("fix"), &MunProbe::fix);
+        ClassDB::bind_static_method("MunProbe", D_METHOD("client", "status"), &MunProbe::client);
     }
 
 public:
@@ -29,6 +33,11 @@ public:
 #else
         return 0;
 #endif
+    }
+
+    // The client's name of a status, called from this module.
+    static String client(int p_status) {
+        return mun_status_name(static_cast<mun_status>(p_status));
     }
 };
 

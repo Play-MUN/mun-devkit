@@ -60,6 +60,7 @@ own checks establish about it, and what only a console can:
 | The simulated panel takes and drops each message as MUN OS's display service does, and answers alike | yes | the SDK environment (Linux), against the service's own code |
 | The C client hands the service and the simulated panel the pictures it was given, with no panel, a busy one, one that goes, one asleep, and a wrong or late answer | yes | the SDK environment, built with the address and undefined-behaviour sanitizers |
 | `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` and `samples/panel-terminal` in sessions with the panel present, absent, busy and asleep; the ramp with it lost, and the lock and the terminal with it lost mid-play | yes | `mdk sim --container` |
+| The Godot 4 adapter: the client in the MUN build of the engine, its pictures as the panel takes them, its refusals, a cleared and a closed panel, a busy one, and a game without one | yes | `mdk sim --container`, the MUN build of Godot 4 with its headless display |
 | The rules of the sonar, the lock and the terminal (`make test`) | yes | any computer |
 | The drawing of the sonar, the lock and the terminal on the main screen | by hand only, with a software renderer and a virtual display | not part of the checks |
 | A picture on a console's panel; its brightness, dimming, pixel shift and sleep; the rate it really shows | no | needs a console |

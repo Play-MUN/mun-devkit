@@ -43,6 +43,13 @@ the README's [status](README.md#status).
   most). A module that cannot set up its handler or the bound says so at
   start, and `Mun.stop_is_handled()` and `Mun.stop_is_bounded()` tell the
   game.
+- **Godot 4, two exports, the same bytes**: the guide says what makes two
+  exports of a project give the same pack (scenes saved by the pinned
+  editor, with their nodes' `unique_id`; the `*.uid` and `*.import` files
+  kept in Git) and what does not yet (a scene imported from a 3D file gets
+  new node identifiers at every import). The sample's scene now carries its
+  node's identifier, so two fresh exports of it give the same pack, and a
+  test checks it.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
   Vulkan 1.3, with no engine.
 - **Godot 4, the shaders it compiles kept between sessions**: when the
@@ -212,6 +219,13 @@ the README's [status](README.md#status).
   at `mun_display_close()`. It does not: a picture stays until its expiry,
   a clear or the end of the session, as in MUN OS and the simulator. Clear
   first to take it down at once.
+- Godot 4: `Mun.front_display()` in the adapter, with `open()`,
+  `show(picture, expiry_ms)`, `show_levels(frame, expiry_ms)`, `clear()`,
+  `rate()` and `close()`, each answering a word (`"ok"`, `"busy"`,
+  `"unavailable"`, ...). In the MUN build it is the engine class
+  `MunFrontDisplay`, the C client above compiled into the engine's module;
+  the build records the client's files among its inputs. On another engine
+  build it is a stand-in with the same checks that answers `"unavailable"`.
 - `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
   the first picture to put on it.
 - `samples/panel-sonar`: a sweeping beam, pings and contacts, drawn on

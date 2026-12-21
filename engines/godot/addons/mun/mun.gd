@@ -145,6 +145,66 @@ func quit(status: int = 0) -> void:
 		get_tree().quit(status)
 
 
+## The console's front display, EXPERIMENTAL as it is in MUN OS: a new
+## object with open(), show(picture, expiry_ms), show_levels(frame,
+## expiry_ms), clear(), rate() and close() (docs/front-display.md). Each
+## call answers a word: "ok", "busy" (that picture was dropped; send the
+## next when it is due), "unavailable" (no panel this session, or it went),
+## "protocol", "argument" (a picture of the wrong size, an expiry out of
+## range; nothing was sent) or "no_memory". A game declares the panel in
+## mun-project.toml ([front_display]), opens it once as it starts, sends at
+## most rate() pictures a second, sends a picture that matters again while
+## it does, and clears and closes it as it quits (a picture still up after
+## close() stays until its expiry or the session's end). open() waits about
+## 100 ms at most; no other call waits.
+##
+## On another engine build (the editor, a desktop export) the object is the
+## one below: the same checks of its arguments, and "unavailable" otherwise,
+## so a game needs no test of its own.
+func front_display() -> RefCounted:
+	if ClassDB.class_exists("MunFrontDisplay"):
+		return ClassDB.instantiate("MunFrontDisplay")
+	return NoFrontDisplay.new()
+
+
+## The front display of an engine build without one.
+class NoFrontDisplay:
+	extends RefCounted
+
+	const WIDTH := 256
+	const HEIGHT := 64
+	const LEVELS := 16
+	const PICTURE_BYTES := WIDTH * HEIGHT
+	const FRAME_BYTES := WIDTH * HEIGHT / 2
+	const EXPIRY_MAX_MS := 600000
+
+	var _opened := false
+
+	func open() -> String:
+		if _opened:
+			return "argument"
+		_opened = true
+		return "unavailable"
+
+	func show(picture: PackedByteArray, expiry_ms: int) -> String:
+		return _sent(picture.size() == PICTURE_BYTES, expiry_ms)
+
+	func show_levels(frame: PackedByteArray, expiry_ms: int) -> String:
+		return _sent(frame.size() == FRAME_BYTES, expiry_ms)
+
+	func clear() -> String:
+		return "unavailable"
+
+	func rate() -> int:
+		return 0
+
+	func close() -> void:
+		pass
+
+	func _sent(sized: bool, expiry_ms: int) -> String:
+		return "unavailable" if sized and expiry_ms >= 0 and expiry_ms <= EXPIRY_MAX_MS else "argument"
+
+
 ## The path of a file in the card's content, or "" when there is no content
 ## or `relative` is not a plain relative path (no leading "/", no "." or
 ## ".." segment).

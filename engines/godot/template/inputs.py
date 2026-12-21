@@ -58,6 +58,8 @@ NAME = re.compile(r"[a-z0-9][a-z0-9._-]*")
 PATCH_NAME = re.compile(r"[A-Za-z0-9._-]+\.patch")
 # The module every MUN build has (modules/mun): never a game's.
 OURS = "mun"
+# The devkit's C client files the module compiles in (client/c; build.sh copies them).
+CLIENT = ("mun.h", "mun.c", "mun_display.h", "mun_display.c")
 
 
 class Refused(Exception):
@@ -134,11 +136,13 @@ def patches(folder: Path) -> List[str]:
 
 def recipe() -> List[str]:
     """The devkit's part of the build: its steps and options, the build
-    image's definition, its engine module and its fixes to the engine."""
+    image's definition, its engine module, the C client the module compiles
+    in and its fixes to the engine."""
     own = [(name, HERE / name) for name in ("Dockerfile", "build.sh", "commands.py", "inputs.py")]
     module = [(f"modules/{OURS}/{name}", path) for name, path in files(HERE / "modules" / OURS)]
+    client = [(f"client/c/{name}", DEVKIT / "client" / "c" / name) for name in CLIENT]
     fixes = [(f"patches/{path.name}", path) for path in sorted((HERE / "patches").glob("*.patch"))]
-    return listed(iter(own + module + fixes))
+    return listed(iter(own + module + client + fixes))
 
 
 def source() -> str:

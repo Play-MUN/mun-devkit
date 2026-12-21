@@ -11,6 +11,7 @@ is welcome.
 | Part | State |
 | --- | --- |
 | `addons/mun/mun.gd`: session facts (the option of the game's menu included), restored save, acknowledged saves, in GDScript | Tested with the pinned engine build against the session simulator |
+| `Mun.front_display()`: the console's front display, experimental as it is in MUN OS | The devkit's C client compiled into the MUN build of the engine. Tested in the simulator's panel: its pictures, refusals, a cleared, closed or busy panel, and a game without one. On another engine build it answers "unavailable" |
 | `samples/hello-mun-godot`: the sample (count, sound, save, exit) | Builds with `mdk build`: the engine as entry, the exported pack as content. In the simulator it draws through the session's display server with the engine's Vulkan renderer on a software device, and the server's own screenshot shows it; never on a real display |
 | `template/`: the MUN build of the engine | Built from the release's source archive in the SDK environment. In the simulator it starts the game's pack from the card's content with no arguments, saves, ends cleanly on SIGTERM, and ends one that hangs with status 70 within 2.5 s; `mdk check` finds it hardened |
 | A game package for a console | **Not yet**: a Godot 4 game needs a display server, and the profile that would give one is a beta, the devkit's own reading of a profile MUN OS does not have yet. See below |
@@ -62,7 +63,7 @@ engines/godot/template/build.sh    # the Vulkan renderers; `build.sh gl` for Ope
 It leaves `mun-godot4` (or `mun-godot4-gl`) in `.local/godot/<version>/mun/`,
 with the engine's licence texts and a record of what was built. It is the
 release's own source archive, built for size without what a console game
-cannot use, with four things added:
+cannot use, with five things added:
 
 - **The game's pack taken from the card's content.** A console starts the
   entry with no arguments. Started that way in a session, this build is
@@ -88,6 +89,10 @@ cannot use, with four things added:
   again (`template/modules/mun/mun_cache.cpp`). Without `XDG_CACHE_HOME`
   the engine keeps `user://`; one it cannot use is said on standard error,
   in a line beginning `mun:`, and the engine keeps `user://` too.
+- **The front display's client** (`client/c/mun_display.c`, and `mun.c`
+  for the names of its statuses, compiled into the module as they are):
+  the engine class `MunFrontDisplay`, which the adapter gives scripts
+  ([*The front display*](#the-front-display)).
 
 and the devkit's hardening options. The program links against `libm.so.6`
 and `libc.so.6` only; everything else the engine opens by name once it
@@ -218,6 +223,55 @@ and the forced ends with the engine itself in the simulator
 module's code compiled into a test program (`tests/test_godot_stop.py`).
 Not yet on a console.
 
+## The front display
+
+A game that declares the console's front display (`[front_display]` in
+`mun-project.toml`; [docs/front-display.md](../../docs/front-display.md))
+draws on it through `Mun.front_display()`. It is experimental, as the
+panel is in MUN OS.
+
+```gdscript
+var panel: RefCounted
+
+func _ready() -> void:
+	panel = Mun.front_display()
+	panel.open()                          # waits about 100 ms at most, once
+
+func _process(_delta: float) -> void:
+	if time_for_a_picture():              # at most panel.rate() a second (30)
+		panel.show(score_picture(), 2000) # "busy": dropped; send the next when it is due
+
+func _exit_tree() -> void:
+	panel.clear()
+	panel.close()
+```
+
+- Each call answers a word: `"ok"`, `"busy"`, `"unavailable"`,
+  `"argument"`, `"protocol"` or `"no_memory"`. None needs handling: with no
+  panel (none declared, a console without one, a panel that went) every
+  call is `"unavailable"` and does nothing.
+- `show(picture, expiry_ms)` takes 16,384 bytes, one a pixel from the top
+  row, 0 dark to 255 full (a pixel's level is its value divided by 16);
+  `show_levels(frame, expiry_ms)` the panel's own layout, 8,192 bytes, two
+  pixels a byte. A picture of another size or an expiry outside 0 to
+  600,000 ms is `"argument"`, and nothing is sent.
+- One object a session: `open()` connects once, and a second `open()` is
+  `"argument"`. A picture still up after `close()` stays until its expiry
+  or the end of the session: `clear()` first takes it down at once.
+- In the MUN build the object is the engine class `MunFrontDisplay`, the
+  devkit's C client (`client/c/mun_display.h` documents it); a game module
+  in C++ uses that class or the client itself. The client (`mun.c` and
+  `mun_display.c`) is already in the engine: a game module includes its
+  headers (`modules/mun/client/`) and compiles no copy of its own, which
+  would define its functions twice. On another engine build the object is
+  the adapter's own stand-in, which runs the same checks of its arguments
+  and answers `"unavailable"` to the rest.
+
+What is established: every call, the pictures as the simulated panel
+takes them, a busy panel and a game without one, with the MUN build in
+`mdk sim --container` (`tests/test_godot_front_display.py`). Not yet on a
+console.
+
 ## A game
 
 To start one of your own, `./mdk new NAME --engine godot4` copies the sample
@@ -265,6 +319,33 @@ export the export's credentials). It belongs to one computer: the sample
 and a project made by `mdk new` leave it out of Git, and `mdk new` does not
 copy it. The identifiers it writes beside scripts (`*.uid`) are files of the
 game.
+
+### Two exports, the same bytes
+
+`mdk build` exports from a copy of `game/` without the editor's state, so
+each export imports the project afresh. With the pinned editor, two exports
+of the same files give the same pack, byte for byte, when:
+
+- **Every scene was saved by the pinned editor.** Godot 4.7 gives each node
+  of a scene an identifier (`unique_id=` on the node's line in the `.tscn`)
+  and keeps it there. A node without one (a scene written by hand, or saved
+  before the editor kept these identifiers) gets a new, random one at each
+  export, and that scene in the pack differs by those bytes. Open and save
+  such a scene once in the pinned editor, and keep what it writes.
+- **The `*.uid` and `*.import` files are kept with the game, in Git.** They
+  hold the identifiers that scenes and code refer to (`uid://…`). When one
+  is missing, the 4.7.2 editor makes it again from the project's name, the
+  file's path and its content: the same identifier while the file is
+  unchanged, and after an edit one that the scenes saved before no longer
+  name.
+
+Two exports of the sample from fresh copies give the same pack; the
+devkit's tests check it. Not settled in 4.7.2: a scene imported from a 3D
+file, such as a glTF file, gets new node identifiers at every import, so
+its imported scene in the pack differs from one export to the next in
+those identifiers alone, while the rest of the pack stays the same. The
+editor draws them when it imports, so nothing in the project can keep them
+yet.
 
 ## Not settled
 
