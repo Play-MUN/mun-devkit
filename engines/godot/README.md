@@ -203,6 +203,19 @@ bounds how long any end may take:
   took up to 1.1 s from SIGTERM to its end after a long session, most of
   it the window and the Vulkan device going: the bound leaves more than
   twice that, and the forced end half a second before the console's kill.
+- **A stop while the game loads.** `stop_requested` and the quit come in
+  a frame, and a frame comes only when the main thread is free. While the
+  main thread is held for longer than the bound (a long `load()` of the
+  first scene, or anything else done before the next frame), a stop cannot
+  be answered: it ends the game with 70 when the bound runs out. This is
+  a forced end, not a crash. A save the console has confirmed stays, and
+  one still unanswered is settled at the next start; a hold does not
+  help, since its release needs the main thread too. In the simulator, a
+  3D game stopped 15 s into a cold start that held its main thread for
+  about 48 s ended with 70 2.6 s after SIGTERM, not killed, and its next
+  start restored its save. Loading in the background
+  (`ResourceLoader.load_threaded_request()`, with the frames going on)
+  keeps a stop during loading a quit like any other.
 - **When the bound cannot be kept.** The module needs a pipe, two threads
   of its own and the signal's handler. If one cannot be set up it says so
   on standard error at start (a line beginning `mun:`), and
@@ -222,6 +235,29 @@ and the forced ends with the engine itself in the simulator
 (`tests/test_godot.py`); a failed pipe, thread or handler with the
 module's code compiled into a test program (`tests/test_godot_stop.py`).
 Not yet on a console.
+
+### Telling the ends apart
+
+Three things are kept apart, and neither the simulator nor the console
+rewrites one into another:
+
+| | In `mdk sim`'s record | On a console |
+| --- | --- | --- |
+| Whether the end was asked for | `stop.requested`, and why in `stop.reason`: `stop` (`--stop-after` or `--stop-when`, standing for the player closing the game or another stop of the console's), `timeout`, `display_lost`, `interrupted` (`mdk` itself was stopped, as with Ctrl-C) | The session's result names the console's reason. The player holding the system button gives `cancelled` while the game is still being prepared or started, and `closed_by_player` once it runs; the console's own stops have their own reasons, such as `card_removed` or `no_image` |
+| What the process did | `result`, with `exit_code` or `signal`, as they were: 0 for a clean end, 70 for an end the bound forced, a signal for a crash or the kill | The game's status is the session's result only when the game ended by itself |
+| Whether the game failed by itself | A status other than 0, or a signal, with `stop.requested` false. The summary says so ("by itself: no stop was asked") | `failed` (a status other than 0) or `crashed` (a signal) |
+
+So a stop during loading that ends with 70 is, in the simulator, a stop
+asked for (`stop.requested` true, not `killed`) answered with the status
+of a forced end. The summary says "that status came after the stop it
+was asked for, not by itself". `mdk sim` still ends with 3, because the
+stop did not get a clean end ([errors.md](../../docs/errors.md#how-mdk-sim-ends)).
+On a console, the player who closes a game sees that close. MUN OS's
+launcher records the reason when the button is held, before the game
+ends, so a status the game then ends with does not replace it (MUN OS's
+`docs/runtime.md`, *Session results*). This was read in the launcher at
+the MUN OS revision the devkit is checked against, and not yet seen on a
+console.
 
 ## The front display
 

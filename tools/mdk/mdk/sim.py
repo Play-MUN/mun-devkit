@@ -1404,6 +1404,23 @@ def parse_fail(values: Optional[List[str]]) -> Dict[str, int]:
     return plan
 
 
+def _whose_end(record: Dict[str, Any]) -> str:
+    """Whether a game that did not end with 0 was asked to end, said beside
+    what its process did, which the record keeps as it was. A status other
+    than 0 after a stop (in the MUN build of Godot, 70 when the stop could not
+    be finished within its bound, as while the game still loads) is the game's
+    answer to that stop, not a failure of its own accord; a status or a signal
+    with no stop asked is one. Neither is ever taken for a clean end."""
+    if record["result"] == "exited":
+        return ""
+    stop = record.get("stop", {})
+    if not stop.get("requested"):
+        return ", by itself: no stop was asked"
+    if stop.get("killed"):
+        return ""                       # the kill is said in the line already
+    return ": that status came after the stop it was asked for, not by itself"
+
+
 def describe(record: Dict[str, Any]) -> str:
     restore = record.get("restore", {})
     by_directory = record.get("directory_saves")
@@ -1431,7 +1448,7 @@ def describe(record: Dict[str, Any]) -> str:
     good = sum(1 for save in saves if save["ok"])
     refused = [save["code"] for save in saves if not save["ok"]]
     lines = [f"session {record['session']}: {restored}",
-             f"  game {ending} after {record['seconds']} s"]
+             f"  game {ending} after {record['seconds']} s{_whose_end(record)}"]
     if record.get("menu_entry"):
         lines.insert(1, f"  started from the menu's option {record['menu_entry']} (MUN_MENU_ENTRY), not Play")
     if record.get("ready") is not None:
