@@ -59,12 +59,12 @@ own checks establish about it, and what only a console can:
 | The declaration (`[front_display]`) is judged by MUN OS's rule, packed, and read back from the package | yes | any computer, with MUN OS's own tools |
 | The simulated panel takes and drops each message as MUN OS's display service does, and answers alike | yes | the SDK environment (Linux), against the service's own code |
 | The C client hands the service and the simulated panel the pictures it was given, with no panel, a busy one, one that goes, one asleep, and a wrong or late answer | yes | the SDK environment, built with the address and undefined-behaviour sanitizers |
-| `samples/panel-ramp` and `samples/panel-sonar` in sessions with the panel present, absent, busy and asleep, and the ramp with it lost | yes | `mdk sim --container` |
-| The sonar's rules (`make test`) | yes | any computer |
-| The sonar's drawing on the main screen | by hand only, with a software renderer and a virtual display | not part of the checks |
+| `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` and `samples/panel-terminal` in sessions with the panel present, absent, busy and asleep; the ramp with it lost, and the lock and the terminal with it lost mid-play | yes | `mdk sim --container` |
+| The rules of the sonar, the lock and the terminal (`make test`) | yes | any computer |
+| The drawing of the sonar, the lock and the terminal on the main screen | by hand only, with a software renderer and a virtual display | not part of the checks |
 | A picture on a console's panel; its brightness, dimming, pixel shift and sleep; the rate it really shows | no | needs a console |
 | The display service as the console runs it: its own user, its check of who connects, its restart in the middle of a session | no | needs a console |
-| A pad's buttons reaching the sonar, and its main screen on a television | no | needs a console |
+| A pad's buttons and stick, and a loss of focus, reaching the scenes; their main screen on a television | no | needs a console |
 
 So a game that passes all of the above speaks the panel's protocol as
 MUN OS's code reads it and plays the same without the panel. Whether its

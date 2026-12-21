@@ -167,6 +167,76 @@ principal necesita una consola o un escritorio con OpenGL, y todavía no
 se ha probado en una consola. [Qué se ha probado, y dónde](compatibility.es.md#la-pantalla-frontal-qué-se-ha-probado-y-dónde)
 recoge lo demás.
 
+### Escenas a las que responde el jugador: `samples/panel-lock` y `samples/panel-terminal`
+
+Cerradura y Clave: una cerradura que forzar y una terminal bloqueada, las
+dos jugadas en el panel con el mando. Conservan la forma del sonar (las
+reglas en un fichero que no sabe nada de pantallas, pasos de una
+sesentava de segundo, la misma imagen en el panel y, ampliada, en la
+pantalla principal) y añaden lo que necesita una escena que espera al
+jugador:
+
+- **La cerradura está en `lock.c`.** Izquierda y derecha apuntan una
+  ganzúa alrededor de la cara de la cerradura, y A mantenido la gira: del
+  todo solo con la ganzúa a menos de 0,1 radianes de su punto, en parte
+  más cerca de 0,8, y nada más lejos. En su punto, un cuarto de vuelta
+  lleva 40 pasos. Se abre una vez, y la siguiente cerradura solo gira con
+  una pulsación hecha para ella: una que siga mantenida de la anterior no
+  cuenta.
+- **Un juego que pierde al jugador suelta.** Cuando su ventana pierde el
+  foco o el mando desaparece, la cerradura se suelta como si se soltara
+  A: nunca se abre con una pulsación que nadie está haciendo.
+- **Dos maneras de jugarla.** X hace que A empiece y pare el giro con una
+  pulsación en vez de mantenerlo, e Y apunta más despacio: 0,02 radianes
+  por pulsación en vez de 0,05.
+- **Un panel que se va se comunica una vez, y la partida sigue.** La
+  pantalla principal tiene todo lo que tenía el panel, así que una
+  cerradura a medio girar o una ronda a medio jugar se terminan en ella.
+  En una comprobación, la letra de entrada `p` espera hasta que el
+  simulador ha retirado el panel (`--front-display-state lost` lo retira
+  en cuanto el juego dice que está listo); las pruebas lo retiran a mitad
+  de un giro y de una ronda, y cada imagen dibujada después es la que
+  recibió un panel en la misma partida.
+- **La terminal está en `terminal.c`.** Ocho palabras en dos columnas, una
+  de ellas la contraseña. La cruceta mueve la elección (arriba y abajo
+  dando la vuelta a una columna, izquierda y derecha de una a otra), A
+  prueba la palabra, y la respuesta es cuántas de sus letras están en su
+  sitio. Una palabra probada otra vez no cuesta nada; cuatro palabras
+  distintas equivocadas la bloquean, y la contraseña la abre en cualquier
+  intento, también el cuarto. El resultado de cada ronda se comunica una
+  vez.
+- **Las palabras son del juego.** Hay una lista por idioma, y
+  `terminal_problem` rechaza la que no se puede jugar y dice por qué: no
+  son ocho palabras distintas de una misma longitud, la contraseña no
+  está entre ellas, o hay una letra que la terminal no sabe escribir.
+
+`make -C samples/panel-lock test` y `make -C samples/panel-terminal test`
+prueban sus reglas en cualquier ordenador.
+
+```sh
+./mdk build --project samples/panel-lock
+./mdk sim   --project samples/panel-lock --container --front-display build/panel \
+            --env MUN_LOCK_HEADLESS=1 --env MUN_LOCK_STEPS=240 --env MUN_LOCK_INPUT=1:r33,2:d
+./mdk build --project samples/panel-terminal
+./mdk sim   --project samples/panel-terminal --container --front-display build/panel \
+            --env MUN_TERMINAL_HEADLESS=1 --env MUN_TERMINAL_STEPS=200 --env MUN_TERMINAL_LANGUAGE=es \
+            --env MUN_TERMINAL_INPUT=1:r,2:a,3:a,4:l,5:d2,6:a,7:d,8:a,9:r,10:u,11:a
+```
+
+La primera orden apunta la ganzúa 33 pasos a la derecha, sobre el punto
+de la primera cerradura, y mantiene A desde el segundo paso: la
+cerradura se abre en el paso 41. La segunda juega una ronda en español,
+cuya contraseña es *clave*: *clase*, probada dos veces por un solo
+intento, saca 4 de 5, *cable* 2 y *llave* 4, y *clave* la abre en el
+cuarto intento.
+
+Se juegan en el idioma de la consola, `MUN_LANGUAGE` (`es` o `en`),
+cuando la consola lo indica. La revisión de MUN OS con la que se comprueba
+este devkit no lo hace, ni tampoco el simulador, y sin él se juegan en
+inglés. `MUN_LOCK_LANGUAGE` y `MUN_TERMINAL_LANGUAGE` (`es` o `en`) eligen
+en su lugar, para una comprobación. Su dibujo en la pantalla principal
+solo se ha mirado con un renderizador por software, no en una consola.
+
 ## Qué se rechaza, y por qué
 
 Todo con `E-FRONT-DISPLAY`, antes de hacer ningún paquete:

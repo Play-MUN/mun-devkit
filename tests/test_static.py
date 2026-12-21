@@ -138,9 +138,16 @@ C_SOURCES = ["src/main.c", "src/game.c", "src/draw.c", "src/sound.c", "src/confi
              "/opt/mun-devkit/client/c/mun.c", "/opt/mun-devkit/client/c/tests/munc.c",
              "/opt/mun-devkit/client/c/mun_display.c", "/opt/mun-devkit/client/c/tests/mundisplay.c",
              "/opt/mun-devkit/samples/panel-ramp/main.c", "/opt/mun-devkit/samples/panel-sonar/src/main.c",
-             "/opt/mun-devkit/samples/panel-sonar/src/sonar.c", "/opt/mun-devkit/samples/panel-sonar/tests/test_sonar.c"]
-ANALYSE = ('for f in "$@"; do cc -std=c11 -O2 -fanalyzer -Wall -Wextra -Wpedantic -Wshadow -Wconversion '
-           '-Wno-sign-conversion -Isrc -I/opt/mun-devkit/samples/panel-sonar/src -I/opt/mun-devkit/client/c '
+             "/opt/mun-devkit/samples/panel-sonar/src/sonar.c", "/opt/mun-devkit/samples/panel-sonar/tests/test_sonar.c",
+             *(f"/opt/mun-devkit/samples/{sample}/{name}" for sample, names in (
+                 ("panel-lock", ("src/main.c", "src/lock.c", "src/draw.c", "src/screen.c", "tests/test_lock.c")),
+                 ("panel-terminal", ("src/main.c", "src/terminal.c", "src/draw.c", "src/screen.c", "tests/test_terminal.c")))
+               for name in names)]
+# Each file is compiled with its own sample's headers first: the two scenes have a draw.h and a
+# screen.h each, and hello-mun a draw.h of its own.
+ANALYSE = ('for f in "$@"; do own="$(dirname "$(dirname "$f")")/src"; '
+           'cc -std=c11 -O2 -fanalyzer -Wall -Wextra -Wpedantic -Wshadow -Wconversion '
+           '-Wno-sign-conversion -I"$own" -Isrc -I/opt/mun-devkit/samples/panel-sonar/src -I/opt/mun-devkit/client/c '
            '$(sdl2-config --cflags) -c -o /dev/null "$f" '
            '|| echo "$f: not compiled"; done 2>&1')
 

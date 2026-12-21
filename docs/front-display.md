@@ -159,6 +159,70 @@ needs a console or a desktop with OpenGL, and has not been tried on a
 console yet. [What has been tried, and where](compatibility.md#the-front-display-what-has-been-tried-and-where)
 lists the rest.
 
+### Scenes a player answers: `samples/panel-lock` and `samples/panel-terminal`
+
+A lock to pick and a locked terminal, both played on the panel with the
+pad. They keep the sonar's shape (the rules in a file that knows nothing
+of screens, steps of a sixtieth of a second, the same picture on the panel
+and, enlarged, on the main screen) and add what a scene that waits for
+the player needs:
+
+- **The lock is in `lock.c`.** Left and right aim a pick round the lock's
+  face, and A held down turns the lock: all the way only with the pick
+  within 0.1 radians of its spot, part of the way nearer than 0.8, not at
+  all further off. On its spot a quarter turn takes 40 steps. It opens
+  once, and the next lock turns only for a press made for it: one still
+  held from the last does not count.
+- **A game that loses the player lets go.** When its window loses focus
+  or the pad goes, the lock is let go as if A were released: it never
+  opens for a press nobody is making.
+- **Two ways to play it.** X makes A start and stop the turn on a press
+  instead of a hold, and Y aims slower: 0.02 radians a press instead of
+  0.05.
+- **A panel that goes is said once, and play goes on.** The main screen
+  has everything the panel had, so a lock half turned or a round half
+  played is finished there. In a check, the input letter `p` waits until
+  the simulator has taken the panel away (`--front-display-state lost`
+  takes it once the game says it is ready); the tests take it in the
+  middle of a turn and of a round, and every picture drawn afterwards is
+  the one a panel was given in the same play.
+- **The terminal is in `terminal.c`.** Eight words in two columns, one of
+  them the password. The D-pad moves the choice (up and down round a
+  column, left and right across), A tries the word, and the answer is how
+  many of its letters stand in the right place. A word tried again costs
+  nothing; four different wrong words lock it, and the password opens it
+  on any try, the fourth too. Each round's outcome is told once.
+- **The words are the game's.** There is a list for each language, and
+  `terminal_problem` refuses one that cannot be played and says why: not
+  eight different words of one length, the password not among them, or a
+  letter the terminal cannot write.
+
+`make -C samples/panel-lock test` and `make -C samples/panel-terminal test`
+try their rules on any computer.
+
+```sh
+./mdk build --project samples/panel-lock
+./mdk sim   --project samples/panel-lock --container --front-display build/panel \
+            --env MUN_LOCK_HEADLESS=1 --env MUN_LOCK_STEPS=240 --env MUN_LOCK_INPUT=1:r33,2:d
+./mdk build --project samples/panel-terminal
+./mdk sim   --project samples/panel-terminal --container --front-display build/panel \
+            --env MUN_TERMINAL_HEADLESS=1 --env MUN_TERMINAL_STEPS=200 --env MUN_TERMINAL_LANGUAGE=es \
+            --env MUN_TERMINAL_INPUT=1:r,2:a,3:a,4:l,5:d2,6:a,7:d,8:a,9:r,10:u,11:a
+```
+
+The first aims the pick 33 steps to the right, onto the first lock's
+spot, and holds A from the second step: the lock opens in step 41. The
+second plays a round in Spanish, whose password is *clave*: *clase*,
+tried twice for one try, scores 4 of 5, *cable* 2 and *llave* 4, and
+*clave* opens it on the fourth try.
+
+They play in the console's language, `MUN_LANGUAGE` (`es` or `en`), when
+the console tells it. The MUN OS revision this devkit is checked against
+does not, nor does the simulator, and without it they play in English.
+`MUN_LOCK_LANGUAGE` and `MUN_TERMINAL_LANGUAGE` (`es` or `en`) choose
+instead, for a check. Their drawing on the main screen has been looked at
+with a software renderer only, not on a console.
+
 ## What is refused, and why
 
 All with `E-FRONT-DISPLAY`, before any package is made:
