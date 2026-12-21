@@ -13,6 +13,7 @@ nothing: presentation, sound devices and controllers are not covered.
 Skipped, with the reason, without the environment or the engine
 (`engines/godot/fetch.sh`)."""
 
+import hashlib
 import json
 import re
 import shutil
@@ -194,6 +195,33 @@ class EditorState(unittest.TestCase):
         self.assertEqual(sorted(name for name in offered if name.startswith("game/.godot/")), [])
         self.assertIn("game/project.godot", offered)
         self.assertIn("game/export_presets.cfg", offered)
+
+
+@needs(ready())
+class ReproduciblePack(unittest.TestCase):
+    """The guide's promise for a project whose scenes the pinned editor
+    saved: two exports from fresh copies, each importing the project anew
+    as `mdk build` does, give the same pack. A node without its `unique_id`
+    gets a random one at each export, so this fails for such a scene."""
+
+    def setUp(self):
+        isolate_git(self)
+        self.holder = Path(tempfile.mkdtemp(prefix="godot-repro-", dir=str(ROOT / ".local")))
+        self.addCleanup(shutil.rmtree, self.holder, True)
+
+    def export(self, name: str) -> bytes:
+        copy = self.holder / name
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", copy / "game", symlinks=False,
+                        ignore=shutil.ignore_patterns(".godot"))
+        done = container.run(["sh", "/opt/mun-devkit/engines/godot/template/export-pack.sh", "game", "game.pck"],
+                             copy, MUN_OS, capture=True)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return (copy / "game.pck").read_bytes()
+
+    def test_two_fresh_exports_of_the_sample_give_the_same_pack(self):
+        first, second = self.export("first"), self.export("second")
+        self.assertEqual((len(first), hashlib.sha256(first).hexdigest()),
+                         (len(second), hashlib.sha256(second).hexdigest()))
 
 
 MUN_BUILD = ROOT / ".local" / "godot" / VERSION / "mun" / "mun-godot4"

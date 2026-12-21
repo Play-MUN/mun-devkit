@@ -4,6 +4,7 @@
 #include "register_types.h"
 
 #include "mun_cache.h"
+#include "mun_front_display.h"
 #include "mun_session.h"
 #include "mun_stop.h"
 
@@ -29,6 +30,7 @@ void initialize_mun_module(ModuleInitializationLevel p_level) {
         session = memnew(MunSession);
         Engine::get_singleton()->add_singleton(Engine::Singleton("MunSession", session));
         mun_stop_install(&MunSession::told_to_stop);
+        GDREGISTER_CLASS(MunFrontDisplay);
     }
 }
 

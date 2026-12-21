@@ -292,6 +292,9 @@ def built() -> str:
     return ""
 
 
+# The number client/c/mun.h gives MUN_BUSY, which the client names "busy"
+# (mun_status_name()): what the game's module is asked to name.
+BUSY = int((ROOT / "client" / "c" / "mun.h").read_text(encoding="utf-8").split("MUN_BUSY = ")[1].split()[0])
 SCRIPT = """extends SceneTree
 
 
@@ -299,8 +302,9 @@ func _init() -> void:
 	print("probe=", ClassDB.class_exists("MunProbe"), " mp3=", ClassDB.class_exists("AudioStreamMP3"))
 	if ClassDB.class_exists("MunProbe"):
 		print("fix=", ClassDB.class_call_static("MunProbe", "fix"))
+		print("client=", ClassDB.class_call_static("MunProbe", "client", %d))
 	quit()
-"""
+""" % BUSY
 
 
 @needs(built())
@@ -370,6 +374,7 @@ class Built(unittest.TestCase):
         said = self.said(f"/opt/mun-devkit/{(OUT / NAME).relative_to(ROOT).as_posix()}")
         self.assertIn("probe=true mp3=false\n", said)
         self.assertIn(f"fix={FIX}\n", said)
+        self.assertIn("client=busy\n", said)                       # the engine's client, from the game's module
 
     def test_the_standard_engine_has_none_of_it(self):
         standard = ROOT / ".local" / "godot" / "4.7.2-stable" / "mun" / "mun-godot4"
