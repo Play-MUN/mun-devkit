@@ -136,6 +136,43 @@ class GodotProbe(unittest.TestCase):
         self.assertIn("restore: damaged (count 0, saves 0)", log)
         self.assertEqual((record["result"], record["exit_code"]), ("failed", 3))
 
+    def test_a_save_with_values_of_the_wrong_types_is_damaged_and_no_script_error(self):
+        # Comparing values of two types is a script error, which the engine
+        # reports: the adapter looks at each type first.
+        for envelope in ({"format": 1, "schema": 1, "payload": {}}, {"format": "mun-save/1", "schema": "1", "payload": {}},
+                         {"format": "mun-save/1", "schema": 1.5, "payload": {}},
+                         {"format": "mun-save/1", "schema": 1, "payload": [1]}, [1, 2]):
+            with self.subTest(envelope=envelope):
+                shutil.rmtree(self.save, True)
+                self.save.mkdir(parents=True)
+                (self.save / "save.json").write_text(json.dumps(envelope))
+                record, log = self.session("quit")
+                self.assertIn("restore: damaged (count 0, saves 0)", log)
+                self.assertNotIn("ERROR", log)
+                self.assertEqual(record["result"], "exited")
+
+    def answered(self, case):
+        """A session whose save service is the stand-in of tests/godot3_service.py."""
+        (self.project / "run.sh").write_text(
+            "#!/bin/sh\n"
+            'cp -rL /opt/mun-devkit/samples/hello-mun-godot/game "$HOME/project"\n'
+            f'python3 /opt/mun-devkit/tests/godot3_service.py "$HOME/other.sock" {case} &\n'
+            'until [ -S "$HOME/other.sock" ]; do :; done\n'
+            f'MUN_SAVE_SOCKET="$HOME/other.sock" exec /opt/mun-devkit/.local/godot/{VERSION}/{ENGINE.name} '
+            '--headless --path "$HOME/project"\n')
+        record, log = self.session("up save wait quit")
+        self.assertEqual(record["result"], "exited", log)
+        self.assertNotIn("ERROR", log)
+        return log
+
+    def test_an_answer_whose_type_is_not_text_is_a_protocol_error_and_no_script_error(self):
+        self.assertIn("save not confirmed: protocol", self.answered("odd-type"))
+
+    def test_a_confirmed_save_whose_size_cannot_be_read_is_still_a_save(self):
+        for case in ("odd-bytes", "half-bytes"):
+            with self.subTest(case=case):
+                self.assertIn("save confirmed: 0 bytes", self.answered(case))
+
     def test_the_engine_alone_does_not_end_cleanly_on_the_console_s_stop(self):
         # Godot installs no SIGTERM handler: the stock engine dies by the
         # signal instead of exiting 0. A game for a console needs the engine

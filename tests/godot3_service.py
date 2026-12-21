@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: Apache-2.0
 
 """A stand-in for the console's save service that answers one request in a
-way the simulator's service never does, for the adapter's tests.
+way the simulator's service never does, for the Godot adapters' tests.
 
     godot3_service.py SOCKET CASE
 
@@ -14,6 +14,7 @@ It listens at SOCKET, reads one request line and answers as CASE says:
     over-split   the same, sent in two parts
     odd-bytes    a valid answer whose `bytes` is not a number
     half-bytes   a valid answer whose `bytes` is not a whole number
+    odd-type     an answer whose `type` is not text
     silent       no answer: the connection stays open until the game closes it"""
 
 import socket
@@ -51,6 +52,8 @@ def main(path: str, case: str) -> int:
                 connection.sendall(b'{"type":"saved","ok":true,"bytes":"many"}\n')
             elif case == "half-bytes":
                 connection.sendall(b'{"type":"saved","ok":true,"bytes":7.5}\n')
+            elif case == "odd-type":
+                connection.sendall(b'{"type":1,"ok":true,"bytes":7}\n')
             # In every case, and for "silent" at once: until the game closes.
             while connection.recv(65536):
                 pass

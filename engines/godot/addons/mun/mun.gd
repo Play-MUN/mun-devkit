@@ -259,7 +259,9 @@ func save_load() -> Dictionary:
 		return {"status": Status.DAMAGED}
 	var envelope: Dictionary = json.data
 	var schema = envelope.get("schema")
-	if envelope.get("format") != SAVE_FORMAT or typeof(envelope.get("payload")) != TYPE_DICTIONARY \
+	# Comparing values of two types is a script error: each type is looked at first.
+	var format = envelope.get("format")
+	if typeof(format) != TYPE_STRING or format != SAVE_FORMAT or typeof(envelope.get("payload")) != TYPE_DICTIONARY \
 			or typeof(schema) != TYPE_FLOAT or schema < 1 or schema != floor(schema):
 		return {"status": Status.DAMAGED}
 	return {"status": Status.OK, "schema": int(schema), "recovered": envelope.has("recovered_from"),
@@ -335,10 +337,15 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000) -> Dicti
 	if json.parse(reply.slice(0, reply.find(10)).get_string_from_utf8()) != OK or typeof(json.data) != TYPE_DICTIONARY:
 		return {"status": Status.PROTOCOL}
 	var answer: Dictionary = json.data
-	if answer.get("type") != "saved" or typeof(answer.get("ok")) != TYPE_BOOL:
+	var kind = answer.get("type")
+	if typeof(kind) != TYPE_STRING or kind != "saved" or typeof(answer.get("ok")) != TYPE_BOOL:
 		return {"status": Status.PROTOCOL}
 	if answer["ok"]:
-		return {"status": Status.OK, "bytes": int(answer.get("bytes", 0))}
+		# The card holds the save: that is what `ok` says. The size is a
+		# courtesy, and one that cannot be read does not undo the save.
+		var size = answer.get("bytes", 0)
+		var known: bool = typeof(size) == TYPE_FLOAT and size >= 0 and size == floor(size) and size <= 1 << 30
+		return {"status": Status.OK, "bytes": int(size) if known else 0}
 	var error = answer.get("error")
 	if typeof(error) != TYPE_DICTIONARY or typeof(error.get("code")) != TYPE_STRING or error["code"] == "":
 		return {"status": Status.PROTOCOL}

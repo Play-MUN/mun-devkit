@@ -79,6 +79,13 @@ the README's [status](README.md#status).
   keeps its shader cache in its `godot` folder, so a later start loads
   what an earlier one compiled; without it, `user://` as before. A cache
   it cannot use is said at start. The pipeline cache stays in `user://`.
+- **Godot 4, a save or an answer of the wrong types**: the adapter looks
+  at each value's type before it compares it, as the Godot 3 adapter does.
+  A save whose `format` is not text is damaged, an answer whose `type` is
+  not text is a protocol error, and a confirmed save whose `bytes` is not a
+  whole number from 0 to 2^30 is still a save, of 0 bytes. Until now the
+  first two were script errors that left the game with no status, and
+  `bytes` 7.5 read as 7.
 
 ### Starting a project
 
@@ -364,6 +371,13 @@ the README's [status](README.md#status).
   says so when the save cannot be set aside.
 - `mdk sim --help` and `docs/errors.md` name every reason a session that
   ended well still ends with status 4.
+- A line of the save protocol is read to the length a console reads, its
+  newline counted: one byte longer, which a console does not read, was
+  read.
+- A previous copy of the save that a console could not have written, with
+  text UTF-8 cannot carry (a lone surrogate written as a JSON escape), is
+  not offered, as a console does not offer it. Until now the simulator
+  ended in a traceback.
 
 ### C client
 
@@ -375,6 +389,15 @@ the README's [status](README.md#status).
   refused, each with the client's own status (`client/c/mun.h`). The
   functions and their types are unchanged; a game has the new behaviour
   once it is built with the new `mun.c`.
+- A payload nested deeper than 63 levels is refused by `mun_save_write`
+  with `MUN_ARGUMENT`, and nothing is sent: the request carries the payload
+  one level down, and a console reads a request to 64 levels and does not
+  answer a deeper one. Until now such a save waited its whole time and
+  ended in `MUN_TIMEOUT`.
+- A NUL byte after a backslash in a string is no longer read as an escape,
+  which JSON does not have: `mun_save_write` refuses such a payload with
+  `MUN_ARGUMENT`, and `mun_json_int` reads such text as `MUN_DAMAGED`. As
+  above, a game has both once it is built with the new `mun.c`.
 
 ### MUN OS
 
