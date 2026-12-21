@@ -81,8 +81,8 @@ LAUNCHER_LISTS = "services/mun-launchd/deploy"
 def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str, str]] = None,
         capture: bool = False, tee: bool = False) -> subprocess.CompletedProcess:
     """Run `argv` in the environment with the project at /work (writable),
-    the devkit at /opt/mun-devkit and, at /opt/mun-os, MUN OS's card package
-    and its lists of the profiles' packages (all three read-only), without
+    the devkit at /opt/mun-devkit and, at /opt/mun-os, MUN OS's card package,
+    its lists of the profiles' packages and its launcher (all read-only), without
     network, as the calling user.
 
     With `tee`, what it prints (both streams, as one) is shown as it comes
@@ -107,6 +107,10 @@ def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str
     lists = Path(mun_os).resolve() / LAUNCHER_LISTS
     if lists.is_dir():
         command += ["-v", f"{lists}:/opt/mun-os/{LAUNCHER_LISTS}:ro"]
+    # The launcher, whose table of languages says which a session may tell (osrepo.game_languages).
+    launcher = Path(mun_os).resolve() / osrepo.LAUNCHER
+    if launcher.is_file():
+        command += ["-v", f"{launcher}:/opt/mun-os/{osrepo.LAUNCHER}:ro"]
     for name, value in (env or {}).items():
         command += ["-e", f"{name}={value}"]
     command += [image_tag(), *argv]

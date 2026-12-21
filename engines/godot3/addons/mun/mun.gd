@@ -57,6 +57,13 @@ var display_mode := ""
 # The ID of the option of the game's menu ([menu.ID]) the player started it
 # from; empty for Play.
 var menu_entry := ""
+# The console's language, as the console told it (MUN_LANGUAGE): a code of
+# two lowercase letters, such as "en" or "es". Empty when none was told:
+# outside a session, on a MUN OS that tells games no language, or when what
+# was told is not such a code. Read once, as the adapter starts. A console
+# tells only languages it has; which of them the game has, and what it
+# shows otherwise, is the game's to decide.
+var language := ""
 
 var _save_file := ""
 var _save_socket := ""
@@ -72,8 +79,20 @@ func _init() -> void:
 	content_dir = OS.get_environment("MUN_CONTENT_DIR")
 	display_mode = OS.get_environment("MUN_DISPLAY_MODE")
 	menu_entry = OS.get_environment("MUN_MENU_ENTRY")
+	language = _language_of(OS.get_environment("MUN_LANGUAGE")) if in_session else ""
 	_save_file = OS.get_environment("MUN_SAVE_FILE")
 	_save_socket = OS.get_environment("MUN_SAVE_SOCKET")
+
+
+# What the console told, kept only as a language code: two letters a-z. The
+# value comes from outside the game, so anything else is taken as nothing told.
+static func _language_of(told: String) -> String:
+	if told.length() != 2:
+		return ""
+	for letter in told:
+		if letter < "a" or letter > "z":
+			return ""
+	return told
 
 
 # The path of a file in the card's content, or "" when there is no content

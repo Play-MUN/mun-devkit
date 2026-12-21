@@ -405,6 +405,15 @@ esa variable la pone la consola, como todas las de la sesión (`HOME`,
 la sesión (`menu_entry`, null para Jugar); el registro de lanzamiento de
 una consola no lo lleva.
 
+Sin `--language` una sesión no le dice al juego ningún idioma, como no lo
+dice la revisión de MUN OS a la que está fijado el devkit. Con
+`--language CODE` se lo dice como lo hace un MUN OS que tiene idiomas:
+`MUN_LANGUAGE=CODE`, con `LANG` y `LANGUAGE` para el motor. `CODE` es uno
+de los idiomas del MUN OS en uso; uno que no dice idioma a los juegos
+rechaza la opción (`E-SIM-LANGUAGE`), y `--env` no pone ninguna de las
+tres. El registro dice el idioma indicado (`language`, null si ninguno).
+Los adaptadores de Godot lo dan como `Mun.language`.
+
 Cuando termina el propio proceso del juego, lo que dejó en marcha se
 termina como lo hace una consola (SIGTERM y, 3 s después, SIGKILL), y solo
 entonces acaba la ejecución: un proceso auxiliar que el juego arrancó no

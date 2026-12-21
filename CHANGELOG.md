@@ -24,6 +24,11 @@ the README's [status](README.md#status).
   a project with an export preset, and `mdk build` exports its pack with the
   pinned editor. A Godot 4 game needs a display server, so the sample names
   the beta profile below and no image of the game is made for it.
+- **`Mun.language`** in both Godot adapters: the console's language as
+  the console told it (`MUN_LANGUAGE`), a code of two lowercase letters,
+  or empty when none was told or what was told is not such a code. Read
+  once, as the game starts. The samples print it with the session's
+  facts.
 - **Godot 4, a game's own engine**: `engines/godot/template/build.sh --out
   DIR` builds an engine for one game with the standard recipe, its options,
   hardening and environment, plus what the game gives: engine modules
@@ -247,8 +252,15 @@ the README's [status](README.md#status).
 - `MUN_LANGUAGE`, the console's language as MUN OS tells it to games, is
   the session's too: `--env MUN_LANGUAGE=...` is refused with
   `E-SIM-ENV`, so a run cannot pass a language of its own off as the
-  console's. The MUN OS revision the devkit is pinned to does not set it
-  yet, and neither does the simulator.
+  console's.
+- **`--language CODE`** tells the game the console's language as a MUN OS
+  that has languages tells it: `MUN_LANGUAGE`, with `LANG` and `LANGUAGE`
+  for the engine, and `language` in the record. The codes are those of the
+  MUN OS in use, read from its launcher's table without running it; a MUN
+  OS that tells games no language, as the revision the devkit is pinned
+  to, refuses the option (`E-SIM-LANGUAGE`). `--env` now refuses `LANG`
+  and `LANGUAGE` too. With `--container`, the launcher is given to the
+  environment read-only, and the lock records its SHA-256.
 - A temporary folder whose path is too long for the session's save socket
   is said as an error with what to do (`E-SIM-TEMPORARY`), where `mdk sim`
   ended in a traceback.
