@@ -92,9 +92,8 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
                        f"{project.profile['status']}.",
                        "Build, check and simulate against it meanwhile; the image comes once MUN OS has the profile.")
     target = checks.output_file(project, mun_os)
-    project.output.mkdir(parents=True, exist_ok=True)
     record_path = project.output / f"{project.name}.card.json"
-    work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output)))
+    work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output_folder())))
     aside = work / "earlier"
     try:
         superseded = _superseded(record_path, target)

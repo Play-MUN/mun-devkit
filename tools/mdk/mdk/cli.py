@@ -128,21 +128,19 @@ def cmd_build(args) -> int:
     # (stack-clash protection) leaves no mark in the program itself. A build
     # that compiled nothing leaves the record of the one that did.
     log = found.build["run"] + "\n" + done.stdout
-    found.output.mkdir(parents=True, exist_ok=True)
-    (found.output / "build.log").write_text(log, encoding="utf-8")
+    found.write_output("build.log", log)
     commands = checks.compiler_commands(log)
     if commands:
-        (found.output / checks.COMMANDS_FILE).write_text(
-            json.dumps({"format": "mdk-compile-commands/1", "commands": commands}, indent=2) + "\n", encoding="utf-8")
+        found.write_output(checks.COMMANDS_FILE,
+                           json.dumps({"format": "mdk-compile-commands/1", "commands": commands}, indent=2) + "\n")
     if done.returncode != 0:
         raise MdkError("E-BUILD", f"The build command failed (exit code {done.returncode}).", "Its output is above.")
     if not found.entry.is_file():
         raise MdkError("E-BUILD", f"The build finished without producing {found.build['entry']}.",
                        "Check build.entry in mun-project.toml.")
-    found.output.mkdir(parents=True, exist_ok=True)
     record = {"format": "mdk-build-record/1", "mdk": __version__, "environment": container.describe(),
               "entry": found.build["entry"], "entry_sha256": checks.sha256_file(found.entry)}
-    (found.output / "BUILD-INFO.json").write_text(json.dumps(record, indent=2) + "\n", encoding="utf-8")
+    found.write_output("BUILD-INFO.json", json.dumps(record, indent=2) + "\n")
     report = checks.check_project(found, mun_os)
     print(checks.render(report))
     return 0 if report["ok"] else 2

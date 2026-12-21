@@ -82,6 +82,23 @@ the README's [status](README.md#status).
 
 ### Checks
 
+- **Input mdk does not trust** (SECURITY.md):
+  - `mdk build` and `mdk pack` write only into a `build/` that is a folder
+    of the project's own (`E-OUTPUT` otherwise). The build's log, its
+    compile commands and its record are written beside and renamed into
+    place, so a link the build left at one of those names is replaced,
+    never written through to a file outside the project.
+  - The entry's tables are read once per name and within a bound
+    (16 MiB of names): a symbol table whose entries all name one long
+    string no longer makes `mdk check` hold some hundred times the file's
+    size, and a file beyond the bound is a damaged one (`E-NOT-ELF`). Of a
+    program's required versions, only those written as the GNU toolchain
+    writes them (`GLIBC_2.17`) say which glibc it needs: a name such as
+    `GLIBC_2..5` no longer ends `mdk check` with a traceback.
+  - `card.profile` names one of the devkit's profile records, never a
+    path to another file (`E-PROFILE`), and `build.content` and
+    `card.cover` are strings (`E-PROJECT`), where either ended in a
+    traceback.
 - **A profile promises what the MUN OS in use lists.** `mdk check` and
   `mdk sim --libraries` keep of the devkit's record of a profile only the
   libraries and packages that MUN OS's list of the profile's packages

@@ -47,6 +47,7 @@ fails if `mdk` can say a code that is not here.
 | Code | When |
 | --- | --- |
 | `E-BUILD` | The project's own build command failed |
+| `E-OUTPUT` | `build/` is a link or a file, not a folder of the project's own, or could not be made. `mdk build` and `mdk pack` write only into such a folder, and a link found at the name of a file they write is replaced, never written through |
 | `E-ENTRY` | The entry named in `mun-project.toml` does not exist: build first |
 | `E-NOT-ELF`, `E-NOT-PROGRAM` | The entry is not a program a console can start |
 | `E-ARCH` | The entry is not a 64-bit AArch64 Linux program |
