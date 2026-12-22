@@ -21,7 +21,7 @@ from pathlib import Path
 
 from support import MUN_OS, ROOT, isolate_git, needs
 
-from mdk import checks, engines
+from mdk import checks, engines, osrepo
 
 SAMPLE_ENTRY = ROOT / "samples" / "hello-mun" / "build" / "hello-mun"
 MUN = {"mun-godot4": ROOT / ".local" / "godot", "mun-godot3": ROOT / ".local" / "godot3"}
@@ -37,6 +37,11 @@ class Case(unittest.TestCase):
             shutil.copytree(ROOT / folder, self.devkit / folder, ignore=shutil.ignore_patterns("__pycache__"))
         for name in ("mdk", "mun-os.lock.json"):
             shutil.copy(ROOT / name, self.devkit / name)
+        # The copied mdk inherits the selected reference and looks for it in its own checkout.
+        if osrepo.development():
+            reference = self.devkit / osrepo.REFERENCE_FILE.relative_to(ROOT)
+            reference.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(osrepo.REFERENCE_FILE, reference)
 
     def built(self, engine: bytes, name: str = "mun-godot3", inputs: bool = True) -> str:
         """A build of these sources with its record; the engine's SHA-256."""
