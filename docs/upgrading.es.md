@@ -35,8 +35,11 @@ dado. Una copia de la carpeta entera los conserva todos; ponle un nombre
 que aún no exista:
 
 ```sh
-cp -Rp ../star-well ../star-well-before
+mkdir ../star-well-before && cp -Rp . ../star-well-before/
 ```
+
+Si ya existe `../star-well-before` o falla la copia, detente. Antes de
+seguir, comprueba que la copia incluye el proyecto y las partidas que tenías.
 
 **El proyecto, en un repositorio de Git propio.** Esto tiene que nombrar
 la carpeta de tu proyecto. Si nombra la del devkit, o ninguna, ejecuta
@@ -49,11 +52,22 @@ git rev-parse --show-toplevel
 **Lo que aún no tiene commit.** La actualización cambia algunos de los
 mismos archivos y, una vez mezclados, Git no distingue tus cambios de los
 de ella. Confirma los tuyos donde estás, terminados o no, y haz la
-actualización en una rama propia:
+actualización en una rama propia. Esto muestra tus cambios pendientes y tus
+archivos nuevos:
 
 ```sh
-git status --short                              # your pending changes and new files
-git add -A && git commit -m "Before the move"   # only if there were any
+git status --short
+```
+
+Si muestra alguno:
+
+```sh
+git add -A && git commit -m "Before the move"
+```
+
+Después, la rama:
+
+```sh
 git switch -c newer-devkit
 ```
 
@@ -70,10 +84,14 @@ git -C .. log -1 --format=%H
 ```sh
 git -C .. fetch origin
 git -C .. checkout dev && git -C .. pull --ff-only
-../mdk os fetch                  # MUN OS's tools, at the revision this devkit names
-../mdk env build                 # the build environment; does nothing new if it has not changed
-../mdk doctor                    # every line should say `ok`
+../mdk os fetch
+../mdk env build
+../mdk doctor
 ```
+
+`mdk os fetch` trae las herramientas de MUN OS en la revisión que nombra
+este devkit, y `mdk env build` no hace nada nuevo si el entorno de
+compilación no ha cambiado. Cada línea de `mdk doctor` debe decir `ok`.
 
 Un proyecto que está dentro de la carpeta del devkit se queda donde está:
 el Git del devkit no lo conoce y no lo toca. Si has cambiado archivos del
@@ -90,11 +108,16 @@ más nuevo: con uno anterior a la pantalla frontal, por ejemplo,
 `Mun.front_display()` responde `"unavailable"` también donde hay panel.
 `mdk build`, `mdk check`, `mdk pack` y `mdk sim` lo dicen
 ([`W-ENGINE-STALE`](errors.md)), con lo que ha cambiado y el comando para
-tu motor, uno de estos:
+tu motor. Para Godot 3:
 
 ```sh
-../engines/godot3/template/build.sh      # Godot 3
-../engines/godot/template/build.sh       # Godot 4
+../engines/godot3/template/build.sh
+```
+
+Para Godot 4:
+
+```sh
+../engines/godot/template/build.sh
 ```
 
 Tarda menos que la primera vez. **Después ejecuta `mdk build`**: hasta
@@ -117,25 +140,29 @@ anterior dejó en `build/sim-card`, que es lo que hay que ver.
 
 - **Un juego en C se vuelve a compilar solo** cuando cambian el cliente o
   las opciones de endurecimiento: su makefile depende de ellos.
-- **No cuando solo ha cambiado el entorno de compilación.** Para compilar
-  desde cero, borra los archivos de la compilación y deja la partida
-  simulada:
+- Si solo cambia el entorno de compilación, puede que tengas que volver
+  a compilar desde cero. **`make clean` borra `build/`, incluidas las
+  partidas, y en C también borra `build-host/`.** Para conservarlo todo,
+  cierra el simulador y ejecuta este bloque desde el proyecto. Mueve
+  `build/` a una carpeta nueva junto al proyecto, muestra su ruta y copia
+  las partidas, si las hay, al nuevo `build/`. Conserva `build-host/`.
 
 ```sh
-rm -rf build/star-well build/content build/compile-commands.json
+test -d build && test ! -L build &&
+test ! -L build/sim-card &&
+saved=$(mktemp -d ../star-well-build.XXXXXXXX) &&
+printf '%s\n' "$saved" &&
+mv build "$saved/build" &&
+mkdir build &&
+if test -d "$saved/build/sim-card"; then
+    cp -Rp "$saved/build/sim-card" build/sim-card
+fi
 ```
 
-- **`make clean` borra `build/` entero, para siempre.** Con ella se van las
-  partidas del simulador (`build/sim-card`, el único sitio donde están),
-  los paquetes con sus registros y las imágenes de la pantalla frontal; en
-  un juego en C, también `build-host/`. El siguiente `mdk build` solo
-  recupera el juego. Para limpiar y conservar las partidas:
-
-```sh
-mv build/sim-card ../star-well-saves
-make clean
-mkdir build && mv ../star-well-saves build/sim-card
-```
+Si no muestra ninguna ruta, no se ha movido nada: falta `build/`, o esa
+carpeta o su `sim-card` es un enlace. Si falla un paso posterior, detente:
+el original está en `build/` o en la carpeta que se mostró. Comprueba las
+partidas antes de seguir.
 
 ## 4. El adaptador de Godot
 
@@ -186,10 +213,11 @@ Lo que merece la pena tomar, según cuándo se empezó el proyecto:
 | que el devkit siguiera la versión publicada v0.1.0-dev.6 | `.gitignore`, Godot 4 | `.local/` | Un motor propio del juego, compilado ahí, se ofrece a Git como parte del juego |
 | que el devkit siguiera la versión publicada v0.1.0-dev.6 | `Makefile`, Godot 4 | las líneas con `COMMANDS` | `mdk check` sigue diciendo `W-HARDEN-BUILD`. Con ellas lee los comandos con que se compiló el motor, y un motor compilado antes de que se guardaran se rechaza con el motivo |
 
-Después, escribe la revisión nueva en `mun-devkit.lock.json`:
+Después, escribe la revisión nueva en `mun-devkit.lock.json`, como valor de
+`commit`:
 
 ```sh
-git -C .. log -1 --format=%H     # the value of "commit"
+git -C .. log -1 --format=%H
 ```
 
 Esa línea es una nota para ti y para quien trabaje en el juego: `mdk` no la
@@ -249,15 +277,17 @@ a publicar una versión nueva, y no entre dos copias de una misma entrega.
 
 ## 8. Volver atrás
 
-Primero el devkit y, en un juego de Godot, el motor, que está en el mismo
-sitio y se compila de nuevo:
+Primero, el devkit:
 
 ```sh
 git -C .. checkout OLD
 ../mdk os fetch
 ../mdk env build
-../engines/godot3/template/build.sh      # Godot 3; for Godot 4, engines/godot
 ```
+
+En un juego de Godot, también el motor, que está en el mismo sitio y se
+compila de nuevo: el comando para el tuyo está en el
+[paso 2](#el-motor-para-un-juego-de-godot).
 
 Después, tu proyecto. **No uses para esto `git checkout -- .`,
 `git restore .`, `git reset --hard` ni `git clean`**: tiran sin preguntar
@@ -273,11 +303,12 @@ git switch main
 ```
 
 - **Quieres conservar lo que has hecho desde entonces.** Deshaz solo la
-  actualización, por su commit. Si un cambio tuyo posterior toca las mismas
+  actualización, por su commit, que el primer comando muestra como «Move to
+  a newer devkit». Si un cambio tuyo posterior toca las mismas
   líneas, Git se detiene y las marca para que decidas:
 
 ```sh
-git log --oneline                # find "Move to a newer devkit"
+git log --oneline
 git revert COMMIT
 ```
 
@@ -292,14 +323,28 @@ Después, el juego:
 ../mdk pack
 ```
 
-- **La partida simulada** es ahora la que dejó la revisión más nueva: se
-  recupera tal cual. Si quieres la de antes, pon en su sitio la de la copia
-  y conserva la otra:
+- **La partida simulada** sigue siendo la de la revisión más nueva.
+  Para recuperar la anterior, cierra el simulador. Si tienes ambas
+  carpetas de partidas, este bloque prepara la copia del paso 1 y
+  guarda la partida actual en `current` dentro de la ruta que muestra.
 
 ```sh
-mv build/sim-card build/sim-card-newer
-cp -Rp ../star-well-before/build/sim-card build/sim-card
+old=../star-well-before/build/sim-card
+test -d "$old" && test ! -L "$old" &&
+test -d build && test ! -L build &&
+test -d build/sim-card && test ! -L build/sim-card &&
+saved=$(mktemp -d ../star-well-saves.XXXXXXXX) &&
+printf '%s\n' "$saved" &&
+cp -Rp "$old" "$saved/restore" &&
+mv build/sim-card "$saved/current" &&
+mv "$saved/restore" build/sim-card
 ```
+
+Si no muestra ninguna ruta, no se ha movido nada: falta una de las dos
+carpetas o es un enlace. Si falla un paso posterior, detente: la partida
+actual está en `build/sim-card` o en `current`, dentro de la carpeta que se
+mostró, y la anterior sigue en la copia. Comprueba las partidas antes de
+seguir.
 
 - **El paquete** sale como era: con el mismo proyecto, el mismo motor y el
   mismo e2fsprogs, la imagen es la misma, byte a byte. El que diste a otras

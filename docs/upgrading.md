@@ -34,8 +34,11 @@ Git ignores), nor files of yours it was never told of. A copy of the whole
 folder keeps them all; give it a name nothing has yet:
 
 ```sh
-cp -Rp ../star-well ../star-well-before
+mkdir ../star-well-before && cp -Rp . ../star-well-before/
 ```
+
+If `../star-well-before` exists or the copy fails, stop here. Before
+continuing, check that the copy includes your project and any saves.
 
 **The project in a Git repository of its own.** This must name your
 project's folder. If it names the devkit's, or none, run `git init` in the
@@ -48,11 +51,21 @@ git rev-parse --show-toplevel
 **What you have not committed yet.** The move changes some of the same
 files, and once mixed Git cannot tell your changes from the move's. Commit
 yours where you are, finished or not, and make the move in a branch of its
-own:
+own. This lists your pending changes and new files:
 
 ```sh
-git status --short                              # your pending changes and new files
-git add -A && git commit -m "Before the move"   # only if there were any
+git status --short
+```
+
+If it lists any:
+
+```sh
+git add -A && git commit -m "Before the move"
+```
+
+Then the branch:
+
+```sh
 git switch -c newer-devkit
 ```
 
@@ -69,10 +82,14 @@ git -C .. log -1 --format=%H
 ```sh
 git -C .. fetch origin
 git -C .. checkout dev && git -C .. pull --ff-only
-../mdk os fetch                  # MUN OS's tools, at the revision this devkit names
-../mdk env build                 # the build environment; does nothing new if it has not changed
-../mdk doctor                    # every line should say `ok`
+../mdk os fetch
+../mdk env build
+../mdk doctor
 ```
+
+`mdk os fetch` brings MUN OS's tools at the revision this devkit names, and
+`mdk env build` does nothing new if the build environment has not changed.
+Every line of `mdk doctor` should say `ok`.
 
 A project inside the devkit's folder is left where it is: the devkit's
 Git does not know it and does not touch it. If you have changed files of
@@ -89,11 +106,16 @@ brings: with one from before the front display, for instance,
 `Mun.front_display()` answers `"unavailable"` where there is a panel too.
 `mdk build`, `mdk check`, `mdk pack` and `mdk sim` say so
 ([`W-ENGINE-STALE`](errors.md)), with what changed and the command for
-your engine, one of these:
+your engine. For Godot 3:
 
 ```sh
-../engines/godot3/template/build.sh      # Godot 3
-../engines/godot/template/build.sh       # Godot 4
+../engines/godot3/template/build.sh
+```
+
+For Godot 4:
+
+```sh
+../engines/godot/template/build.sh
 ```
 
 It takes less than the first time. **Then run `mdk build`**: until then
@@ -116,24 +138,29 @@ revision left in `build/sim-card`, which is the thing to see.
 
 - **A C game is compiled again by itself** when the client or the
   hardening options changed: its makefile depends on them.
-- **Not when only the build environment changed.** To compile again from
-  nothing, remove the build's own files and leave the simulated save:
+- If only the build environment changes, you may need a fresh build.
+  **`make clean` removes `build/`, including your saves, and in C it
+  also removes `build-host/`.** To keep everything, stop the simulator
+  and run this block in your project. It prints a new folder's path,
+  moves `build/` there and copies any saves into the new `build/`.
+  It leaves `build-host/` in place.
 
 ```sh
-rm -rf build/star-well build/content build/compile-commands.json
+test -d build && test ! -L build &&
+test ! -L build/sim-card &&
+saved=$(mktemp -d ../star-well-build.XXXXXXXX) &&
+printf '%s\n' "$saved" &&
+mv build "$saved/build" &&
+mkdir build &&
+if test -d "$saved/build/sim-card"; then
+    cp -Rp "$saved/build/sim-card" build/sim-card
+fi
 ```
 
-- **`make clean` removes the whole of `build/`, for good.** With it go the
-  simulator's saves (`build/sim-card`, the only place they are), the
-  packages with their records, and the front display's pictures; in a C
-  game, `build-host/` too. The next `mdk build` brings back only the game.
-  To clean and keep the saves:
-
-```sh
-mv build/sim-card ../star-well-saves
-make clean
-mkdir build && mv ../star-well-saves build/sim-card
-```
+If it prints no path, nothing was moved: `build/` is missing, or it or its
+`sim-card` is a link. If a later step fails, stop: the original is in
+`build/` or in the folder printed above. Check your saves before
+continuing.
 
 ## 4. The Godot adapter
 
@@ -182,10 +209,11 @@ What is worth taking, by when the project was started:
 | the devkit followed the release v0.1.0-dev.6 | `.gitignore`, Godot 4 | `.local/` | An engine of the game's own, built there, is offered to Git as part of the game |
 | the devkit followed the release v0.1.0-dev.6 | `Makefile`, Godot 4 | the lines with `COMMANDS` | `mdk check` goes on saying `W-HARDEN-BUILD`. With them, it reads the commands the engine was compiled with, and an engine built before they were kept is refused with the reason |
 
-Then write the new revision in `mun-devkit.lock.json`:
+Then write the new revision in `mun-devkit.lock.json`, as the value of
+`commit`:
 
 ```sh
-git -C .. log -1 --format=%H     # the value of "commit"
+git -C .. log -1 --format=%H
 ```
 
 That line is a note for you and whoever works on the game: `mdk` does not
@@ -244,15 +272,16 @@ a new version to publish, and not between two copies of one release.
 
 ## 8. Going back
 
-The devkit first, and the engine for a Godot game, which is in the same
-place and is built again:
+The devkit first:
 
 ```sh
 git -C .. checkout OLD
 ../mdk os fetch
 ../mdk env build
-../engines/godot3/template/build.sh      # Godot 3; for Godot 4, engines/godot
 ```
+
+For a Godot game the engine too, which is in the same place and is built
+again: the command for yours is in [step 2](#the-engine-for-a-godot-game).
 
 Then your project. **Do not use `git checkout -- .`, `git restore .`,
 `git reset --hard` or `git clean` for this**: they throw away what you
@@ -268,11 +297,11 @@ git switch main
 ```
 
 - **You want to keep what you did since.** Undo the move alone, by its
-  commit. If a later change of yours touches the same lines, Git stops and
+  commit, the one the first command shows as "Move to a newer devkit". If a later change of yours touches the same lines, Git stops and
   marks them for you to settle:
 
 ```sh
-git log --oneline                # find "Move to a newer devkit"
+git log --oneline
 git revert COMMIT
 ```
 
@@ -287,14 +316,27 @@ Then the game:
 ../mdk pack
 ```
 
-- **The simulated save** is now the one the newer revision left: it is
-  restored as it is. For the one from before, put the copy's in its place
-  and keep the other:
+- **The simulated save** still belongs to the newer revision. To
+  restore the earlier one, stop the simulator. If both save folders
+  exist, this block prepares the copy from step 1 and keeps the
+  current save in `current` under the path it prints.
 
 ```sh
-mv build/sim-card build/sim-card-newer
-cp -Rp ../star-well-before/build/sim-card build/sim-card
+old=../star-well-before/build/sim-card
+test -d "$old" && test ! -L "$old" &&
+test -d build && test ! -L build &&
+test -d build/sim-card && test ! -L build/sim-card &&
+saved=$(mktemp -d ../star-well-saves.XXXXXXXX) &&
+printf '%s\n' "$saved" &&
+cp -Rp "$old" "$saved/restore" &&
+mv build/sim-card "$saved/current" &&
+mv "$saved/restore" build/sim-card
 ```
+
+If it prints no path, nothing was moved: one of the two folders is missing
+or is a link. If a later step fails, stop: the current save is in
+`build/sim-card` or in `current`, in the folder printed above, and the
+earlier one is still in the copy. Check your saves before continuing.
 
 - **The package** comes out as it was: with the same project, the same
   engine and the same e2fsprogs, the image is the same, byte for byte. The
