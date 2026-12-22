@@ -9,7 +9,7 @@ screen does not give.
 
 It is **experimental** in MUN OS, and so it is here: what follows can
 change with it. MUN OS's
-[page](https://github.com/Play-MUN/mun-os/blob/dev/docs/front-display.md)
+[page](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/front-display.md)
 is the reference for the panel and for the protocol a game speaks.
 
 This page covers what the devkit does today: a project can say that its

@@ -21,7 +21,7 @@ de la consola ya ha leído.
 Estas páginas llaman a un juego por su título, y al archivo con el que llega
 a una consola por lo que es: el paquete del juego `build/NAME.mun` que
 escribe `mdk pack` con un MUN OS que los lee, como v0.1.0-dev.6, la
-revisión contra la que se comprueba este devkit; con v0.1.0-dev.5, la
+versión contra la que se comprueba este devkit; con v0.1.0-dev.5, la
 imagen de disco `build/NAME.img`. El formato conserva sus nombres técnicos tal como los escribe MUN OS: la tabla
 `[card]` de un manifiesto, `MUN_CARD_ID`, la herramienta `mun-card` y el
 registro `NAME.card.json`.
@@ -35,16 +35,16 @@ repositorios abiertos:
 
 | | |
 | --- | --- |
-| [MUN OS](https://github.com/Play-MUN/mun-os/blob/dev/README.es.md) | El sistema operativo abierto de la consola. Funciona en tu ordenador con QEMU, y un juego empaquetado con el devkit se ejecuta en él |
-| [Running a game](https://github.com/Play-MUN/mun-os/blob/dev/docs/runtime.md) | La sesión que recibe un juego: su perfil de ejecución, su entorno, cómo termina (en inglés) |
-| [Saves](https://github.com/Play-MUN/mun-os/blob/dev/docs/saves.md) | Qué es una partida guardada, el servicio que la escribe y cada código con que responde (en inglés) |
-| [La imagen del juego](https://github.com/Play-MUN/mun-os/blob/dev/docs/game-cards.md) | Su formato, su manifiesto y la herramienta que la hace (`mun-card`) (en inglés) |
-| [The library](https://github.com/Play-MUN/mun-os/blob/dev/docs/library.md) | Experimental en v0.1.0-dev.6: los paquetes de juego que se toman de la consola o de una microSD, su edición y dónde se guardan sus partidas (en inglés) |
-| [Llevar un juego a MUN](https://github.com/Play-MUN/mun-os/blob/dev/docs/es/guides/port-a-game.md) | La guía del propio MUN OS para portar un juego, paso a paso |
+| [MUN OS](https://github.com/Play-MUN/mun-os/blob/main/README.es.md) | El sistema operativo abierto de la consola. Funciona en tu ordenador con QEMU, y un juego empaquetado con el devkit se ejecuta en él |
+| [Running a game](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/runtime.md) | La sesión que recibe un juego: su perfil de ejecución, su entorno, cómo termina (en inglés) |
+| [Saves](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/saves.md) | Qué es una partida guardada, el servicio que la escribe y cada código con que responde (en inglés) |
+| [La imagen del juego](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/game-cards.md) | Su formato, su manifiesto y la herramienta que la hace (`mun-card`) (en inglés) |
+| [The library](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/library.md) | Experimental en v0.1.0-dev.6: los paquetes de juego que se toman de la consola o de una microSD, su edición y dónde se guardan sus partidas (en inglés) |
+| [Llevar un juego a MUN](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/es/guides/port-a-game.md) | La guía del propio MUN OS para portar un juego, paso a paso |
 
-Esas páginas son los contratos tal como están en la rama `dev` de MUN OS,
-donde se prepara v0.1.0-dev.6; este repositorio los sigue y dice contra
-qué revisión se comprobó (`mun-os.lock.json`).
+Esas páginas son los contratos tal como los fija v0.1.0-dev.6, la versión
+de MUN OS contra la que se comprueba este repositorio (`mun-os.lock.json`).
+La rama `dev` de MUN OS prepara la siguiente.
 
 ## Estado
 
@@ -61,9 +61,9 @@ MUN OS aún no tiene: puede cambiar, y no se hace imagen del juego para él.
 | Parte | Estado | Aún sin ver en una consola |
 | --- | --- | --- |
 | `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Disponible** en macOS (Apple Silicon) y en Linux ARM64 con un motor de contenedores: cada pull request ejecuta allí el recorrido completo (Ubuntu 24.04). En Linux x86-64 se ejecutan las comprobaciones de ordenador; compilar para una consola necesita allí emulación y no se ha probado | Una imagen hecha con `mdk pack`, arrancada en una consola |
-| MUN OS seguido | **Disponible**: v0.1.0-dev.6, una revisión de desarrollo de la rama `dev` de MUN OS, aún sin etiqueta de versión (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
+| MUN OS seguido | **Disponible**: v0.1.0-dev.6, una versión preliminar de desarrollo publicada por MUN OS (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
 | Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | **Disponible**: probado contra el simulador y contra partidas guardadas tal como las escribe una consola | Guardados escritos en una consola |
-| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS después de v0.1.0-dev.5 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, el almacenamiento de una consola, la primera imagen en pantalla |
+| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS v0.1.0-dev.6 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, el almacenamiento de una consola, la primera imagen en pantalla |
 | Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se escriben en el manifiesto del juego y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o un almacenamiento retirado |
 | Un paquete MUN Shape (`card.shape`) | **Disponible**: lo juzga el comprobador con el que lo lee una consola; la copia que se comprobó es la que va en la tarjeta ([más](#la-tarjeta)) | Cómo lo dibuja una consola |
 | El menú propio de un juego (`[menu.ID]`, `MUN_MENU_ENTRY`), desde MUN OS v0.1.0-dev.6 | **Disponible**: lo juzga la regla de MUN OS, lo escribe su herramienta de tarjetas en el manifiesto del juego en el orden declarado, se lee de vuelta en la imagen y se simula con la variable puesta para una opción y ausente para Jugar ([más](#la-tarjeta)). Con v0.1.0-dev.5, que no tiene menú, se rechaza un proyecto que lo declara (`E-MENU`) | La fila de opciones en una consola, y una opción elegida allí |
@@ -445,7 +445,7 @@ el archivo que nombra `MUN_SIM_READY_FILE` (lo busca cada 20 ms mientras el
 juego se ejecuta), o `null`: lo que dice el juego, no una señal de que
 hubiera algo en pantalla. Nunca se anota una primera imagen:
 `first_image.seen` es falso, y `first_image.why` dice por qué para el
-perfil. Después de v0.1.0-dev.5, el lanzador de MUN OS distingue la
+perfil. En v0.1.0-dev.6, el lanzador de MUN OS distingue la
 primera imagen de un juego donde puede, por el búfer que muestra la tarjeta
 gráfica, y termina un juego que no muestra ninguna (`no_image`); el
 simulador no tiene de dónde distinguirla, y una `--screenshot` es lo que
@@ -558,7 +558,7 @@ Qué significa un rechazo para el juego:
 | `save_too_large`, `save_invalid` | La propia petición | Un fallo del juego: corregir los datos |
 
 Dos cosas que un juego no ve como respuesta a un guardado, en MUN OS
-posterior a v0.1.0-dev.5:
+v0.1.0-dev.6:
 
 - Una sesión que no se pudo preparar termina antes de que el juego
   arranque, con el resultado de lanzamiento `prepare_failed`. El jugador
