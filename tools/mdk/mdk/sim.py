@@ -182,8 +182,8 @@ class SimCard:
         other = self._other_generation(data)
         recovered = False
         if data is None or other or (self.info.get("saves_directory") and not self._is_envelope(data)):
-            previous = self._read("save.json.prev")
-            if previous is None or not self._is_envelope(previous):
+            marked = self._marked_recovered(self._read("save.json.prev"))
+            if marked is None:
                 if other:
                     return {"present": True, "copied": False, "error": {
                         "code": "save_other_generation",
@@ -193,11 +193,24 @@ class SimCard:
                         "code": "save_damaged", "message": "La partida de la tarjeta está dañada",
                         "detail": "save.json no es una partida íntegra y no hay copia anterior válida"}}, None
                 return {"present": False}, None
-            data, recovered = previous, True
-            document = self._parse_save(data)
-            document["recovered_from"] = "save.json.prev"
-            data = (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
+            data, recovered = marked, True
         return {"present": True, "copied": True, "recovered": recovered, "bytes": len(data)}, data
+
+    def _marked_recovered(self, previous: Optional[bytes]) -> Optional[bytes]:
+        """The previous copy carrying the mark that tells the game it is the
+        previous save, or None when it is not an envelope the console wrote,
+        as MUN OS's card service decides (card_saves._marked_recovered). That
+        includes one holding text UTF-8 cannot carry, a lone surrogate
+        spelled as a JSON escape: the console refuses to store such text, so
+        it did not write this file, and could not write it back marked."""
+        if previous is None or not self._is_envelope(previous):
+            return None
+        document = self._parse_save(previous)
+        document["recovered_from"] = "save.json.prev"
+        try:
+            return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
+        except UnicodeEncodeError:
+            return None
 
     def restore(self, target: Path) -> Dict[str, Any]:
         """Give a single-object session its copy of the save it is offered."""
@@ -327,7 +340,7 @@ class _LineReader:
             newline = self.buffer.find(b"\n")
             if newline < 0:
                 break
-            if newline > self.limit:
+            if newline + 1 > self.limit:            # the line with its newline, as MUN OS's LineReader counts it
                 self.buffer.clear()
                 raise OverflowError("line over the limit")
             line = bytes(self.buffer[:newline])
@@ -340,7 +353,8 @@ class _LineReader:
                 continue
             if isinstance(message, dict):
                 messages.append(message)
-        if len(self.buffer) > self.limit:
+        # With its newline still to come, a line already at the limit cannot end within it.
+        if len(self.buffer) >= self.limit:
             self.buffer.clear()
             raise OverflowError("unfinished line over the limit")
         return messages

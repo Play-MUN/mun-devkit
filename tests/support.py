@@ -27,6 +27,21 @@ PATIENCE = 60.0
 
 MUN_OS = osrepo.find()
 SAVES = osrepo.mun_card(MUN_OS).saves
+
+
+def console_frames():
+    """MUN OS's own reader of the lines a session's services take
+    (services/mun-launchd/launch_frames.py), from the MUN OS in use: the
+    console's code as a test's reference for what the client and the
+    simulator must match."""
+    import importlib.util
+    path = MUN_OS / "services" / "mun-launchd" / "launch_frames.py"
+    spec = importlib.util.spec_from_file_location("console_launch_frames", path)
+    if spec is None or spec.loader is None:
+        raise AssertionError(f"{path} cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 # What a Godot adapter keeps of the language a console tells (engines/godot/README.md, `Mun.language`): a
 # code of two letters a-z told in a session, and nothing for anything else. tests/godot-language/main.gd
 # tells each of these, then one empty and one outside a session, which keep nothing either; the autoload,
