@@ -373,8 +373,11 @@ se devolvieron una vez más con los comandos de esta página y con trabajo
 pendiente: un archivo del juego y el adaptador cambiados sin commit, y un
 archivo que Git no conocía. Tras `git switch`, los archivos del proyecto
 eran los de antes, byte a byte, incluidos los pendientes; la partida
-simulada era la de la copia; en C y con Godot 3 el paquete salió igual.
-`git revert` conservó el trabajo hecho después de la actualización.
+simulada era la de la copia; en C y con Godot 3 el mismo proyecto volvió a
+dar el mismo paquete, byte a byte. `git revert` conservó el trabajo hecho
+después de la actualización. Los bloques que limpian y que recuperan una
+partida se ejecutaron dos veces cada uno, con un traslado que falla y sin la
+copia anterior: la partida más reciente se conservó siempre.
 
 Las partidas de dos ediciones de un juego de la biblioteca se probaron en
 la consola virtual de MUN OS v0.1.0-dev.6: la nueva empezó sin partidas, y

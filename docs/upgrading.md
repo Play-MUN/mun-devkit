@@ -364,8 +364,11 @@ and taken back once more by this page's own commands with work pending: a
 source and the adapter edited and not committed, and a file Git had never
 been told of. After `git switch` the project's files were the ones from
 before the move, byte for byte, the pending ones included; the simulated
-save was the copy's; in C and with Godot 3 the package came out the same.
-`git revert` kept the work done after the move.
+save was the copy's; in C and with Godot 3 the same project gave the same
+package again, byte for byte. `git revert` kept the work done after the
+move. The blocks that clean and that bring a save back were each run twice,
+with a move that fails, and without the earlier copy: the latest save was
+kept every time.
 
 The saves of two editions of a game in the library were tried in the
 virtual console of MUN OS v0.1.0-dev.6: the new one started without saves,
