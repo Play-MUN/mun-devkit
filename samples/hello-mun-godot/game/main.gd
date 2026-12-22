@@ -11,7 +11,10 @@ extends Control
 ##
 ## For automated checks, a variable the console never sets:
 ##   MUN_HELLO_SCRIPT="up up save wait quit"   one step a frame: up, down,
-##   save, wait (for the save's answer), idle:N, quit, fail (exit code 3).
+##   save, wait (for the save's answer), idle:N, quit, fail (exit code 3),
+##   ready (tell the simulator the game is drawing: `mdk sim --stop-when
+##   ready` and `--screenshot` act then), told (the same once a save has been
+##   answered and counted).
 
 const SAVE_SCHEMA := 1
 const COUNT_MAX := 9999
@@ -36,7 +39,8 @@ func _ready() -> void:
 	add_child(_blip)
 	print("hello-mun-godot: ", "in a MUN session" if Mun.in_session else "not in a MUN session",
 			"; card ", Mun.card_id, ", version ", Mun.content_version, ", profile ", Mun.runtime_profile,
-			", display ", Mun.display_mode, "; engine ", Engine.get_version_info()["string"],
+			", display ", Mun.display_mode, ", menu entry ", Mun.menu_entry if Mun.menu_entry else "-",
+			", language ", Mun.language if Mun.language else "-", "; engine ", Engine.get_version_info()["string"],
 			", video ", DisplayServer.get_name(), ", audio ", AudioServer.get_driver_name())
 	_restore()
 	_script_steps = OS.get_environment("MUN_HELLO_SCRIPT").replace(",", " ").split(" ", false)
@@ -54,13 +58,13 @@ func _restore() -> void:
 				and typeof(data.get("saves")) == TYPE_FLOAT:
 			count = clampi(int(data["count"]), 0, COUNT_MAX)
 			saves = maxi(int(data["saves"]), 0)
-			text = "RESTORED THE PREVIOUS SAVE" if loaded["recovered"] else "RESTORED FROM THE CARD"
+			text = "RESTORED THE PREVIOUS SAVE" if loaded["recovered"] else "PROGRESS RESTORED"
 		else:
 			text = "SAVE OF SCHEMA %d NOT UNDERSTOOD" % loaded["schema"]
 	elif status == Mun.Status.UNAVAILABLE:
 		text = "NOT IN A MUN SESSION"
 	elif status != Mun.Status.NO_SAVE:
-		text = "THE CARD'S SAVE IS DAMAGED"
+		text = "THE SAVED PROGRESS IS DAMAGED"
 	_save_label.text = text
 	print("hello-mun-godot: restore: ", Mun.status_name(status), " (count ", count, ", saves ", saves, ")")
 
@@ -83,12 +87,14 @@ func _save() -> void:
 	var data := {"count": saved_count, "saves": saves + 1}
 	_save_label.text = "SAVE: WRITING..."
 	print("hello-mun-godot: save requested: ", JSON.stringify(data))
+	Mun.stop_hold()   # a stop meanwhile waits for the console's answer, for a moment
 	var result: Dictionary = await Mun.save_write(data, SAVE_SCHEMA)
+	Mun.stop_release()
 	saving = false
 	if result["status"] == Mun.Status.OK:
 		saves += 1
 		dirty = count != saved_count   # the player may have moved on meanwhile
-		_save_label.text = "SAVED ON THE CARD (%d BYTES)" % result["bytes"]
+		_save_label.text = "PROGRESS SAVED (%d BYTES)" % result["bytes"]
 		print("hello-mun-godot: save confirmed: ", result["bytes"], " bytes")
 	else:
 		var why: String = result.get("code", Mun.status_name(result["status"]))
@@ -100,7 +106,7 @@ func _save() -> void:
 
 func _quit(code: int = 0) -> void:
 	print("hello-mun-godot: exit ", code, "; count ", count, ", saves confirmed ", saves)
-	get_tree().quit(code)
+	Mun.quit(code)   # the scene tree's quit, with a bound on how long the end may take
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -148,7 +154,7 @@ func _play_script() -> void:
 	if _script_steps.is_empty():
 		return
 	var step := _script_steps[0]
-	if step == "wait" and saving:
+	if (step == "wait" or step == "told") and saving:
 		return   # stay on this step until the save is answered
 	_script_steps.remove_at(0)
 	if step == "up":
@@ -161,6 +167,10 @@ func _play_script() -> void:
 		_quit()
 	elif step == "fail":
 		_quit(3)
+	elif step == "ready" or step == "told":
+		var mark := FileAccess.open(OS.get_environment("MUN_SIM_READY_FILE"), FileAccess.WRITE)
+		if mark != null:
+			mark.close()
 	elif step.begins_with("idle:"):
 		_script_idle = int(step.trim_prefix("idle:"))
 
@@ -169,12 +179,14 @@ func _play_script() -> void:
 
 func _label(text: String, size: int, y: float, colour: Color) -> Label:
 	var label := Label.new()
-	label.text = text
 	label.add_theme_font_size_override("font_size", size)
 	label.add_theme_color_override("font_color", colour)
 	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	# Anchored before it has text: anchored after, its offsets keep the width of that text and it is
+	# drawn off centre.
 	label.set_anchors_and_offsets_preset(Control.PRESET_TOP_WIDE)
 	label.position.y = y
+	label.text = text
 	add_child(label)
 	return label
 
@@ -196,7 +208,7 @@ func _build_screen() -> void:
 	_save_label = _label("", 48, 700, ink)
 	_label("UP/DOWN: CHANGE    ENTER OR A: SAVE    ESC OR B: QUIT", 32, 880, ink)
 	_facts_label = _label("", 24, 960, ink.darkened(0.4))
-	_facts_label.text = "CARD %s  VERSION %s  PROFILE %s  DISPLAY %s  GODOT %s" % [
+	_facts_label.text = "GAME %s  VERSION %s  PROFILE %s  DISPLAY %s  GODOT %s" % [
 			Mun.card_id if Mun.card_id else "-", Mun.content_version if Mun.content_version else "-",
 			Mun.runtime_profile if Mun.runtime_profile else "-", Mun.display_mode if Mun.display_mode else "-",
 			Engine.get_version_info()["string"]]

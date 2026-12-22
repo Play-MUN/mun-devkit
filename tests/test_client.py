@@ -9,7 +9,7 @@ import socket
 import threading
 import unittest
 
-from support import PATIENCE, Scratch, compile_munc, munc
+from support import PATIENCE, Scratch, compile_munc, console_frames, munc
 
 from mdk import sim
 
@@ -46,6 +46,11 @@ class Client(Scratch):
         self.assertEqual(inside["out_of_range"], "(absent)")
         # An empty variable is an absent fact.
         self.assertEqual(self.run_munc(["facts"], session="")["in_session"], "0")
+
+    def test_the_option_of_the_menu_a_game_was_started_from(self):
+        # MUN OS's docs/runtime.md: the option's ID in MUN_MENU_ENTRY, and no such variable for Play.
+        self.assertEqual(self.run_munc(["facts"], session="s1")["menu_entry"], "(absent)")
+        self.assertEqual(self.run_munc(["facts"], session="s1", menu_entry="gallery")["menu_entry"], "gallery")
 
     def test_content_paths_stay_inside_the_content(self):
         self.assertEqual(self.run_munc(["path", "a.txt"])["status"], "unavailable")
@@ -102,12 +107,6 @@ class Client(Scratch):
         self.assertEqual((got["status"], got["code"], got["bytes"]), ("io", "", "0"))
         self.assertEqual(self.run_munc(["write", "1", ANSWERED], b'{"n":2}', save_socket=gate.path)["status"], "ok")
 
-    def test_the_console_can_refuse_what_the_client_let_through(self):
-        # Valid JSON, and text no card can hold: half of a surrogate pair.
-        gate = self.gate()
-        got = self.run_munc(["write", "1", ANSWERED], b'{"t":"\\ud800"}', save_socket=gate.path)
-        self.assertEqual((got["status"], got["code"]), ("refused", "save_invalid"))
-
     def test_text_outside_ascii_counts_as_its_utf8_bytes(self):
         card = self.card()
         gate = self.gate(card)
@@ -121,7 +120,7 @@ class Client(Scratch):
         self.assertEqual(self.run_munc(["write", "1", "500"], b'{"n":1}')["status"], "unavailable")
         self.assertEqual(self.run_munc(["write", "0", "500"], b'{"n":1}', save_socket=socket_path)["status"], "argument")
         for payload in (b"[1]", b'"text"', b"{", b'{"a":1} x', b'{"a":01}', b'{"a":"\x01"}', b'{"a":1}{"b":2}', b"",
-                        b'{"a":"\\x"}', b'{"a":tru}', b"{'a':1}"):
+                        b'{"a":"\\x"}', b'{"a":tru}', b"{'a':1}", b'{"a":"\\\x00"}'):
             self.assertEqual(self.run_munc(["write", "1", "500"], payload, save_socket=socket_path)["status"],
                              "argument", payload)
         big = b'{"b":"' + b"x" * 65536 + b'"}'
@@ -129,6 +128,25 @@ class Client(Scratch):
         self.assertEqual(gate.saves, [])
         deep = b'{"a":' + b"[" * 70 + b"]" * 70 + b"}"                    # deeper than a console reads
         self.assertEqual(self.run_munc(["write", "1", "500"], deep, save_socket=socket_path)["status"], "argument")
+
+    def test_a_payload_one_level_short_of_what_the_console_reads_in_a_request(self):
+        # MUN OS reads a request line to JSON_MAX_DEPTH levels, and the request carries the payload one
+        # level down: {"type":"save","schema":N,"data":<payload>}. What the console makes of each request
+        # is asked of its own reader; one it skips would be answered by nobody.
+        frames = console_frames()
+
+        def nested(depth: int) -> bytes:
+            return b'{"a":' * (depth - 1) + b"{}" + b"}" * (depth - 1)
+
+        def read(payload: bytes) -> list:
+            return frames.LineReader(limit=1 << 20).feed(b'{"type":"save","schema":1,"data":' + payload + b"}\n")
+
+        fits, over = nested(frames.JSON_MAX_DEPTH - 1), nested(frames.JSON_MAX_DEPTH)
+        self.assertEqual((len(read(fits)), read(over)), (1, []))
+        gate = self.gate()
+        self.assertEqual(self.run_munc(["write", "1", ANSWERED], fits, save_socket=gate.path)["status"], "ok")
+        self.assertEqual(self.run_munc(["write", "1", "500"], over, save_socket=gate.path)["status"], "argument")
+        self.assertEqual(len(gate.saves), 1)
 
     def test_no_answer_in_time_is_a_timeout(self):
         card = self.card()
@@ -187,7 +205,7 @@ class Client(Scratch):
 
     def test_escapes_in_an_answer_are_decoded(self):
         reply = (b'{"type":"saved","ok":false,"error":{"code":"no_space",'
-                 b'"message":"l\\u00ednea \\"1\\"\\n\\ud83c\\udfae \\ud800 fin","detail":"x"}}\n')
+                 b'"message":"l\\u00ednea \\"1\\"\\n\\ud83c\\udfae fin","detail":"x"}}\n')
         got = munc(self.program, ["write", "1", ANSWERED], {"MUN_SAVE_SOCKET": str(self.fake_console(reply))}, b'{"n":1}')
         self.assertEqual(got["status"], "refused")
         self.assertEqual(got["message"], 'línea "1"')           # munc prints lines: the rest is on the next one
@@ -210,6 +228,40 @@ class Client(Scratch):
                     "payload": {"count": 7, "nested": {"a": [1, 2, {"b": None}]}, "text": "a \"q\" \\ ñ"}}
         document.update(changes)
         return (json.dumps({k: v for k, v in document.items() if v is not ...}, ensure_ascii=False) + "\n").encode("utf-8")
+
+    def test_no_damage_to_a_save_file_takes_the_client_out_of_its_statuses(self):
+        # A walk with a fixed seed over damaged copies of a good save: bytes
+        # changed, cut, repeated, nested deeper. Nothing here says what each
+        # one should give: only that the client answers with one of its own
+        # statuses and, on anything but OK, leaves the game's buffer alone.
+        # munc is built with the sanitizers, and run_munc fails on a crash or
+        # on any report of theirs.
+        import random
+        walk = random.Random(20261214)  # nosec B311: a repeatable walk for a test, not a secret
+        good = self.envelope()
+        statuses = set()
+        for _ in range(250):
+            damaged = bytearray(good)
+            for _ in range(walk.randint(1, 4)):
+                kind, at = walk.randrange(5), walk.randrange(len(damaged))
+                if kind == 0:
+                    damaged[at] = walk.randrange(256)
+                elif kind == 1:
+                    del damaged[at:at + walk.randint(1, 40)]
+                elif kind == 2:
+                    damaged[at:at] = damaged[at:at + walk.randint(1, 40)]
+                elif kind == 3:
+                    damaged[at:at] = walk.choice([b"[", b"{", b'"', b"\\", b"\x00", b"9" * 40, b"\xff\xfe"]) * walk.randint(1, 300)
+                else:
+                    damaged = damaged[:at]
+                if not damaged:
+                    damaged = bytearray(b" ")
+            got = self.run_munc(["load", str(walk.choice([16, 64, 4096]))], save_file=self.save_file(bytes(damaged)))
+            self.assertIn(got["status"], ("ok", "damaged", "too_large", "no_save"), bytes(damaged)[:120])
+            if got["status"] != "ok":
+                self.assertEqual(got["untouched"], "1", bytes(damaged)[:120])
+            statuses.add(got["status"])
+        self.assertIn("damaged", statuses)          # the walk did reach the paths it is for
 
     def test_no_save(self):
         self.assertEqual(self.run_munc(["load"])["status"], "unavailable")
@@ -271,6 +323,56 @@ class Client(Scratch):
         got = self.run_munc(["load"], save_file=self.save_file(self.envelope(payload=nested)))
         self.assertEqual((got["status"], json.loads(got["payload"])), ("ok", nested))
 
+    # ---------------------------------------------------------------- text
+    # What is not UTF-8, each a different way: a byte that starts nothing, a
+    # character cut short, two written with more bytes than they need, a
+    # surrogate written as a character, a number past the last character; and
+    # escaped halves of a pair without their other half.
+    NOT_TEXT = (b"\xff", b"\xc3", b"\xe2\x82", b"\xc0\x80", b"\xe0\x80\x80", b"\xed\xa0\x80", b"\xf4\x90\x80\x80",
+                b"\\ud800", b"\\udc00", b"\\ud800\\u0041", b"\\ud800x")
+    # Text, at each length a character can have, and a pair escaped whole.
+    TEXT = ("é".encode(), "€".encode(), "😀".encode(), b"\\ud83d\\ude00", b"\\u00e9", "ñ😀€ plain".encode())
+
+    def test_a_save_whose_strings_are_not_text_is_damaged_and_the_buffer_untouched(self):
+        for bad in self.NOT_TEXT:
+            for place in (b'{"t":"a%sb"}', b'{"a%sb":1}'):                     # in a value, in a name
+                content = self.envelope().replace(b'"payload": {', b'"payload": {"x": ' + place % bad + b", ", 1)
+                got = self.run_munc(["load"], save_file=self.save_file(content))
+                self.assertEqual((got["status"], got.get("untouched")), ("damaged", "1"), (bad, place))
+
+    def test_a_save_whose_strings_are_text_is_loaded_as_it_was_written(self):
+        for good in self.TEXT:
+            content = self.envelope(payload={"t": "MARK"}).replace(b"MARK", good)
+            got = munc(self.program, ["load"], {"MUN_SAVE_FILE": str(self.save_file(content))})
+            self.assertEqual(got["status"], "ok", good)
+            self.assertEqual(got["payload"].encode("utf-8", "surrogateescape"), b'{"t": "' + good + b'"}', good)
+
+    def test_a_payload_that_is_not_text_is_refused_before_anything_is_sent(self):
+        card = self.card()
+        gate = self.gate(card)
+        for bad in self.NOT_TEXT:
+            got = self.run_munc(["write", "1", ANSWERED], b'{"t":"a' + bad + b'b"}', save_socket=gate.path)
+            self.assertEqual(got["status"], "argument", bad)
+        self.assertEqual(gate.saves, [])                                      # the console was never asked
+        self.assertFalse((card.directory / "save.json").exists())
+        for good in self.TEXT:
+            got = self.run_munc(["write", "1", ANSWERED], b'{"t":"' + good + b'"}', save_socket=gate.path)
+            self.assertEqual(got["status"], "ok", good)
+
+    def test_an_answer_that_is_not_text_cannot_be_read(self):
+        for bad in self.NOT_TEXT:
+            reply = b'{"type":"saved","ok":false,"error":{"code":"no_space","message":"a' + bad + b'b"}}\n'
+            got = self.run_munc(["write", "1", ANSWERED], b'{"n":1}', save_socket=self.fake_console(reply))
+            self.assertEqual((got["status"], got["code"]), ("protocol", ""), bad)
+            (self.scratch / "fake.sock").unlink()
+
+    def test_the_number_helper_reads_text_only(self):
+        for bad in self.NOT_TEXT:
+            got = self.run_munc(["int", "n"], b'{"t":"a' + bad + b'b","n":1}')
+            self.assertEqual(got, {"status": "damaged", "value": "-7777"}, bad)
+        for good in self.TEXT:
+            self.assertEqual(self.run_munc(["int", "n"], b'{"t":"' + good + b'","n":1}')["value"], "1", good)
+
     # ---------------------------------------------------------------- helper
     def test_json_int(self):
         self.assertEqual(self.run_munc(["int", "count"], b'{"a":"count","count": 42 }'),
@@ -279,7 +381,7 @@ class Client(Scratch):
         self.assertEqual(self.run_munc(["int", "n"], b'{"n":9223372036854775807}')["value"], "9223372036854775807")
         self.assertEqual(self.run_munc(["int", "missing"], b'{"n":1}'), {"status": "absent", "value": "-7777"})
         for bad in (b'{"n":9223372036854775808}', b'{"n":1.0}', b'{"n":1e3}', b'{"n":"1"}', b'{"n":true}', b'{"n":1,"n":2}',
-                    b'[1]', b'{"n":1', b""):
+                    b'[1]', b'{"n":1', b"", b'{"t":"\\\x00","n":1}'):
             self.assertEqual(self.run_munc(["int", "n"], bad), {"status": "damaged", "value": "-7777"}, bad)
 
 

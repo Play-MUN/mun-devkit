@@ -33,6 +33,7 @@
 static const char *const FACT_NAMES[MUN_FACT_COUNT_] = {
     "MUN_CARD_ID",      "MUN_CONTENT_VERSION", "MUN_SESSION",   "MUN_RUNTIME_PROFILE",
     "MUN_CONTENT_DIR",  "MUN_DISPLAY_MODE",    "MUN_SAVE_FILE", "MUN_SAVE_SOCKET",
+    "MUN_MENU_ENTRY",
 };
 
 struct mun_session {
@@ -61,6 +62,57 @@ static int is_hex(char c)
     return (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F');
 }
 
+/* The four hexadecimal digits after the `u` that s->p is at, as a number. */
+static int hex4(const struct scan *s, unsigned *unit)
+{
+    unsigned value = 0;
+    if (s->end - s->p < 5)
+        return -1;
+    for (int i = 1; i <= 4; i++) {
+        char c = s->p[i];
+        if (!is_hex(c))
+            return -1;
+        value = value * 16 + (unsigned)(c <= '9' ? c - '0' : (c | 0x20) - 'a' + 10);
+    }
+    *unit = value;
+    return 0;
+}
+
+/* The length in bytes of the UTF-8 character at p, of which `left` bytes are
+ * there, or 0 when what is there is not one: a byte that cannot start a
+ * character, a character cut short, one written with more bytes than it
+ * needs, a surrogate, or a number past the last character there is. */
+static size_t utf8_character(const unsigned char *p, size_t left)
+{
+    unsigned long character, least;
+    size_t length;
+    if (p[0] < 0x80)
+        return 1;
+    if (p[0] >= 0xC2 && p[0] <= 0xDF) {
+        length = 2, character = p[0] & 0x1Fu, least = 0x80;
+    } else if (p[0] >= 0xE0 && p[0] <= 0xEF) {
+        length = 3, character = p[0] & 0x0Fu, least = 0x800;
+    } else if (p[0] >= 0xF0 && p[0] <= 0xF4) {
+        length = 4, character = p[0] & 0x07u, least = 0x10000;
+    } else {
+        return 0;
+    }
+    if (left < length)
+        return 0;
+    for (size_t i = 1; i < length; i++) {
+        if ((p[i] & 0xC0) != 0x80)
+            return 0;
+        character = (character << 6) | (p[i] & 0x3Fu);
+    }
+    if (character < least || character > 0x10FFFF || (character >= 0xD800 && character <= 0xDFFF))
+        return 0;
+    return length;
+}
+
+/* A JSON string, whole: its quotes, its escapes and its text. The text must
+ * be UTF-8, and an escaped half of a surrogate pair must come with its other
+ * half: a save or an answer is text a game will show or parse again, and one
+ * that is not text is damaged, however well its braces match. */
 static int skip_string(struct scan *s)
 {
     if (s->p >= s->end || *s->p != '"')
@@ -74,18 +126,33 @@ static int skip_string(struct scan *s)
         }
         if (c < 0x20)
             return -1; /* raw control characters are not JSON */
+        if (c >= 0x80) {
+            size_t length = utf8_character((const unsigned char *)s->p, (size_t)(s->end - s->p));
+            if (length == 0)
+                return -1;
+            s->p += length;
+            continue;
+        }
         if (c == '\\') {
             s->p++;
             if (s->p >= s->end)
                 return -1;
             if (*s->p == 'u') {
-                if (s->end - s->p < 5)
+                unsigned unit, low;
+                if (hex4(s, &unit) < 0)
                     return -1;
-                for (int i = 1; i <= 4; i++)
-                    if (!is_hex(s->p[i]))
-                        return -1;
                 s->p += 4;
-            } else if (!strchr("\"\\/bfnrt", *s->p)) {
+                if (unit >= 0xDC00 && unit <= 0xDFFF)
+                    return -1; /* the second half with no first */
+                if (unit >= 0xD800 && unit <= 0xDBFF) {
+                    if (s->end - s->p < 3 || s->p[1] != '\\' || s->p[2] != 'u')
+                        return -1; /* the first half with no second */
+                    s->p += 2;
+                    if (hex4(s, &low) < 0 || low < 0xDC00 || low > 0xDFFF)
+                        return -1;
+                    s->p += 4;
+                }
+            } else if (*s->p == '\0' || !strchr("\"\\/bfnrt", *s->p)) {   /* strchr finds the NUL too */
                 return -1;
             }
         }
@@ -239,15 +306,21 @@ static int skip_value(struct scan *s)
     }
 }
 
-/* `text` is exactly one JSON object, with only white space around it. */
-static int scan_object(const char *text, size_t length, member_fn each, void *context)
+/* `text` is exactly one JSON object, with only white space around it, that
+ * stands `depth` levels down in what the console reads (1: on its own). */
+static int scan_object_at(const char *text, size_t length, int depth, member_fn each, void *context)
 {
-    struct scan s = {text, text + length, 1};
+    struct scan s = {text, text + length, depth};
     skip_ws(&s);
     if (scan_members(&s, each, context) < 0)
         return -1;
     skip_ws(&s);
     return s.p == s.end ? 0 : -1;
+}
+
+static int scan_object(const char *text, size_t length, member_fn each, void *context)
+{
+    return scan_object_at(text, length, 1, each, context);
 }
 
 static int name_is(const char *name, size_t length, const char *wanted)
@@ -716,7 +789,10 @@ mun_status mun_save_write(mun_session *session, uint32_t schema, const char *jso
         return MUN_ARGUMENT;
     if (length > MUN_SAVE_MAX_BYTES)
         return MUN_TOO_LARGE;
-    if (scan_object(json, length, NULL, NULL) < 0)
+    /* The request carries the payload one level down, and the console reads
+     * the request to JSON_MAX_DEPTH levels: a payload as deep as that would
+     * never be read, and the game would only learn it from a timeout. */
+    if (scan_object_at(json, length, 2, NULL, NULL) < 0)
         return MUN_ARGUMENT;
     const char *path = mun_get(session, MUN_FACT_SAVE_SOCKET);
     if (!path)
@@ -814,6 +890,7 @@ const char *mun_status_name(mun_status status)
     case MUN_TOO_LARGE: return "too_large";
     case MUN_NO_MEMORY: return "no_memory";
     case MUN_ABSENT: return "absent";
+    case MUN_BUSY: return "busy";
     }
     return "unknown";
 }

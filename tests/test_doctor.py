@@ -8,15 +8,21 @@ environment built. Each has a different next step.
 The runtime is a stand-in here: a `docker` first on PATH that answers as
 the real one does in each state."""
 
+import contextlib
+import io
 import os
+import shutil
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 from unittest import mock
 
-from support import ROOT, Scratch
+from support import MUN_OS, ROOT, Scratch
 
-from mdk import container
+from mdk import cli, container, osrepo, pack
 from mdk.errors import MdkError
+
+# What MUN OS's card tool raises for a program it does not find; its sentence is the tool's own.
+CARD_ERROR = osrepo.mun_card(MUN_OS).errors.CardError("tool_missing", "the card tool's own sentence")
 
 STOPPED = """#!/bin/sh
 echo "failed to connect to the docker API at unix:///var/run/docker.sock; check if the path is correct and if the daemon is running" >&2
@@ -76,6 +82,46 @@ class Doctor(Scratch):
             with self.assertRaises(MdkError) as raised:
                 container.require_image()
         self.assertEqual(raised.exception.code, "E-ENV")
+
+    def test_an_engine_s_build_says_which_of_them_it_is_before_it_fetches_anything(self):
+        for engine in ("godot", "godot3"):
+            for state, script, code in (("stopped", STOPPED, "E-ENV-RUNTIME"), ("not built", RUNNING_WITHOUT_IMAGE, "E-ENV")):
+                with self.subTest(engine=engine, runtime=state):
+                    done = subprocess.run(  # nosec B603: sh by the full path which() found, and this repository's recipe
+                        [shutil.which("sh") or "/bin/sh", str(ROOT / "engines" / engine / "template" / "build.sh")],
+                        capture_output=True, text=True, env=self.runtime(script), timeout=60)
+                    self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
+                    self.assertTrue(done.stderr.startswith(f"{code}  "), done.stderr)
+                    self.assertEqual("mdk env build" in done.stderr, code == "E-ENV", done.stderr)
+
+    def test_doctor_and_pack_notice_each_missing_disk_tool(self):
+        image = osrepo.mun_card(MUN_OS).image
+        for program in ("mke2fs", "debugfs", "dumpe2fs", "e2fsck"):
+            def find(name, missing=program):
+                if name == missing:
+                    raise CARD_ERROR
+                return name
+
+            with self.subTest(missing=program), mock.patch.object(image, "find_tool", find), \
+                    mock.patch.object(image, "tool_version", return_value="test"), \
+                    contextlib.redirect_stdout(io.StringIO()) as said:
+                status = cli.main(["doctor", "--mun-os", str(MUN_OS)])
+                self.assertEqual(status, 1, said.getvalue())
+                self.assertIn(program + " was not found", said.getvalue())
+                with self.assertRaises(MdkError) as raised:
+                    pack.require_tools(MUN_OS)
+                self.assertEqual(raised.exception.code, "E-PACK-TOOLS")
+                self.assertIn(program, raised.exception.message)
+
+    def test_missing_disk_tools_are_said_in_mdk_s_own_words(self):
+        missing = mock.patch.object(osrepo.mun_card(MUN_OS).image, "find_tool", side_effect=CARD_ERROR)
+        with missing, contextlib.redirect_stdout(io.StringIO()) as said:
+            status = cli.main(["doctor", "--mun-os", str(MUN_OS)])
+        line = next(line for line in said.getvalue().splitlines() if "e2fsprogs" in line)
+        self.assertEqual(status, 1)
+        self.assertTrue(line.startswith("MISSING"), line)
+        self.assertIn("apt install e2fsprogs", line)
+        self.assertNotIn(str(CARD_ERROR), line)
 
 
 if __name__ == "__main__":

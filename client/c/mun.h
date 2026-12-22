@@ -4,7 +4,7 @@
 /* mun.h — static client for the contracts MUN OS gives a game session.
  *
  * It covers what a console implements today: the session's facts (environment
- * variables) and single-object saves on the Game Card (docs/runtime.md and
+ * variables) and single-object saves the console keeps (docs/runtime.md and
  * docs/saves.md in MUN OS). Compile mun.c into the game; there is no shared
  * library and no ABI promise beyond this source. The compatibility surface is
  * the console's wire contract, which this file follows.
@@ -35,7 +35,7 @@ extern "C" {
 #endif
 
 /* Version of this source: major << 16 | minor << 8 | patch. */
-#define MUN_CLIENT_VERSION 0x000200u
+#define MUN_CLIENT_VERSION 0x000300u
 
 /* The console's bound on a save's payload, in bytes (docs/saves.md). The
  * console measures the payload as compact JSON in UTF-8: no space between
@@ -63,15 +63,16 @@ typedef enum mun_status {
     MUN_OK = 0,
     MUN_UNAVAILABLE = 1, /* not in a MUN session, or this card has no such feature */
     MUN_NO_SAVE = 2,     /* the card holds no save for this game: a new game */
-    MUN_DAMAGED = 3,     /* a save file exists and is not a save this client can read */
+    MUN_DAMAGED = 3,     /* a save file exists and is not a save this client can read: not JSON, or its strings not UTF-8 text */
     MUN_REFUSED = 4,     /* the console answered with an error; see mun_save_result.code */
     MUN_TIMEOUT = 5,     /* no answer in time; the save may or may not be on the card */
     MUN_IO = 6,          /* a file or socket error, or the console closed without answering */
     MUN_PROTOCOL = 7,    /* an answer this client cannot read */
-    MUN_ARGUMENT = 8,    /* a NULL or malformed argument, or a payload that is not one JSON object */
+    MUN_ARGUMENT = 8,    /* a NULL or malformed argument, or a payload that is not one JSON object of UTF-8 text */
     MUN_TOO_LARGE = 9,   /* the payload exceeds MUN_SAVE_MAX_BYTES, or the caller's buffer is too small */
     MUN_NO_MEMORY = 10,
-    MUN_ABSENT = 11      /* mun_json_int(): the object has no member of that name */
+    MUN_ABSENT = 11,     /* mun_json_int(): the object has no member of that name */
+    MUN_BUSY = 12        /* mun_display.h: the front display is not keeping up, or has not answered yet */
 } mun_status;
 
 /* Facts the console publishes to the game (docs/runtime.md, "Environment"). */
@@ -84,6 +85,9 @@ typedef enum mun_fact {
     MUN_FACT_DISPLAY_MODE,    /* MUN_DISPLAY_MODE: "WIDTHxHEIGHT", GL profile only */
     MUN_FACT_SAVE_FILE,       /* MUN_SAVE_FILE */
     MUN_FACT_SAVE_SOCKET,     /* MUN_SAVE_SOCKET */
+    MUN_FACT_MENU_ENTRY,      /* MUN_MENU_ENTRY: the ID of the option of the game's menu the player chose;
+                                 absent for Play (docs/game-cards.md, "The game's menu"). Added in 0x000300,
+                                 after the others, which keep their values. */
     MUN_FACT_COUNT_
 } mun_fact;
 
@@ -153,7 +157,11 @@ mun_status mun_save_load(mun_session *session, char *payload, size_t capacity, s
  *                    "save_failed" and "save_busy" are passing: the console
  *                    could not attend this request and nothing was written.
  *                    Do not retry in a loop; offer the save again at the
- *                    game's next save point.
+ *                    game's next save point. "save_timeout" is the one
+ *                    code that is not a no: the request reached the card
+ *                    and no answer came back in the console's 20 s, so the
+ *                    outcome is unknown, as after MUN_TIMEOUT. Show it as
+ *                    not confirmed; the game may ask again.
  *   MUN_UNAVAILABLE  no save socket: the game can play but not save.
  *   MUN_TIMEOUT      no answer within timeout_ms (the console itself allows
  *                    a card 20 s). The outcome is unknown until the next
@@ -161,7 +169,11 @@ mun_status mun_save_load(mun_session *session, char *payload, size_t capacity, s
  *   MUN_IO           the socket failed or the console closed it without an
  *                    answer (the session is ending, or the request was not
  *                    accepted as a line). Outcome unknown, as above.
- *   MUN_ARGUMENT, MUN_TOO_LARGE, MUN_PROTOCOL as named.
+ *   MUN_ARGUMENT     `json` is not one JSON object of UTF-8 text, or nests
+ *                    deeper than 63 levels: the request carries it one
+ *                    level down, and the console reads a request to 64.
+ *                    Nothing was sent.
+ *   MUN_TOO_LARGE, MUN_PROTOCOL as named.
  *
  * One save at a time per session: a second request while one is in flight
  * is refused with "save_busy". `result` may be NULL. Blocks; no retry is

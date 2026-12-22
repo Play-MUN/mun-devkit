@@ -3,20 +3,40 @@
   "translations": {
     "README.es.md": {
       "source": "README.md",
-      "source_sha256": "7cc62ab87325cad37e0137f1adbeceec633a6f8e1dfa3c58a7de08eb5e07a309"
+      "source_sha256": "6259a6692f85feb744e32b57ff33b86c38d2de5aa32a349533902b5528de6856"
     },
     "SECURITY.es.md": {
       "source": "SECURITY.md",
-      "source_sha256": "25297290832175fba31aed60691079d4b47a39250dbc89cd761ac6fff5562c67"
+      "source_sha256": "cd6a663352e06e9bfbc138e7c90f7676906e5a2ddb7891c1c584b3255e05f4d6"
     },
     "CONTRIBUTING.es.md": {
       "source": "CONTRIBUTING.md",
-      "source_sha256": "6b864c5d170d1c1beb3b3d8bba8a9d0342d291ca99259ce3b38eb40b7243fd96"
+      "source_sha256": "6f5aef044581dd14957126695b90c95cc01195b7cdc92a83685d9abc4a2e3d6f"
     },
     "CODE_OF_CONDUCT.es.md": {
       "source": "CODE_OF_CONDUCT.md",
       "source_sha256": "ddf4f2357100cbf67fbd3e1d843e25c4c711c0974cfc643cef718f9a13dea298",
       "verbatim_from_its_publisher": true
+    },
+    "docs/first-game.es.md": {
+      "source": "docs/first-game.md",
+      "source_sha256": "a21e21a8537e260e1e2c59c8cfcba40632a96ac1076f4efadf0f7c2f3b03f6b3"
+    },
+    "docs/limits.es.md": {
+      "source": "docs/limits.md",
+      "source_sha256": "0a6e4056d8b4b0f83a744aa5c4bab3ad4dedd97b88c0ed3e222f747b0c330870"
+    },
+    "docs/front-display.es.md": {
+      "source": "docs/front-display.md",
+      "source_sha256": "63f5737a8babd06d8bcdc9c6d16ec74f78ca05c801f3bb9162b17d9f8863c4cc"
+    },
+    "docs/compatibility.es.md": {
+      "source": "docs/compatibility.md",
+      "source_sha256": "6469acf239d8d5a62bb3c8f2637455ddd6c54f64b82b20f63d90a8c29a97f539"
+    },
+    "docs/upgrading.es.md": {
+      "source": "docs/upgrading.md",
+      "source_sha256": "77eb4de3266a4a44b7398f5c84e17439cf33b63d04b2c3c91d7b65e12d702e7b"
     }
   }
 }
