@@ -38,6 +38,7 @@ that passes `mdk sim` has not been measured against them.
 
 | Bound | Figure | What happens on a console |
 | --- | --- | --- |
+| The content | read-only, on a mounted package | a write fails with `EROFS`. In the simulator it succeeds, and changes the project's own folder |
 | The launch store | 128 MiB in RAM for one session: the entry's copy, the game's working directory and the saves being written | a write that does not fit fails with `ENOSPC` |
 | Memory | 512 MiB (`linux-arm64-v0`), 2 GiB (`linux-arm64-gl-v0`), the graphics buffers included; provisional | the game is ended |
 | Tasks | 32, 64; provisional | a new thread or process fails with `EAGAIN` |

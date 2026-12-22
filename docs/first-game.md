@@ -13,7 +13,10 @@ simulator cannot tell you is said at the end.
 
 ## 1. What you need
 
-- A computer with macOS or Linux, `git` and Python 3.9 or later.
+- A computer with macOS (Apple Silicon) or ARM64 Linux, the two every
+  step here is tried on, `git` and Python 3.9 or later. On x86-64 Linux
+  the checks run, and building for the console needs emulation and has
+  not been tried.
 - A container runtime that runs `linux/arm64` images, with the `docker`
   command (Docker Desktop, OrbStack, Colima, or Docker itself on Linux).
   The game is built for the console inside it, and on a computer that is not
@@ -54,7 +57,10 @@ check which branch or tag you cloned.
 ```
 
 Run `./mdk doctor` again: every line should say `ok`. A line that says
-`MISSING` also says what to do about it.
+`MISSING` also says what to do about it. `container runtime` can also say
+`absent` (install Docker, or another runtime that has the `docker`
+command) or `stopped` (start it): `doctor` still ends with status 0 then,
+but nothing can be built for a console.
 
 ## 3. Start your game
 
@@ -67,8 +73,11 @@ use your own (lowercase letters, digits and `-`).
 ./mdk new star-well --title "Star Well"
 ```
 
-A small program with SDL and OpenGL ES: `src/game.c` is the game,
-`src/main.c` the session, the save and the loop.
+A small program with SDL and OpenGL: `src/game.c` is the game,
+`src/main.c` the session, the save and the loop. The game's data is what
+the makefile puts in `build/content/`. A file you add to `content/` is not
+in the game until the makefile's `content` target copies it, as it does
+`content/hello.cfg`.
 
 ### With Godot 3
 
@@ -109,6 +118,10 @@ cd star-well
 commands were not seen. The Godot 4 engine brings the commands it was
 compiled with, which `check` judges instead; a Godot 4 project gets
 `W-PROFILE-BETA`.
+
+Neither `build` nor `check` runs your game or reads its scripts. A mistake
+in a Godot script first shows in the session below, among the engine's own
+lines.
 
 ## 5. Play, save, and get the save back
 

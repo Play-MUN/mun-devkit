@@ -43,7 +43,7 @@ MARK = re.compile(r"# nosec (B\d{3}(?:, B\d{3})*): (\S.*)")
 
 def ready() -> str:
     missing = [name for name in ("bandit", "pyflakes") if not (BIN / name).is_file()]
-    return f"{' and '.join(missing)} not installed (run `make dev-tools`)" if missing else ""
+    return f"{' and '.join(missing)} not in this checkout's .local/venv (run `make dev-tools`)" if missing else ""
 
 
 def python_files():

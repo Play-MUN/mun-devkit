@@ -7,6 +7,9 @@ the README's [status](README.md#status).
 
 ## Unreleased
 
+Compatible with MUN OS v0.1.0-dev.6. The devkit's own version numbers start
+with its first release.
+
 ### Engines
 
 - **Godot 3** (`engines/godot3`): a GDScript adapter that gives a game
@@ -15,8 +18,8 @@ the README's [status](README.md#status).
   `engine.pin` names, built from its pinned sources with a stream for UNIX
   sockets, the game's pack taken from the card's content and the devkit's
   hardening.
-  `samples/hello-mun-godot3` builds, passes the checks, packs into a card,
-  and saves and restores in the simulator.
+  `samples/hello-mun-godot3` builds, passes the checks, packs into a game
+  package (`NAME.mun`), and saves and restores in the simulator.
 - **Godot 4.7.2, beta** (`engines/godot`): the MUN build of the engine,
   from the release's own source archive, with the game's pack taken from
   the card's content, SIGTERM as the engine's own quit, a fix for an exit
@@ -187,12 +190,11 @@ the README's [status](README.md#status).
   declare, and `--env MUN_MENU_ENTRY`, are refused (`E-SIM-MENU`). With
   v0.1.0-dev.5, which has no menu, a project that declares one is refused,
   never packed without it. A project without a menu packs as before.
-- The devkit's pages, the samples' screens and the client's header no
-  longer say "Game Card" or "MUN Disk": a game is called by its title, its
-  file by what it is (the game package `NAME.mun`, or with v0.1.0-dev.5
-  the image `NAME.img`), and
-  the samples say "PROGRESS SAVED" and "PROGRESS RESTORED". The technical
-  names stay: `[card]`, `MUN_CARD_ID`, `mun-card`, `NAME.card.json` and the
+- The devkit's pages, the samples' screens and the client's header call a
+  game by its title and its file by what it is (the game package
+  `NAME.mun`, or with v0.1.0-dev.5 the image `NAME.img`), and no longer use
+  the earlier product names; the samples say "PROGRESS SAVED" and
+  "PROGRESS RESTORED". The technical names stay: `[card]`, `MUN_CARD_ID`, `mun-card`, `NAME.card.json` and the
   error codes.
 - The record carries the card's edition when the MUN OS in use gives one.
 - A project's directory saves and its Shape package go on the card. The
@@ -296,16 +298,20 @@ the README's [status](README.md#status).
   has not been tried on a console yet.
 - `docs/compatibility.md` says what the checks establish about the front
   display and what only a console can show.
+- The guide's Godot 3 example draws in a cleared picture and takes back the
+  array its function returns: as it was, it sent the panel whatever the
+  memory held.
 
 ### Simulator
 
 - **`--env` is for the game's own variables.** A variable the session
   sets (`HOME`, `MUN_CARD_ID`, `MUN_SESSION`, `MUN_SAVE_SOCKET`,
-  `MUN_MENU_ENTRY`, `MUN_DISPLAY_SOCKET` and the rest of MUN OS's list) is
-  refused with `E-SIM-ENV` before the save is touched or a game starts:
-  until now a run could replace one, and a game could pass with a session
-  no console would give it. A game's variables pass as before, whatever
-  their names (`MUN_HELLO_SCRIPT`).
+  `MUN_DISPLAY_SOCKET` and the rest of MUN OS's list) is refused with
+  `E-SIM-ENV` before the save is touched or a game starts, and
+  `MUN_MENU_ENTRY` with the menu's own `E-SIM-MENU`: until now a run could
+  replace one, and a game could pass with a session no console would give
+  it. A game's variables pass as before, whatever their names
+  (`MUN_HELLO_SCRIPT`).
 - `MUN_LANGUAGE`, the console's language as MUN OS tells it to games, is
   the session's too: `--env MUN_LANGUAGE=...` is refused with
   `E-SIM-ENV`, so a run cannot pass a language of its own off as the
@@ -428,6 +434,17 @@ the README's [status](README.md#status).
   MUN OS's virtual console with either revision, and on a console whose
   library is enabled: there the save is kept by the package's edition, so
   a package whose game changed starts without saves.
+
+### Documentation
+
+- What a console has shown of the devkit, with the versions it was: a
+  Godot 3 game drawn, saved and restored on one
+  ([compatibility](docs/compatibility.md#what-a-console-has-shown)).
+- `save_timeout` is told apart from a refusal, in the README, `mun.h` and
+  both Godot adapters: the save may or may not be on the card.
+- A session's content can be written in the simulator and not on a console;
+  the saves of a virtual console's card are inside its image; how a game
+  written in C says that it is ready.
 
 ### Development
 

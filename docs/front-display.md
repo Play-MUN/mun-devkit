@@ -96,11 +96,13 @@ loop that draws:
   a second to answer, once. Every other call hands its picture over or
   drops it, at once. `MUN_BUSY` means dropped: send the next one when it
   is due.
-- **Send again, and give an expiry.** `MUN_OK` means handed over, never
-  seen. A picture is not put back after the panel sleeps, so a game that
-  wants it up sends it again (once a second is plenty for one that does
-  not change). The expiry takes the picture down if the game hangs; 0
-  means "until replaced", and leaves it there.
+- **Give an expiry, and send again before it passes.** `MUN_OK` means
+  handed over, never seen. When the panel wakes, or the player turns it on
+  again, the picture standing then is up again without the game sending
+  it, unless its expiry has passed. The expiry takes the picture down if
+  the game hangs, so a game that gives one sends its picture again while
+  it wants it up (once a second is plenty for one that does not change);
+  0 means "until replaced", and leaves it there.
 - **Sending faster than the panel shows gains nothing.** It shows
   `mun_display_rate(panel)` pictures a second (30), and a newer picture
   replaces one not yet shown.
@@ -152,9 +154,15 @@ panel.open()                                # once; with no panel, every call be
 
 var picture = PoolByteArray()
 picture.resize(256 * 64)                    # one byte a pixel: 0 dark, 255 full
-draw_score(picture, score)
+for i in range(picture.size()):
+    picture[i] = 0                          # resize() leaves it as the memory was
+picture = draw_score(picture, score)        # returns the array it drew in
 panel.show(picture, 2000)                   # "ok", "busy" or "unavailable"
 ```
+
+Godot 3 hands a `PoolByteArray` to a function as a copy, unlike the
+`PackedByteArray` of Godot 4: a function that draws in it must return it,
+and the caller must take what it returns.
 
 With FRT's own build, in the editor or in a desktop export the object is
 the same stand-in as in Godot 4. The engine's guide has
@@ -164,7 +172,10 @@ the same stand-in as in Godot 4. The engine's guide has
 
 The panel's sixteen levels in sixteen bands, and under them a count of
 the seconds it has run, in digits of its own: the picture to judge a
-panel by, in a hundred lines. It draws nothing on the main screen.
+panel by, in one short C file (`main.c`). It draws nothing on the main
+screen, so a console ends it after two minutes, as it ends any game of its
+profile that has shown no picture there (`no_image`): enough to judge the
+panel, and not a model for a game, which must draw.
 
 ```sh
 ./mdk build --project samples/panel-ramp
@@ -173,10 +184,13 @@ panel by, in a hundred lines. It draws nothing on the main screen.
 ```
 
 It leaves by itself after the five seconds asked for (without the
-variable it runs until it is stopped), and the run names the folder of
+variable it runs until it is stopped, or for two minutes on a console), and the run names the folder of
 its pictures: `/work` there is the project's folder, so the first run's
-are in `samples/panel-ramp/build/panel/run-0001/`. Then run it with `--front-display-state absent`, `busy`, `lost` and `asleep`:
-it runs the same in each, which is the one thing a game owes the panel.
+are in `samples/panel-ramp/build/panel/run-0001/`. Then run it with
+`--front-display-state busy`, `lost` and `asleep`, and with `absent`
+without `--front-display` (a session with no panel has no pictures to
+write, and the two together are refused): it runs the same in each, which
+is the one thing a game owes the panel.
 
 ### A scene: `samples/panel-sonar`
 
@@ -203,8 +217,8 @@ the shape of a game that uses the panel well:
 
 That runs it as the tests do, with no window: three hundred steps, A
 pressed at the first and the sixtieth. Its drawing on the main screen
-needs a console or a desktop with OpenGL, and has not been tried on a
-console yet. [What has been tried, and where](compatibility.md#the-front-display-what-has-been-tried-and-where)
+needs a console or a desktop with OpenGL. It has been seen in MUN OS's
+virtual console, and not on a console yet. [What has been tried, and where](compatibility.md#the-front-display-what-has-been-tried-and-where)
 lists the rest.
 
 ### Scenes a player answers: `samples/panel-lock` and `samples/panel-terminal`
@@ -269,7 +283,8 @@ the console tells it. The MUN OS revision this devkit is checked against
 does not, nor does the simulator, and without it they play in English.
 `MUN_LOCK_LANGUAGE` and `MUN_TERMINAL_LANGUAGE` (`es` or `en`) choose
 instead, for a check. Their drawing on the main screen has been looked at
-with a software renderer only, not on a console.
+with a software renderer only, MUN OS's virtual console included, and not
+on a console.
 
 ## What is refused, and why
 
@@ -323,7 +338,7 @@ that declares no panel.
   | `present` (the default) | The panel answers the hello and takes frames |
   | `absent` | No `MUN_DISPLAY_SOCKET`: a console without a panel, or a game that declared none |
   | `busy` | The panel reads nothing: no answer to the hello, and sends that would block once the socket is full. A game must never wait for it |
-  | `lost` | The panel goes once the game says it is ready: sends fail from then on, and the game has no panel for the rest of the session |
+  | `lost` | The panel goes once the game says it is ready ([how it says so](../README.md#the-simulator)): sends fail from then on, and the game has no panel for the rest of the session |
   | `asleep` | Frames are taken and none is shown. The game is not told, and nothing fails: this is not a lost panel |
 
 - **What it reports** comes from what the session counted: frames taken
@@ -339,7 +354,9 @@ that declares no panel.
 
 A session ends with status 4 when the run asked for something that was
 not done: `lost` with a game that ended before it was ready
-(`E-SIM-NOT-DONE`), or pictures that could not be written.
+(`E-SIM-NOT-DONE`), or pictures that could not be written
+(`E-SIM-FRONT-DISPLAY`). The other reasons are in
+[errors.md](errors.md#how-mdk-sim-ends).
 
 `--env MUN_DISPLAY_SOCKET=...` is refused (`E-SIM-ENV`): the variable is
 the session's to set, as on a console.

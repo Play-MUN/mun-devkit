@@ -133,7 +133,9 @@ engines/godot/template/build.sh --out ../my-game/.local/engine --name my-game \
 ```
 
 - `--out DIR` is where the engine, the licence texts, the record
-  (`build-NAME.txt`) and the build's log go. It is required: a game's engine
+  (`build-NAME.txt`) and the build's log go. The `.gitignore` `mdk new`
+  writes does not name it: add `.local/` to the game's, or the engine is
+  offered to Git as part of the game. It is required: a game's engine
   never goes to the standard build's folder, and its build tree is a
   container volume of its own, which the script names. Two games do not
   share objects or results.
@@ -328,6 +330,9 @@ the Godot project in `game/` with one export preset, and beside it a
 `mun-project.toml` whose entry is the engine and whose content is the pack.
 `mdk build` exports the pack with the pinned editor
 (`template/export-pack.sh`) and checks the result.
+
+The script runs the editor for Linux ARM64, so it runs in the build
+environment, where `mdk build` calls it, and not from a macOS terminal.
 
 `export-pack.sh PROJECT_DIR OUT.pck` never writes into the project:
 an `OUT.pck` inside it, or the same file or folder as one of it under

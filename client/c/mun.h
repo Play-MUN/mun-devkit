@@ -157,7 +157,11 @@ mun_status mun_save_load(mun_session *session, char *payload, size_t capacity, s
  *                    "save_failed" and "save_busy" are passing: the console
  *                    could not attend this request and nothing was written.
  *                    Do not retry in a loop; offer the save again at the
- *                    game's next save point.
+ *                    game's next save point. "save_timeout" is the one
+ *                    code that is not a no: the request reached the card
+ *                    and no answer came back in the console's 20 s, so the
+ *                    outcome is unknown, as after MUN_TIMEOUT. Show it as
+ *                    not confirmed; the game may ask again.
  *   MUN_UNAVAILABLE  no save socket: the game can play but not save.
  *   MUN_TIMEOUT      no answer within timeout_ms (the console itself allows
  *                    a card 20 s). The outcome is unknown until the next

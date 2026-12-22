@@ -54,15 +54,20 @@ Lo que el devkit promete proteger:
   directorio de contenido, una partida guardada, la salida de una
   compilación. Un fichero que haga que una herramienta falle, se quede
   colgada, escriba fuera del proyecto o ejecute algo es un hallazgo.
-- **El cliente dentro de un juego** (`client/c`,
-  `engines/godot/addons/mun`): la partida guardada y las respuestas de la
-  consola que lee, y la memoria que toca. Un juego compila este código
-  dentro de sí, así que un fallo aquí es un fallo en todos los juegos.
+- **El cliente dentro de un juego** (`client/c`, los adaptadores de Godot
+  `engines/godot/addons/mun` y `engines/godot3/addons/mun`, y el módulo
+  que compilan dentro las versiones MUN de los motores,
+  `engines/godot/template/modules/mun` y
+  `engines/godot3/template/modules/mun`): la partida guardada y las
+  respuestas de la consola que lee, y la memoria que toca. Un juego lleva
+  este código dentro de sí, así que un fallo aquí es un fallo en todos los
+  juegos.
 - **Lo que el devkit descarga y da por bueno**: la revisión fijada de
   MUN OS (`mun-os.lock.json`, `mdk os fetch`), la imagen base y la
   instantánea de paquetes del entorno de compilación
-  (`tools/env/Dockerfile`), el motor fijado (`engines/godot/fetch.sh`) y los
-  analizadores (`tools/dev-requirements.txt`). Una forma de hacer que
+  (`tools/env/Dockerfile`), los motores fijados y sus fuentes
+  (`engines/godot/fetch.sh`; `engines/godot3/engine.pin`, que lee
+  `engines/godot3/fetch.sh`) y los analizadores (`tools/dev-requirements.txt`). Una forma de hacer que
   cualquiera de ellos acepte algo distinto de lo fijado es un hallazgo.
 - **La palabra de las comprobaciones.** Un programa que `mdk check` da por
   endurecido, o por apto para su perfil de ejecución, y no lo es.

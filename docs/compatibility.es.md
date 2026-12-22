@@ -2,6 +2,8 @@
 
 [English](compatibility.md) · **Español**
 
+**MUN Devkit — Compatible with MUN OS v0.1.0-dev.6**
+
 Con qué MUN OS funciona el devkit, qué cambia con cada uno, y qué
 establece y qué no cada uno de sus pasos. El estado de cada parte del
 devkit está en el [estado](../README.es.md#estado) del README.
@@ -46,9 +48,61 @@ empaqueta con cada uno, y el registro junto al paquete dice cuál lo hizo.
 | `mdk sim --container` | Lo mismo, con las bibliotecas del entorno del SDK y, para un perfil beta, un servidor gráfico y un renderizador por software | La GPU de la consola, su controlador ni su velocidad |
 | Una consola | Todo lo demás | |
 
-Nada de lo que hace el devkit se ha arrancado todavía en el hardware de
-una consola. Lo que solo se ha visto en ordenadores está marcado así en el
-README.
+## Contrato por contrato
+
+Frente a v0.1.0-dev.6. *Igual* quiere decir que aquí lo decide el propio
+código de MUN OS, o que el del devkit se ejecutó junto al de MUN OS con la
+misma entrada y respondió lo mismo. *En parte* es una diferencia del
+simulador que conviene conocer. *Hace falta una consola* es lo que nada de
+aquí puede mostrar.
+
+| Contrato | Igual | En parte | Hace falta una consola |
+| --- | --- | --- | --- |
+| El paquete `NAME.mun`: su formato y su validación | Todo: lo hace, lo relee y lo juzga la herramienta de MUN OS | — | — |
+| Identidad, edición y versión | El ID, la regla de la versión y la edición, que es la que da una consola | El simulador guarda las partidas por ID; la biblioteca de una consola, por edición | — |
+| Tamaño y límites del contenido | El tamaño automático; la profundidad, las entradas y las rutas del contenido | Una sesión no rechaza una escritura en el contenido | — |
+| Guardados a través de la sesión | La petición, sus límites, las respuestas y sus códigos, el archivo escrito | Una tarjeta lenta, llena o ausente solo si se pide (`--save-delay`, `--fail`); `save_timeout`, nunca | Un corte de corriente, un almacenamiento retirado |
+| Guardados por directorio | La declaración, qué archivos se toman o se dejan fuera y por qué, el tamaño, la restauración | Una sola captura, al final; una consola las hace también durante la partida | Lo mismo |
+| Una partida dañada | Se devuelve la copia anterior, o ninguna, como en una consola | Una copia anterior escrita a mano, en UTF-16 o con más de 64 niveles, se devuelve aquí y se rechaza allí | — |
+| Memoria, tareas y almacenamiento | El tamaño del ejecutable y lo que deja del almacén de arranque | — | Los límites aplicados: [límites](limits.es.md) |
+| Las variables de la sesión | Cada nombre y valor que un juego puede leer, y el rechazo a definir uno | Se añaden `PATH`, `XDG_RUNTIME_DIR` y las del propio simulador; no se definen `LANG` ni los ajustes de la consola para SDL y OpenAL | — |
+| Cómo termina una sesión | SIGTERM, 3 s, SIGKILL, para todos los procesos del juego (Linux); el estado del propio juego | No se aplica un plazo para la primera imagen | El botón del sistema, un almacenamiento retirado durante la partida |
+| El menú propio del juego | Su regla, el orden, `MUN_MENU_ENTRY` | — | El aspecto de las opciones |
+| MUN Shape | El comprobador de la propia consola, y los archivos byte a byte | — | Su aspecto y su movimiento |
+| La pantalla frontal, `mun-display/1` | Cada mensaje aceptado o descartado, cada respuesta, los niveles de la imagen, su caducidad | `asleep` dura toda la sesión, así que el despertar no se simula; la cuenta de imágenes «que pueden haberse mostrado» es una estimación y puede quedarse corta en unas pocas | Una imagen en el panel, su brillo, su cuidado, su reposo |
+| Perfiles de ejecución y bibliotecas | `linux-arm64-v0` y `linux-arm64-gl-v0`: la lista es la de MUN OS | OpenGL se dibuja por software | La GPU, su controlador, la velocidad |
+| Errores | Los códigos de los guardados, del paquete y de una opción de menú, tal como los escribe MUN OS | Una petición más larga de lo que lee la consola se anota aquí como `not_saved` y allí como `no_save_asked` | Los resultados que solo da su lanzador: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
+
+Lo que v0.1.0-dev.6 no admite, y por tanto ningún paquete: un servidor
+gráfico y Vulkan (`linux-arm64-wayland-v0`, la beta del devkit), y decirle
+a un juego el idioma de la consola (`MUN_LANGUAGE`), que es de un MUN OS
+posterior.
+
+## Qué ha mostrado una consola
+
+Un juego hecho con el devkit se ha jugado en una consola, con una persona
+delante de la pantalla, el 20 de diciembre de 2026. La placa era una Radxa
+Dragon Q6A. MUN OS recoge la misma sesión en sus [notas sobre esa
+placa](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/mun-dev.md#what-has-been-checked)
+(en inglés).
+
+| | |
+| --- | --- |
+| El sistema | La compilación `20261220T125618Z-3be61b834089` de MUN OS. Lo que cambió desde ella hasta v0.1.0-dev.6 es documentación y herramientas para el ordenador |
+| El paquete | Un juego de Godot 3, `linux-arm64-gl-v0`, hecho con `mdk pack` el 16 de diciembre con una revisión anterior del devkit y de MUN OS |
+| El motor | La compilación de Godot 3 para MUN tal como era ese día, antes de llevar el cliente de la pantalla frontal. Su versión es la que nombra `engines/godot3/engine.pin`; las notas de MUN OS dan el número |
+| Se vio | El juego dibujó en el televisor con la GPU de la consola (OpenGL ES 2.0), con su primera imagen a los 1,75 s del primer arranque. Respondió a un mando. La consola confirmó sus partidas, y las restauró después de salir del juego, de dos ciclos de apagado y de *Reset settings*. El botón del sistema lo cerró y la partida se conservó |
+| No se vio | Su velocidad de imagen; el botón del sistema mantenido mientras un juego carga; muchos arranques seguidos; *Reset console*; ningún juego hecho con el devkit tal como es ahora |
+
+La consola virtual de MUN OS no es una consola: dibuja por software y no
+tiene pantalla frontal. En la de la v0.1.0-dev.6 pública, un juego en C y
+otro en Godot 3, tal como los empieza `mdk new` y hechos con este devkit,
+se inspeccionaron, se jugaron y se cerraron con el botón del sistema; los
+dos guardaron, y recuperaron su partida después de apagar la máquina. Un
+juego con menú y guardados por directorio se arrancó desde Jugar y desde su
+opción.
+
+Lo que solo se ha visto en ordenadores está marcado así en el README.
 
 ## La pantalla frontal: qué se ha probado, y dónde
 
@@ -65,8 +119,8 @@ establecer una consola:
 | El adaptador de Godot 4: el cliente dentro de la compilación del motor para MUN, sus imágenes tal como las recibe el panel, sus rechazos, un panel borrado y uno cerrado, uno ocupado, y un juego sin panel | sí | `mdk sim --container`, la compilación de Godot 4 para MUN con su pantalla sin cabeza |
 | El adaptador de Godot 3: lo mismo, y su sustituto con la compilación propia de FRT | sí | `mdk sim --container`, la compilación de Godot 3 para MUN y la propia de FRT, dibujando fuera de pantalla por software |
 | Las reglas del sonar, la cerradura y la terminal (`make test`) | sí | cualquier ordenador |
-| El dibujo del sonar, la cerradura y la terminal en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual | fuera de las comprobaciones |
-| Una imagen en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad | no | hace falta una consola |
+| El dibujo del sonar, la cerradura y la terminal en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual, y jugados sin panel en la consola virtual de MUN OS | fuera de las comprobaciones |
+| Una imagen de los clientes del devkit en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad. MUN OS informa de 57 fotogramas de un juego de prueba en el panel de una consola, ninguno descartado; ese juego no se hizo con estos clientes | no | hace falta una consola |
 | El servicio de pantalla tal como lo ejecuta la consola: su propio usuario, su comprobación de quién se conecta, su reinicio en mitad de una sesión | no | hace falta una consola |
 | Los botones y la palanca de un mando, y una pérdida de foco, llegando a las escenas; su pantalla principal en un televisor | no | hace falta una consola |
 
@@ -79,7 +133,7 @@ imágenes se ven bien en el propio panel lo tiene que mostrar una consola.
 | Motor | Estado | Paquete |
 | --- | --- | --- |
 | C con SDL2, OpenGL y OpenAL | disponible | sí |
-| Godot 3, la compilación que nombra `engines/godot3/engine.pin` | disponible en el simulador; sin validar todavía en una consola (abajo) | sí |
+| Godot 3, la compilación que nombra `engines/godot3/engine.pin` | disponible; una compilación anterior de la misma versión se jugó en una consola (abajo) | sí |
 | Godot 4.7.2 | beta | no |
 | Un servidor gráfico y Vulkan 1.3 (`linux-arm64-wayland-v0`) | beta | no |
 
@@ -89,7 +143,11 @@ servidor gráfico: el perfil beta es una lectura temprana del propio
 devkit. Una imagen dibujada por un dispositivo Vulkan por software en el
 simulador no dice nada sobre una consola.
 
-Godot 3 está todavía sin validar en una consola. El motor abre
+Godot 3 ha dibujado, guardado y restaurado en una consola, en la
+compilación y con las versiones de [más
+arriba](#qué-ha-mostrado-una-consola). La que hacen hoy `engine.pin` y
+`template/build.sh` añade el cliente de la pantalla frontal y se ha visto
+en el simulador y en la consola virtual de MUN OS. El motor abre
 `libGLESv2.so.2` cuando empieza a dibujar, y SDL abre `libudev.so.1` para
 encontrar los dispositivos de entrada; ninguna está en la lista de
 bibliotecas del propio programa. La revisión de MUN OS a la que está
@@ -98,7 +156,5 @@ fijado el devkit promete las dos a un juego del perfil GL (`libgles2` y
 MUN OS con el que comprueba. Frente a una revisión anterior, como el `dev`
 de MUN OS en `9666e3292f91`, cuya lista e imagen del sistema no tienen
 ninguna, `mdk sim --libraries` las nombra como no prometidas, y no se
-espera que un paquete de Godot 3 dibuje allí. De un paquete de Godot 3
-que pasa `mdk check`, se empaqueta y funciona en el simulador todavía no
-se sabe que dibuje en una consola: eso lo ha de mostrar una consola con
-la revisión fijada.
+espera que un paquete de Godot 3 dibuje allí. No se ha medido a qué
+velocidad funciona un juego de Godot 3 en una consola.
