@@ -23,6 +23,7 @@ import shutil
 import stat
 import subprocess  # nosec B404: runs the recipe as a developer would
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -120,6 +121,32 @@ class Asked(unittest.TestCase):
         game = self.game()
         (game / "modules" / "mun_probe").rename(game / "modules" / "mun")
         self.assertIn("mun cannot be a game's module", self.refused("--out", str(self.out), "--modules", str(game / "modules")))
+
+    def test_a_switch_for_a_module_that_is_not_there_is_refused_with_the_ones_that_are(self):
+        # An archive laid out as the engine's: GODOT/modules/NAME/config.py is a module; the folder that
+        # holds them, a module's own folders and a folder with no config.py are not.
+        archive = self.holder / "godot.tar.xz"
+        with tarfile.open(archive, "w:xz") as made:
+            for name in ("modules/websocket/config.py", "modules/mp3/config.py", "modules/mp3/tests/config.py",
+                         "modules/register_module_types.h", "modules/notes/README.md", "core/config.py"):
+                made.addfile(tarfile.TarInfo(f"godot-source/{name}"))
+
+        def asked(*arguments: str) -> subprocess.CompletedProcess:
+            return subprocess.run(  # nosec B603: this Python and this repository's inputs.py, no shell, with arguments the test wrote
+                [sys.executable, str(TEMPLATE / "inputs.py"), "--variant", "vulkan", "--name", NAME, "--source", str(archive),
+                 *arguments], capture_output=True, text=True, timeout=60)
+
+        for name in ("websoket", "tests", "notes", "core"):
+            with self.subTest(module=name):
+                done = asked("--option", f"module_{name}_enabled=no")
+                self.assertEqual((done.returncode, done.stdout), (2, ""), done.stderr)
+                self.assertIn(f"neither the engine nor the game has a module {name}", done.stderr)
+                self.assertIn("The engine's: mp3 websocket", done.stderr)
+        self.assertIn("did you mean websocket?", asked("--option", "module_websoket_enabled=no").stderr)
+        self.assertEqual(asked("--option", "module_mp3_enabled=no", "--option", "x11=no").returncode, 0)
+        its_own = ("--option", "module_mun_probe_enabled=no")               # the module tests/godot4-engine has
+        self.assertEqual(asked(*its_own).returncode, 2)
+        self.assertEqual(asked("--modules", str(GAME / "modules"), *its_own).returncode, 0)
 
     def test_the_stamp_is_of_the_inputs_and_of_nothing_else(self):
         asked = self.stamp(*ASKED)

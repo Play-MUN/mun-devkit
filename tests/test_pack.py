@@ -52,6 +52,25 @@ class Pack(Scratch):
         return subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
             [sys.executable, str(ROOT / "mdk"), *arguments], capture_output=True, text=True, timeout=timeout)
 
+    def test_a_computer_without_the_disk_tools_is_told_which_and_how_to_get_them(self):
+        found = self.project_copy()
+        there = {path: path.stat().st_mtime_ns for path in found.rglob("*")}
+        card = osrepo.mun_card(MUN_OS)
+        real = card.image.find_tool
+
+        def find(name):
+            if name == "e2fsck":
+                raise card.errors.CardError("tool_missing", "the card tool's own sentence")
+            return real(name)
+
+        with patch.object(card.image, "find_tool", find), self.assertRaises(MdkError) as raised:
+            pack.pack(project.load(found, MUN_OS), MUN_OS)
+        self.assertEqual(raised.exception.code, "E-PACK-TOOLS")
+        self.assertIn("e2fsck, of e2fsprogs", raised.exception.message)
+        self.assertIn("apt install e2fsprogs", raised.exception.remedy)
+        self.assertNotIn("own sentence", raised.exception.render())
+        self.assertEqual({path: path.stat().st_mtime_ns for path in found.rglob("*")}, there)
+
     def inspected(self, image: Path):
         """What MUN OS's own tool says of an image, asked here and not through mdk."""
         done = subprocess.run(  # nosec B603: this Python and the MUN OS checkout's card tool, no shell, on an image the test made

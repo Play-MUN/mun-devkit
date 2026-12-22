@@ -25,6 +25,16 @@ frt=$(pin frt)
 [ -n "$frt" ] || { echo "engine.pin: frt is needed" >&2; exit 1; }
 src=$root/.local/godot3/$frt/src
 out=$root/.local/godot3/$frt/mun
+# The environment first: nothing is downloaded for a build that cannot start. mdk says which of three
+# it is: no container runtime, one that is not running, or an environment not built yet.
+base=$(python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from mdk import container, errors
+try:
+    container.require_image()
+except errors.MdkError as lacking:
+    sys.exit(lacking.render())
+print(container.image_tag())' "$root/tools/mdk")
 mkdir -p "$src" "$out"
 if command -v sha512sum >/dev/null 2>&1; then sum="sha512sum -c -"; else sum="shasum -a 512 -c -"; fi
 
@@ -46,8 +56,6 @@ for part in godot frt; do
     sums="$sums$sha512"
 done
 
-base=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from mdk import container; print(container.image_tag())' "$root/tools/mdk")
-docker image inspect "$base" >/dev/null 2>&1 || { echo "The SDK environment ($base) is not built: run ./mdk env build" >&2; exit 1; }
 image=mun-devkit-godot3-build:$(python3 -c 'import hashlib, sys
 print(hashlib.sha256(open(sys.argv[1], "rb").read() + sys.argv[2].encode()).hexdigest()[:12])' "$here/Dockerfile" "$base")
 docker image inspect "$image" >/dev/null 2>&1 ||
@@ -72,6 +80,11 @@ provenance=$(
     echo "  $image $(docker image inspect -f '{{.Id}}' "$image")"
     echo "sources:"
     for key in frt godot godot_source sha512_godot_source frt_source sha512_frt_source; do echo "  $key=$(pin "$key")"; done
+    # What `mdk check` compares with the sources as they are later (inputs.py).
+    python3 "$here/inputs.py" | python3 -c 'import hashlib, sys
+listed = sys.stdin.read()
+print("inputs: " + hashlib.sha256(listed.encode()).hexdigest())
+print("".join("  " + line for line in listed.splitlines(True)), end="")'
 )
 
 docker run --rm --init --platform linux/arm64 --network none \

@@ -21,6 +21,7 @@ from .errors import MdkError
 
 DOCKERFILE = osrepo.DEVKIT_ROOT / "tools" / "env" / "Dockerfile"
 PLATFORM = "linux/arm64"
+RECORD = Path("/etc/mun-devkit-env")        # the environment's own record of what it holds
 
 
 def image_tag() -> str:
@@ -35,6 +36,11 @@ def docker() -> str:
                        "Install one that runs linux/arm64 containers. On an ARM64 computer they run natively; "
                        "elsewhere they are emulated and slow.")
     return found
+
+
+def inside() -> bool:
+    """Whether this mdk runs in the SDK environment itself."""
+    return RECORD.is_file()
 
 
 def running() -> bool:
@@ -135,7 +141,7 @@ def describe() -> Dict[str, str]:
     """What the environment holds: its own record of compiler and library versions."""
     done = subprocess.run(  # nosec B603: docker by its full path, no shell; fixed arguments that print one file of the image
         [docker(), "run", "--rm", "--platform", PLATFORM, "--network", "none", image_tag(),
-         "cat", "/etc/mun-devkit-env"], capture_output=True, text=True, check=False)
+         "cat", str(RECORD)], capture_output=True, text=True, check=False)
     record = {"image": image_tag()}
     for line in done.stdout.splitlines():
         name, _, value = line.partition("=")

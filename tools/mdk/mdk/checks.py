@@ -17,7 +17,7 @@ import stat
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Tuple
 
-from . import dirsaves, elf, frontdisplay, menu, new, osrepo
+from . import dirsaves, elf, engines, frontdisplay, menu, new, osrepo
 from .errors import MdkError
 from .project import Project
 
@@ -502,6 +502,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
     entry_errors, entry_warnings, entry = check_entry(project.entry, project.profile)
     errors += entry_errors
     warnings += entry_warnings
+    warnings += engines.check(entry.get("sha256"))
     if entry and not entry_errors:
         required = project.build.get("hardening") == "required"
         (errors if required else warnings).extend(check_hardening(project.entry.name, entry, required))

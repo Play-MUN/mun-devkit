@@ -24,6 +24,11 @@ archive.
 
     inputs.py --variant vulkan|gl --name NAME [--modules DIR] [--patches DIR]
               [--option KEY=yes|no]... [--stamp | --verify OUT [--copy-to FILE]]
+              [--source ARCHIVE]
+
+With --source, the engine's source archive, each module_NAME_enabled asked
+for is held to the modules that archive and the game have: the engine's own
+build takes a switch for a module that does not exist without a word.
 
 Exit status: 0; 1 when the engine is not the one these sources make; 2 when
 the arguments are refused.
@@ -35,10 +40,12 @@ the compilers and their options are build.sh's, and that file is one of the
 inputs listed here."""
 
 import argparse
+import difflib
 import hashlib
 import os
 import re
 import sys
+import tarfile
 import tempfile
 from pathlib import Path
 from typing import Iterator, List, Optional, Tuple
@@ -118,6 +125,24 @@ def modules(folder: Path) -> List[str]:
             if not (folder / name / needed).is_file():
                 raise Refused(f"--modules {folder}: {name} has no {needed}, which the engine's build reads")
     return listed(files(folder))
+
+
+def switches_known(options: List[str], archive: Path, game_modules: Optional[str]) -> None:
+    """Refuse a module switch of `options` whose module is neither in the
+    engine's sources nor among the game's."""
+    asked = {found.group(1) for found in map(MODULE_SWITCH.match, options) if found}
+    if not asked:
+        return
+    with tarfile.open(archive) as source:       # GODOT/modules/NAME/config.py, as the engine's build finds a module
+        paths = [name.split("/") for name in source.getnames()]
+    known = {path[2] for path in paths if len(path) == 4 and path[1] == "modules" and path[3] == "config.py"}
+    if game_modules:
+        known |= {found.name for found in Path(game_modules).iterdir() if found.is_dir()}
+    for name in sorted(asked - known):
+        near = difflib.get_close_matches(name, sorted(known), n=1)
+        raise Refused(f"--option module_{name}_enabled: neither the engine nor the game has a module {name}"
+                      + (f"; did you mean {near[0]}?" if near else "")
+                      + f" The engine's: {' '.join(sorted(known))}")
 
 
 def patches(folder: Path) -> List[str]:
@@ -265,6 +290,7 @@ def main() -> int:
     parser.add_argument("--modules")
     parser.add_argument("--patches")
     parser.add_argument("--option", action="append", default=[])
+    parser.add_argument("--source", metavar="ARCHIVE")
     parser.add_argument("--stamp", action="store_true")
     parser.add_argument("--verify", metavar="OUT")
     parser.add_argument("--copy-to", metavar="FILE")
@@ -273,6 +299,8 @@ def main() -> int:
         if arguments.copy_to and not arguments.verify:
             raise Refused("--copy-to copies only an engine it has checked: give --verify too")
         text = manifest(arguments)
+        if arguments.source:
+            switches_known(arguments.option, Path(arguments.source), arguments.modules)
         stamp = hashlib.sha256(text.encode("utf-8")).hexdigest()
         if arguments.verify:
             target = Path(arguments.copy_to) if arguments.copy_to else None

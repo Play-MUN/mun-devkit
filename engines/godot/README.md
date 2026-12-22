@@ -70,7 +70,11 @@ engines/godot/template/build.sh    # the Vulkan renderers; `build.sh gl` for Ope
 ```
 
 It leaves `mun-godot4` (or `mun-godot4-gl`) in `.local/godot/<version>/mun/`,
-with the engine's licence texts and a record of what was built. It is the
+with the engine's licence texts and a record of what was built. It stays
+there when the devkit is updated: if what it is made from changed, `mdk
+build`, `check`, `pack` and `sim` say so with the command that builds it
+again (`W-ENGINE-STALE`), and until then the game goes on with the engine
+as it was. The engine is the
 release's own source archive, built for size without what a console game
 cannot use, with five things added:
 
@@ -148,8 +152,9 @@ engines/godot/template/build.sh --out ../my-game/.local/engine --name my-game \
   after the devkit's in the order of their names. One that does not apply
   stops the build.
 - `--option KEY=yes` or `KEY=no`, as many times as needed, takes an engine
-  feature in or out: `module_NAME_enabled` and the engine's own switches
-  that `template/inputs.py` lists. What makes the build a MUN build is not
+  feature in or out: `module_NAME_enabled`, for a module the engine or the
+  game has (any other name is refused before the build), and the engine's
+  own switches that `template/inputs.py` lists. What makes the build a MUN build is not
   a game's to change: the platform and target, the renderer, the
   optimisation, the compilers and the hardening options are the same for
   every engine this recipe builds, the game's modules included.

@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 from typing import List, Optional
 
-from . import __version__, checks, container, dirsaves, frontdisplay, frontpanel, interrupt, menu, new, osrepo, pack, project, sim
+from . import __version__, checks, container, dirsaves, engines, frontdisplay, frontpanel, interrupt, menu, new, osrepo, pack, project, sim
 from .errors import MdkError
 
 
@@ -56,8 +56,8 @@ def cmd_doctor(args) -> int:
             for name in ("mke2fs", "debugfs"):
                 tool = image.find_tool(name)
                 rows.append(("ok", name, f"{image.tool_version(tool)} ({tool})"))
-        except Exception as exc:  # the card tool raises its own error type
-            rows.append(("MISSING", "e2fsprogs", f"{exc}; needed to make the game's image (macOS: brew install e2fsprogs)"))
+        except osrepo.mun_card(mun_os).errors.CardError:
+            rows.append(("MISSING", "e2fsprogs", f"{name} was not found; needed to make the game's image. {pack.E2FSPROGS}"))
             missing = True
     except MdkError as exc:
         rows.append(("MISSING", "MUN OS tools", exc.message + " " + exc.remedy.splitlines()[0]))
@@ -226,6 +226,9 @@ def _sim_arguments(args) -> List[str]:
 
 def cmd_sim(args) -> int:
     found, mun_os = _project(args)
+    if not container.inside() and found.entry.is_file():        # inside, the one who asked for the container said it
+        for warning in engines.check(checks.sha256_file(found.entry)):
+            print(warning.render(), file=sys.stderr, flush=True)
     if args.container:
         done = container.run(["python3", "/opt/mun-devkit/mdk", "sim", "--project", "/work", *_sim_arguments(args)],
                              found.directory, mun_os)

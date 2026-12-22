@@ -125,7 +125,20 @@ elif [ -n "$copy_to" ]; then
 fi
 python3 "$here/inputs.py" "$@" > /dev/null
 
+# The environment first: nothing is downloaded for a build that cannot start. mdk says which of three
+# it is: no container runtime, one that is not running, or an environment not built yet.
+base=$(python3 -c 'import sys
+sys.path.insert(0, sys.argv[1])
+from mdk import container, errors
+try:
+    container.require_image()
+except errors.MdkError as lacking:
+    sys.exit(lacking.render())
+print(container.image_tag())' "$root/tools/mdk")
+
 "$here/../fetch.sh" source
+# A module switch is held to the modules there are: the engine's build takes any name and says nothing.
+case $game_options in *module_*) python3 "$here/inputs.py" "$@" --source "$src/godot-$version.tar.xz" > /dev/null ;; esac
 volume=mun-godot4-build-$version-$variant
 if [ -z "$out" ]; then
     out=$src/mun
@@ -152,8 +165,6 @@ fi
 python3 "$here/inputs.py" "$@" > "$stage/inputs.txt"
 python3 "$here/inputs.py" "$@" --stamp > "$stage/inputs.sha256"
 
-base=$(python3 -c 'import sys; sys.path.insert(0, sys.argv[1]); from mdk import container; print(container.image_tag())' "$root/tools/mdk")
-docker image inspect "$base" >/dev/null 2>&1 || { echo "The SDK environment ($base) is not built: run ./mdk env build" >&2; exit 1; }
 image=mun-devkit-godot4-build:$(python3 -c 'import hashlib, sys
 print(hashlib.sha256(open(sys.argv[1], "rb").read() + sys.argv[2].encode()).hexdigest()[:12])' "$here/Dockerfile" "$base")
 docker image inspect "$image" >/dev/null 2>&1 ||
