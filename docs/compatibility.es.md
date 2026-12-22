@@ -63,6 +63,7 @@ establecer una consola:
 | El cliente en C entrega al servicio y al panel simulado las imágenes que recibió, sin panel, con uno ocupado, uno que desaparece, uno en reposo, y con una respuesta errónea o tardía | sí | el entorno SDK, compilado con los sanitizadores de direcciones y de comportamiento indefinido |
 | `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` y `samples/panel-terminal` en sesiones con el panel presente, ausente, ocupado y en reposo; la rampa con el panel perdido, y la cerradura y la terminal con el panel perdido a mitad de partida | sí | `mdk sim --container` |
 | El adaptador de Godot 4: el cliente dentro de la compilación del motor para MUN, sus imágenes tal como las recibe el panel, sus rechazos, un panel borrado y uno cerrado, uno ocupado, y un juego sin panel | sí | `mdk sim --container`, la compilación de Godot 4 para MUN con su pantalla sin cabeza |
+| El adaptador de Godot 3: lo mismo, y su sustituto con la compilación propia de FRT | sí | `mdk sim --container`, la compilación de Godot 3 para MUN y la propia de FRT, dibujando fuera de pantalla por software |
 | Las reglas del sonar, la cerradura y la terminal (`make test`) | sí | cualquier ordenador |
 | El dibujo del sonar, la cerradura y la terminal en la pantalla principal | solo a mano, con un renderizador por software y una pantalla virtual | fuera de las comprobaciones |
 | Una imagen en el panel de una consola; su brillo, atenuación, desplazamiento de píxeles y reposo; el ritmo que muestra de verdad | no | hace falta una consola |
