@@ -35,10 +35,9 @@ can meet of them at its socket:
 
 A console shows at most the rate its hello gives, the newest frame each
 time, and never queues. The record counts that apart from what was
-received: `shown_at_most` is how many frames a console showing at that
-rate could have shown, one for each slot of 1 / rate seconds in which a
-frame arrived. It is a ceiling worked out from arrival times, not a
-measurement of a panel.
+received: `shown_at_most` is how many of the frames the console's own rule
+can have put on an awake panel, for the times they arrived here (Shown).
+It is a ceiling worked out from those times, not a measurement of a panel.
 
 `absent`, the fifth thing a game must live with, needs no endpoint: the
 session is given no MUN_DISPLAY_SOCKET at all (sim.py)."""
@@ -166,6 +165,62 @@ def png(frame: bytes, width: int, height: int, scale: int = 1) -> bytes:
             + _chunk(b"IEND", b""))
 
 
+class Shown:
+    """How many of a session's frames a console can have put on the panel, by
+    the rule its display service follows (MUN OS's services/mun-displayd,
+    player.py). The rate is the session's: the first picture is up at once,
+    and each later one when the slot 1 / rate after the one before comes,
+    the newest then. A picture taken within the slot it was allowed in
+    keeps the slots where they were; after a pause they start again from
+    it. A clear and an expiry take the picture off at once and leave the
+    slots as they are, so neither gives the next one a slot of its own.
+
+    It is a ceiling for a service that wakes late too: here each picture
+    goes up at the first moment it may. A frame equal to the one before it
+    is the same picture, sent again; one equal to an earlier picture, with
+    another between, is counted, though a console that never put up the one
+    between has nothing to draw.
+
+    Times are the caller's, in seconds, and never go back."""
+
+    def __init__(self, rate: int):
+        self.slot = 1 / rate
+        self.count = 0
+        self._next: Optional[float] = None                  # when the panel may take its next picture; None: at once
+        self._newest: Optional[Tuple[bytes, float]] = None  # the session's frame and when it stops counting
+        self._owed = False                                  # it is not up yet: it waits for its slot
+
+    def settle(self, now: float) -> None:
+        """What came of its own by `now`: the slot of a frame that waited, and an expiry."""
+        if self._newest is None:
+            return
+        expires = self._newest[1]
+        if self._owed and self._next is not None and self._next <= now and self._next < expires:
+            self._put_up(self._next)
+        if expires <= now:
+            self._newest, self._owed = None, False
+
+    def frame(self, frame: bytes, expiry: float, now: float) -> None:
+        """A frame that stands for `expiry` seconds (0: until replaced)."""
+        self.settle(now)
+        again = self._newest is not None and self._newest[0] == frame
+        self._newest = (frame, now + expiry if expiry > 0 else float("inf"))
+        if again:
+            return
+        self._owed = True
+        if self._next is None or now >= self._next:
+            self._put_up(now)
+
+    def clear(self, now: float) -> None:
+        self.settle(now)
+        self._newest, self._owed = None, False
+
+    def _put_up(self, now: float) -> None:
+        last = self._next
+        self._owed, self.count = False, self.count + 1
+        self._next = (last if last is not None and last <= now < last + self.slot else now) + self.slot
+
+
 class Panel:
     """One session's endpoint. Made before the game starts, closed when the
     session ends; `record()` is then what the session's record says of it.
@@ -182,13 +237,14 @@ class Panel:
         self._stop = threading.Event()
         self._conn: Optional[socket.socket] = None
         self.counts: Dict[str, Any] = {"hello": False, "received": 0, "different": 0, "refused": 0, "refusals": {},
-                                       "cleared": 0, "second_connections": 0, "slots": 0, "unwritten": 0,
+                                       "cleared": 0, "second_connections": 0, "unwritten": 0,
                                        "lost": False}
         self.expiries: List[int] = []
         self._last: Optional[bytes] = None      # the frame that is up, or None: nothing, or cleared
         self._last_expiry = 0
         self._last_at: Optional[float] = None
-        self._slot = -1                         # the last 1 / rate slot in which a frame arrived
+        self._shown = Shown(self.panel["frames_per_second"])
+        self._gone_at: Optional[float] = None   # when the endpoint went away in the game's lifetime (lose)
         self.failed: Optional[str] = None       # why a picture could not be written, if one could not
         self._written = 0
         self._last_written = False
@@ -216,6 +272,7 @@ class Panel:
         removed. Nothing brings it back in this session."""
         self.finish()
         self.counts["lost"] = True
+        self._gone_at = self.since()
         self.close()
 
     def finish(self) -> None:
@@ -321,6 +378,7 @@ class Panel:
             elif kind == CLEAR:
                 self.counts["cleared"] += 1
                 self._last = None
+                self._shown.clear(now)
             else:
                 self._frame(payload, expiry, now)
 
@@ -328,10 +386,7 @@ class Panel:
         counts = self.counts
         counts["received"] += 1
         self.expiries.append(expiry)
-        slot = int(now * self.panel["frames_per_second"])
-        if slot != self._slot:                      # the newest frame of a slot is the one a console shows
-            self._slot = slot
-            counts["slots"] += 1
+        self._shown.frame(frame, expiry / 1000, now)
         if frame != self._last:
             counts["different"] += 1
             if self.pictures is not None:
@@ -401,11 +456,12 @@ class Panel:
         with self._lock:
             counts, expiries = dict(self.counts), list(self.expiries)
             last_expiry = self._last_expiry
+            self._shown.settle(ended_at if self._gone_at is None else min(self._gone_at, ended_at))
         up, why_not = self._up_at(ended_at, counts["lost"])
         if up is not None and not self._last_written:
             self._last_written = True
             self._write("last", up)
-        shown = 0 if self.state == "asleep" else counts["slots"]
+        shown = 0 if self.state == "asleep" else self._shown.count
         said: Dict[str, Any] = {
             "api": self.panel["api"], "given": True, "state": self.state, "hello": counts["hello"],
             "frames": {"received": counts["received"], "different": counts["different"], "shown_at_most": shown,
@@ -458,8 +514,9 @@ def describe(part: Dict[str, Any]) -> List[str]:
         lines.append("    the panel was asleep, as asked: frames were taken and none was shown; a console does not "
                      "tell the game")
     elif frames["received"] > frames["shown_at_most"]:
-        lines.append(f"    the panel's rate is {rate} a second and a newer frame replaces one not yet shown: at that "
-                     f"rate at most {frames['shown_at_most']} of the {frames['received']} can have been shown")
+        lines.append(f"    at most {frames['shown_at_most']} of the {frames['received']} can have been shown: the panel's rate "
+                     f"is {rate} a second, a newer frame replaces one not yet shown, and one equal to the last "
+                     "changes nothing")
     loss = part.get("loss")
     if loss and loss["triggered"]:
         lines.append("    the panel went away once the game was ready, as asked: the game has none for the rest of "

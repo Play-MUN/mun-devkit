@@ -61,17 +61,17 @@ aquí puede mostrar.
 | El paquete `NAME.mun`: su formato y su validación | Todo: lo hace, lo relee y lo juzga la herramienta de MUN OS | — | — |
 | Identidad, edición y versión | El ID, la regla de la versión y la edición, que es la que da una consola | El simulador guarda las partidas por ID; la biblioteca de una consola, por edición | — |
 | Tamaño y límites del contenido | El tamaño automático; la profundidad, las entradas y las rutas del contenido | Una sesión no rechaza una escritura en el contenido | — |
-| Guardados a través de la sesión | La petición, sus límites, las respuestas y sus códigos, el archivo escrito | Una tarjeta lenta, llena o ausente solo si se pide (`--save-delay`, `--fail`); `save_timeout`, nunca | Un corte de corriente, un almacenamiento retirado |
+| Guardados a través de la sesión | La petición, sus límites, las respuestas y sus códigos, el archivo escrito | Una tarjeta lenta, llena o ausente solo si se pide (`--save-delay`, `--fail`). `--fail save_timeout` responde enseguida y siempre deja la partida en la tarjeta; una consola responde a los 20 s, y la partida puede estar o no | Un corte de corriente, un almacenamiento retirado |
 | Guardados por directorio | La declaración, qué archivos se toman o se dejan fuera y por qué, el tamaño, la restauración | Una sola captura, al final; una consola las hace también durante la partida | Lo mismo |
-| Una partida dañada | Se devuelve la copia anterior, o ninguna, como en una consola | Una copia anterior escrita a mano, en UTF-16 o con más de 64 niveles, se devuelve aquí y se rechaza allí | — |
+| Una partida dañada | Se devuelve la copia anterior, o ninguna, como en una consola | — | — |
 | Memoria, tareas y almacenamiento | El tamaño del ejecutable y lo que deja del almacén de arranque | — | Los límites aplicados: [límites](limits.es.md) |
 | Las variables de la sesión | Cada nombre y valor que un juego puede leer, y el rechazo a definir uno | Se añaden `PATH`, `XDG_RUNTIME_DIR` y las del propio simulador; no se definen `LANG` ni los ajustes de la consola para SDL y OpenAL | — |
 | Cómo termina una sesión | SIGTERM, 3 s, SIGKILL, para todos los procesos del juego (Linux); el estado del propio juego | No se aplica un plazo para la primera imagen | El botón del sistema, un almacenamiento retirado durante la partida |
 | El menú propio del juego | Su regla, el orden, `MUN_MENU_ENTRY` | — | El aspecto de las opciones |
 | MUN Shape | El comprobador de la propia consola, y los archivos byte a byte | — | Su aspecto y su movimiento |
-| La pantalla frontal, `mun-display/1` | Cada mensaje aceptado o descartado, cada respuesta, los niveles de la imagen, su caducidad | `asleep` dura toda la sesión, así que el despertar no se simula; la cuenta de imágenes «que pueden haberse mostrado» es una estimación y puede quedarse corta en unas pocas | Una imagen en el panel, su brillo, su cuidado, su reposo |
+| La pantalla frontal, `mun-display/1` | Cada mensaje aceptado o descartado, cada respuesta, los niveles de la imagen, su caducidad | `asleep` dura toda la sesión, así que el despertar no se simula; la cuenta de imágenes «que pueden haberse mostrado» es un máximo: una consola muestra esas, o unas pocas menos | Una imagen en el panel, su brillo, su cuidado, su reposo |
 | Perfiles de ejecución y bibliotecas | `linux-arm64-v0` y `linux-arm64-gl-v0`: la lista es la de MUN OS | OpenGL se dibuja por software | La GPU, su controlador, la velocidad |
-| Errores | Los códigos de los guardados, del paquete y de una opción de menú, tal como los escribe MUN OS | Una petición más larga de lo que lee la consola se anota aquí como `not_saved` y allí como `no_save_asked` | Los resultados que solo da su lanzador: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
+| Errores | Los códigos de los guardados, del paquete y de una opción de menú, tal como los escribe MUN OS | — | Los resultados que solo da su lanzador: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
 
 Lo que v0.1.0-dev.6 no admite, y por tanto ningún paquete: un servidor
 gráfico y Vulkan (`linux-arm64-wayland-v0`, la beta del devkit), y decirle

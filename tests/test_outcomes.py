@@ -13,16 +13,20 @@ names the same steps (docs/runtime.md, "Launch record"). A first picture
 (`first_image`) is never noted: the game's word that it is ready, or a frame
 it asked to present, is not a picture on a screen."""
 
+import importlib
+import itertools
 import json
 import sys
 import threading
 import unittest
+from unittest import mock
 
-from support import PATIENCE, Scratch, ask, save_line
+from support import MUN_OS, PATIENCE, Scratch, ask, save_line
 
-from mdk import sim
+from mdk import osrepo, sim
 
 NO_SAVE = {"present": False}
+LAUNCHER = MUN_OS / "services" / "mun-launchd"
 
 
 class SavingNotes(Scratch):
@@ -121,6 +125,51 @@ class SavingNotes(Scratch):
         threading.Thread(target=ask, args=(gate.path, save_line({"n": 2})), daemon=True).start()
         self.assertTrue(gate.wait_saving(PATIENCE))
         self.assertEqual(self.notes(gate), ["save_unconfirmed", "saved_earlier"])
+
+    def test_a_save_answered_that_the_card_said_nothing_reads_unconfirmed(self):
+        # MUN OS's docs/saves.md: save_timeout is neither a refusal nor a loss.
+        gate = self.gate(fail={"save_timeout": 1})
+        self.assertEqual(ask(gate.path, save_line({"n": 1}))["error"]["code"], "save_timeout")
+        self.assertEqual(sim.saving_notes(NO_SAVE, gate.asked()), ["save_unconfirmed"])
+        self.assertTrue(ask(gate.path, save_line({"n": 2}))["ok"])
+        self.assertEqual(sim.saving_notes(NO_SAVE, gate.asked()), ["saved"])
+        gate.fail["save_timeout"] = 1
+        self.assertEqual(ask(gate.path, save_line({"n": 3}))["error"]["code"], "save_timeout")
+        self.assertEqual(self.notes(gate), ["save_unconfirmed", "saved_earlier"])
+
+    def test_a_line_too_long_to_be_read_is_no_request(self):
+        # The console's launcher is never handed a line over the limit: the service that reads it answers
+        # and closes (MUN OS's services/mun-launchd/save_gate.py), and the session asked for no save.
+        gate = self.gate()
+        self.assertEqual(ask(gate.path, b"x" * (sim.SAVE_LINE_MAX + 1))["error"]["code"], "save_too_large")
+        self.assertEqual(gate.saves, [{"ok": False, "code": "save_too_large"}])
+        self.assertEqual(self.notes(gate), ["no_save_asked"])
+
+    def test_the_notes_are_the_launcher_s_for_every_order_of_answers(self):
+        if not (LAUNCHER / "save_gate.py").is_file():
+            return self.assertFalse(hasattr(osrepo.mun_card(MUN_OS).validate, "_front_display"))  # v0.1.0-dev.5: another launcher
+        with mock.patch.object(sys, "path", [str(LAUNCHER), *sys.path]):
+            launchd = importlib.import_module("launchd")
+        answers = {"ok": {"ok": True}, "refused": {"ok": False, "code": "save_invalid"},
+                   "failed": {"ok": False, "code": "no_space"}, "busy": {"ok": False, "code": "save_busy"}, "pending": {}}
+
+        def console(order):
+            saves = launchd.SocketSaves()
+            for kind in order:
+                if kind == "refused":
+                    saves.refused("save_invalid")
+                elif kind != "busy":                        # answered on the spot, and never counted
+                    number = saves.sent()
+                    if kind == "ok":
+                        saves.answered(number, {"ok": True})
+                    elif kind == "failed":
+                        saves.answered(number, {"ok": False, "error": {"code": "no_space"}})
+            return [note["code"] for note in saves.summary()["notes"]]
+
+        for length in range(5):
+            for order in itertools.product(answers, repeat=length):
+                if "pending" not in order[:-1]:             # one save at a time: only the last can be unanswered
+                    self.assertEqual(sim.saving_notes(NO_SAVE, [answers[kind] for kind in order]), console(order), order)
 
     def test_what_was_restored_is_noted_first(self):
         for restore, note in (({"present": True, "copied": True, "recovered": True, "bytes": 1}, "restored_previous"),

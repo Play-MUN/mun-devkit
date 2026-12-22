@@ -60,17 +60,17 @@ console* is what nothing here can show.
 | The package `NAME.mun`: its format and validation | All of it: MUN OS's tool makes it, reads it back and judges it | — | — |
 | Identity, edition and version | The ID, the version's rule and the edition, which is the one a console gives | The simulator keeps saves by ID, a console's library by edition | — |
 | Size and content bounds | The automatic size, the content's depth, entries and paths | A session does not refuse a write to the content | — |
-| Saves through the session | The request, its bounds, the answers and their codes, the file written | A slow, full or missing card only when asked for (`--save-delay`, `--fail`); `save_timeout` never | A power cut, storage taken out |
+| Saves through the session | The request, its bounds, the answers and their codes, the file written | A slow, full or missing card only when asked for (`--save-delay`, `--fail`). `--fail save_timeout` answers at once and always leaves the save on the card; a console answers after 20 s, and the save may be there or not | A power cut, storage taken out |
 | Directory saves | The declaration, which files are taken or left out and why, the size, the restore | One capture, at the end; a console also takes them during play | The same |
-| A damaged save | The previous copy is given back, or none, as on a console | A previous copy written by hand, in UTF-16 or nested past 64 levels, is given back here and refused there | — |
+| A damaged save | The previous copy is given back, or none, as on a console | — | — |
 | Memory, tasks and storage | The entry's size and what it leaves of the launch store | — | The bounds applied: [limits](limits.md) |
 | The session's variables | Every name and value that is the game's to read, and the refusal to set one | `PATH`, `XDG_RUNTIME_DIR` and the simulator's own are added; `LANG` and the console's settings for SDL and OpenAL are not set | — |
 | How a session ends | SIGTERM, 3 s, SIGKILL, for every process of the game (Linux); the game's own status | A deadline for the first picture is not applied | The system button, storage taken out while playing |
 | The game's own menu | Its rule, the order, `MUN_MENU_ENTRY` | — | How the options look |
 | MUN Shape | The console's own checker, and the files byte for byte | — | How it looks and moves |
-| The front display, `mun-display/1` | Every message taken or dropped, every answer, the picture's levels, its expiry | `asleep` lasts the whole session, so waking is not simulated; the count of pictures "that can have been shown" is an estimate and can fall short by a few | A picture on the panel, its brightness, its care, its sleep |
+| The front display, `mun-display/1` | Every message taken or dropped, every answer, the picture's levels, its expiry | `asleep` lasts the whole session, so waking is not simulated; the count of pictures "that can have been shown" is a ceiling: a console shows that many, or a few less | A picture on the panel, its brightness, its care, its sleep |
 | Runtime profiles and libraries | `linux-arm64-v0` and `linux-arm64-gl-v0`: the list is MUN OS's | OpenGL is drawn in software | The GPU, its driver, speed |
-| Errors | The codes of saves, of the package and of a menu option, as MUN OS spells them | A request longer than the console reads is noted `not_saved` here and `no_save_asked` there | Results only its launcher gives: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
+| Errors | The codes of saves, of the package and of a menu option, as MUN OS spells them | — | Results only its launcher gives: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
 
 Not supported by v0.1.0-dev.6, and so by no package: a display server and
 Vulkan (`linux-arm64-wayland-v0`, the devkit's beta), and telling a game

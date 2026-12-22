@@ -370,6 +370,7 @@ console's does, with its codes and sentences.
 mdk sim --container --fail no_space      # every save is refused as a full card
 mdk sim --container --fail save_failed:1 # the next save is not attended; the one after is
 mdk sim --container --fail closed:1      # the console closes the next save's connection unanswered
+mdk sim --container --fail save_timeout:1 # the card has the next save, and no answer came: not confirmed
 mdk sim --container --stop-after 5       # SIGTERM after 5 s, SIGKILL 3 s later
 mdk sim --container --save-delay 2       # a slow card
 mdk sim --container --hold-saves --stop-when saving   # stopped while a save is unanswered
@@ -555,7 +556,7 @@ What a refusal means for the game:
 | `no_space`, `card_removed`, `card_mismatch`, `card_unavailable`, `save_path_unsafe`, `write_failed`, `sync_failed`, `reader_unavailable` | The card, or the reader, could not take the save. The save it held before is intact | Tell the player; the next attempt needs the card's situation to change |
 | `save_failed`, `save_busy` | The console could not attend this request (it was busy with another save, or could not pass this one on). Nothing was written | Passing: say "not saved" and offer the save again at the game's next save point. Do not retry in a loop |
 | `save_too_large`, `save_invalid` | The request itself | A fault in the game: fix the payload |
-| `save_timeout` | The request reached the card and no answer came back within the console's 20 s. The save may or may not be on the card | Say "not confirmed", never "lost" and never "saved"; the game may ask again. `mdk sim` does not produce this answer |
+| `save_timeout` | The request reached the card and no answer came back within the console's 20 s. The save may or may not be on the card | Say "not confirmed", never "lost" and never "saved"; the game may ask again. `mdk sim --fail save_timeout` gives this answer at once, and the save is on the simulated card |
 
 Two things a game does not see as a save's answer, on MUN OS
 v0.1.0-dev.6:

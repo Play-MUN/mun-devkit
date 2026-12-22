@@ -15,6 +15,7 @@ Two things, each printed as JSON lines and decided nowhere here:
 - one line a session: a small game run by the simulator with the panel in
   each state, and what the game and the record saw."""
 
+import errno
 import hashlib
 import json
 import os
@@ -68,6 +69,11 @@ SENT = [
 ]
 
 
+# What a client meets when the endpoint closes its connection: the first if the hello was still unread,
+# the second if it was sent after the close. Which one is a race between the two, not an answer.
+CLOSED = (errno.ECONNRESET, errno.EPIPE)
+
+
 def answer(connection, wait=1.0):
     """What comes back on `connection` within `wait`: the bytes in hex, "closed" or "nothing"."""
     connection.settimeout(wait)
@@ -76,7 +82,7 @@ def answer(connection, wait=1.0):
     except socket.timeout:
         return "nothing"
     except OSError as error:
-        return f"error {error.errno}"
+        return "closed" if error.errno in CLOSED else f"error {error.errno}"
     return got.hex() if got else "closed"
 
 
@@ -96,7 +102,7 @@ def talk(path):
         second.send(message(1))
         said["second"] = answer(second)
     except OSError as error:
-        said["second"] = f"refused {error.errno}"
+        said["second"] = "closed" if error.errno in CLOSED else f"refused {error.errno}"
     second.close()
     first.send(message(2, 1000, frame(5)))              # the first one is as it was
     first.send(message(1))
@@ -341,10 +347,23 @@ def at_the_end(holder, case, state, expiry, clear=False, lose=False, later=1.0):
     panel.close()
 
 
+def close_together(holder):
+    """Three different frames sent one after another, then the session's end a second later."""
+    panel = frontpanel.Panel(holder / "close.sock")
+    client, _ = hello_and(*(message(2, 0, frame(level)) for level in (2, 3, 4)))(panel.path)
+    panel.finish()
+    received_in = panel.since()
+    record = panel.record(received_in + 1)
+    print(json.dumps({"case": "close together", "frames": record["frames"], "received_in": received_in}))
+    client.close()
+    panel.close()
+
+
 def edges(holder):
     for case in (lambda: kept(holder, "kept-no-frame", []),
                  lambda: kept(holder, "kept-frames", [message(2, 0, frame(4)), message(2, 0, frame(5))]),
                  lambda: busy_idles(holder),
+                 lambda: close_together(holder),
                  lambda: at_the_end(holder, "unexpired", "present", 5000),
                  lambda: at_the_end(holder, "no-expiry", "present", 0),
                  lambda: at_the_end(holder, "expired", "present", 20),

@@ -348,6 +348,23 @@ with its first release.
   the record and on a console.
 - `--stop-when ready` stops a session once the game has created the file
   named in `MUN_SIM_READY_FILE`.
+- **A `--stop-when` whose moment never came is no success.** `mdk sim`
+  ended with 0 when the game left, or `--timeout` stopped it, before it
+  saved or said it was ready. It now ends with 4 (3 if the game failed),
+  says `E-SIM-NOT-DONE`, and records it in `stop_when`, apart from the
+  game's own result, which is kept.
+- **`--fail save_timeout`**: the answer a console gives when its card said
+  nothing in time. The simulated card has the save, the game is told it was
+  not confirmed, and the session's note is `save_unconfirmed`: a game that
+  takes the answer for a loss meets that save at its next start.
+- What a session is given back, and its notes, follow MUN OS's services in
+  three cases more: a previous copy in UTF-16, or nested past the
+  envelope's bound, is not given back; and a request line over the limit is
+  answered without counting as a save the game asked for.
+- The front display's `shown_at_most` follows the rule of the console's
+  player: the first picture at once, and the newest one at each slot after
+  it. It counted one a slot of the clock, and could give fewer than a
+  console shows: two different frames sent together are two pictures.
 - A game that said it was ready just as the simulator looked could be
   stopped by `--stop-when ready` before what that word asks for was done:
   the picture of `--screenshot`, the loss of `--lose-display`, or the front

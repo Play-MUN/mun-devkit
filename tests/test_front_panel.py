@@ -100,6 +100,102 @@ class Protocol(unittest.TestCase):
         self.assertEqual(frontpanel.hello_reply(PANEL), service("games").HELLO_REPLY)
 
 
+class TheRate(unittest.TestCase):
+    """How many frames a session can have had on the panel (frontpanel.Shown)
+    against the player of MUN OS's display service, which decides it on a
+    console, given the same frames, clears and expiries at the same times."""
+
+    END = 0.2           # seconds after the last event: every slot and expiry tried here has come by then
+
+    @staticmethod
+    def picture(level):
+        return bytes([level * 17]) * FRAME_BYTES
+
+    def counted(self, events):
+        shown = frontpanel.Shown(PANEL["frames_per_second"])
+        for at, level, expiry in events:
+            if level is None:
+                shown.clear(at)
+            else:
+                shown.frame(self.picture(level), expiry, at)
+        shown.settle(events[-1][0] + self.END)
+        return shown.count
+
+    def on_the_console(self, events):
+        """The pictures the service's player puts up, looked at every
+        millisecond, as its loop does when a slot comes."""
+        player, panel, policy = service("player"), service("panel"), service("policy")
+
+        class Device:
+            chunk = 4096
+
+            def bits(self, count):
+                pass
+
+            def write(self, data):
+                return len(data)
+
+            def close(self):
+                pass
+
+        playing = player.Player(panel.Panel(Device(), 12), "/nonexistent", dict(policy.POLICY))
+        waiting, shown = list(events), []
+        presented = player.Session.presented
+
+        def noted(session, now):
+            shown.append(now)
+            presented(session, now)
+
+        with mock.patch.object(service("journal"), "log", lambda *said, **more: None), \
+                mock.patch.object(player.Session, "presented", noted):
+            playing.session_open("s", 0.0)
+            for tick in range(round((events[-1][0] + self.END) * 1000) + 1):
+                while waiting and waiting[0][0] <= tick / 1000:
+                    at, level, expiry = waiting.pop(0)
+                    if level is None:
+                        playing.game_clear("s", at)
+                    else:
+                        playing.game_frame("s", self.picture(level), expiry, at)
+                playing.tick(tick / 1000)
+        return len(shown)
+
+    def test_what_can_have_been_shown_of_a_few_frames(self):
+        # A slot is 1 / 30 s: 33.3 ms. The first picture is up at once; the newest of those that come
+        # meanwhile is up at the slot.
+        for events, shown in (
+                ([(0.0, 1, 0), (0.010, 2, 0)], 2),                          # the second at 33.3 ms
+                ([(0.0, 1, 0), (0.010, 2, 0), (0.020, 3, 0)], 2),           # the third took the second's place
+                ([(0.0, 1, 0), (0.010, 1, 0)], 1),                          # the same picture again
+                ([(0.0, 1, 0), (0.010, 2, 0.010)], 1),                      # expired at 20 ms, before its slot
+                ([(0.0, 1, 0), (0.010, 2, 0), (0.020, None, 0)], 1),        # cleared before its slot
+                ([(0.0, 1, 0), (0.010, None, 0), (0.020, 1, 0)], 2),        # up again after a clear, at 33.3 ms
+                # One every 10 ms, the last at 290 ms: at 0 and at the nine slots from 33.3 to 300 ms.
+                ([(n / 100, n % 15 + 1, 0) for n in range(30)], 10)):
+            with self.subTest(events=events[:3]):
+                counted = self.counted(events)
+                self.assertEqual(counted, shown)
+                if HAS_PANEL:
+                    self.assertEqual(counted, self.on_the_console(events))
+
+    def test_a_console_never_shows_more_than_the_record_says_it_can(self):
+        if not HAS_PANEL:
+            return self.assertFalse(SERVICE.exists())      # this MUN OS has no display service to hold it to
+        chance = random.Random(20261221)                   # nosec B311: a repeatable walk, not a secret
+        close = 0
+        for _ in range(150):
+            at, events = 0.0, []
+            for _ in range(chance.randint(2, 20)):
+                at = round(at + chance.choice((0.004, 0.012, 0.030, 0.034, 0.1)), 3)
+                level = None if chance.random() < 0.08 else chance.randint(1, 6)
+                events.append((at, level, chance.choice((0, 0, 0, 0.02, 0.05, 0.5))))
+            counted, theirs = self.counted(events), self.on_the_console(events)
+            self.assertGreaterEqual(counted, theirs, events)
+            close += counted == theirs
+        # A ceiling that is any use: the console's own number in most of the walks. The rest are frames
+        # equal to an earlier one, and slots its loop attended up to a millisecond late.
+        self.assertGreater(close, 75)
+
+
 class Pictures(unittest.TestCase):
     def test_a_frame_is_written_pixel_for_pixel_and_enlarged_whole(self):
         """The wire carries two pixels a byte, the left one in the high four
@@ -227,7 +323,7 @@ class OnLinux(unittest.TestCase):
         self.assertEqual(theirs["said"]["hello"], theirs["hello_reply"])
         self.assertEqual(theirs["said"]["first_after_the_second"], theirs["hello_reply"])
         self.assertEqual(theirs["said"]["later"], theirs["hello_reply"])
-        self.assertNotEqual(theirs["said"]["second"], theirs["hello_reply"])
+        self.assertEqual(theirs["said"]["second"], "closed")
         # What each took. The service hands its player every frame and clear, in order; the same
         # sequence gives the counts the simulator must report.
         frames = [event for event in theirs["events"] if event[0] == "frame"]
@@ -304,6 +400,18 @@ class OnLinux(unittest.TestCase):
         self.assertLess(frames["shown_at_most"], frames["received"])
         self.assertGreaterEqual(frames["shown_at_most"], 1)
         self.assertIn(f"the panel's rate is {PANEL['frames_per_second']} a second", seen["described"])
+
+    def test_the_last_of_a_few_frames_sent_together_is_counted_at_its_slot(self):
+        if not HAS_PANEL:
+            return self.assertFalse(SERVICE.exists())      # no display service in this MUN OS
+        seen = self.case("close together")
+        # The first is up at once and the last at the slot after it; the one between has a slot of its
+        # own only if the three took longer than one slot to arrive.
+        slot = 1 / PANEL["frames_per_second"]
+        self.assertEqual(seen["frames"]["received"], 3)
+        self.assertGreaterEqual(seen["frames"]["shown_at_most"], 2)
+        if seen["received_in"] < slot:
+            self.assertEqual(seen["frames"]["shown_at_most"], 2)
 
     def test_a_panel_that_goes_away_leaves_the_game_without_one_and_the_session_good(self):
         if not HAS_PANEL:
