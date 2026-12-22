@@ -357,6 +357,9 @@ with its first release.
   nothing in time. The simulated card has the save, the game is told it was
   not confirmed, and the session's note is `save_unconfirmed`: a game that
   takes the answer for a loss meets that save at its next start.
+  `--stop-when saved` counts that save, for it is on the card, and the
+  summary says what was written apart from what the game was told. A save
+  the card refused keeps its own cause.
 - What a session is given back, and its notes, follow MUN OS's services in
   three cases more: a previous copy in UTF-16, or nested past the
   envelope's bound, is not given back; and a request line over the limit is
