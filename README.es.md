@@ -116,8 +116,13 @@ motor de contenedores, y dice qué hacer con lo que falte.
 es una sola página, de una carpeta vacía a un juego que guarda y recupera,
 en C, con Godot 3 o con Godot 4. Para llevar a un devkit más nuevo un juego
 que ya tienes, lee
-[llevar un juego a un devkit más nuevo](docs/upgrading.es.md). En breve,
-para un juego nuevo en C:
+[llevar un juego a un devkit más nuevo](docs/upgrading.es.md).
+
+Las notas que siguen a `#` no son parte de la orden. El terminal de macOS
+(zsh) las toma como si lo fueran cuando pegas una línea: escribe antes en él
+`setopt interactive_comments`.
+
+En breve, para un juego nuevo en C:
 
 ```sh
 ./mdk doctor                    # qué tiene este ordenador y qué le falta
