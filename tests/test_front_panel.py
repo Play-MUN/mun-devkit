@@ -323,7 +323,7 @@ class OnLinux(unittest.TestCase):
         self.assertEqual(theirs["said"]["hello"], theirs["hello_reply"])
         self.assertEqual(theirs["said"]["first_after_the_second"], theirs["hello_reply"])
         self.assertEqual(theirs["said"]["later"], theirs["hello_reply"])
-        self.assertNotEqual(theirs["said"]["second"], theirs["hello_reply"])
+        self.assertEqual(theirs["said"]["second"], "closed")
         # What each took. The service hands its player every frame and clear, in order; the same
         # sequence gives the counts the simulator must report.
         frames = [event for event in theirs["events"] if event[0] == "frame"]
