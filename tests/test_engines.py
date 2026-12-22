@@ -86,6 +86,16 @@ class Case(unittest.TestCase):
 
 
 class Stale(Case):
+    def test_a_record_cut_after_the_digest_still_warns_without_a_traceback(self):
+        entry = b"engine"
+        digest = self.built(entry)
+        self.change("client/c/mun.c")
+        record = next(self.devkit.glob(".local/godot3/*/mun/build.txt"))
+        text = record.read_text(encoding="utf-8")
+        line = next(line for line in text.splitlines() if line.startswith("inputs: "))
+        record.write_text(text.split(line)[0] + line, encoding="utf-8")
+        self.assertIn("W-ENGINE-STALE", self.said(digest))
+
     def test_an_engine_of_these_sources_is_said_nothing_of(self):
         for name in ("mun-godot3", "mun-godot4", "mun-godot4-gl"):
             with self.subTest(engine=name):

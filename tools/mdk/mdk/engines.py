@@ -72,7 +72,9 @@ def sources(text: str) -> Dict[str, str]:
 def changed(record: str, now: str) -> List[str]:
     """What is not the same in the record's list and in the one of the
     sources now: files by name, or a line that names none, as it is now."""
-    listed = record.split("\ninputs: ", 1)[1].split("\n", 1)[1]
+    listed = record.partition("\ninputs: ")[2].partition("\n")[2]
+    if not listed.strip():
+        return []
     before, after = sources(listed), sources(now)
     names = sorted(name for name in before.keys() | after.keys() if before.get(name) != after.get(name))
     return names or [line.strip() for line in now.splitlines() if line.strip() not in listed]
@@ -102,7 +104,8 @@ def check(entry_sha256: Optional[str], devkit: Path = osrepo.DEVKIT_ROOT) -> Lis
     if len(recorded) == 1:
         names = changed(record, now)
         more = f" and {len(names) - NAMED} more" if len(names) > NAMED else ""
-        why = f"Changed since it was built: {', '.join(names[:NAMED])}{more}."
+        why = (f"Changed since it was built: {', '.join(names[:NAMED])}{more}." if names
+               else "The inputs changed. The build record has no list of files to compare.")
     else:
         why = "Its record does not say what it was built from: an earlier devkit built it."
     return [MdkError(
