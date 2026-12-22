@@ -314,7 +314,8 @@ def parser() -> argparse.ArgumentParser:
                 "2 the command line was not understood: nothing was run (the usage, on standard error); "
                 "3 the game failed, crashed or had to be killed; "
                 "4 the game ended well but its display server was lost, a picture or a loss of the display "
-                "that was asked for was not done, the front display's state lost or its pictures asked for "
+                "that was asked for was not done, the moment --stop-when waits for never came, "
+                "the front display's state lost or its pictures asked for "
                 "were not done, the simulator could not tell that every process of the game ended or did not "
                 "see the save service stop, or the files of a game with directory saves were not copied; "
                 "128 + N a person stopped the run with signal N (130 for Ctrl-C): the game was stopped as a "
@@ -330,7 +331,9 @@ def parser() -> argparse.ArgumentParser:
                         "has no save service, so only ready")
     p.add_argument("--timeout", type=float, metavar="SECONDS", help="the simulator's own bound for the run")
     p.add_argument("--fail", action="append", metavar="CODE[:N]",
-                   help="answer saves with this code (every save, or the next N): " + ", ".join(sorted(sim.FAULTS)))
+                   help="answer saves with this code (every save, or the next N): " + ", ".join(sorted(sim.FAULTS))
+                        + ". With save_timeout the simulated card has the save and the game is told that no answer "
+                          "came; with any other the save is not written")
     p.add_argument("--save-delay", type=float, metavar="SECONDS", help="how long the simulated card takes to save")
     p.add_argument("--hold-saves", action="store_true",
                    help="the simulated card does not answer a save while the session lasts; "

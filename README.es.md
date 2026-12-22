@@ -394,6 +394,7 @@ consola, con sus códigos y sus frases.
 mdk sim --container --fail no_space      # todo guardado se rechaza como tarjeta llena
 mdk sim --container --fail save_failed:1 # el siguiente guardado no se atiende; el de después sí
 mdk sim --container --fail closed:1      # la consola cierra sin responder la conexión del siguiente guardado
+mdk sim --container --fail save_timeout:1 # la tarjeta tiene el siguiente guardado y no llegó respuesta: sin confirmar
 mdk sim --container --stop-after 5       # SIGTERM a los 5 s, SIGKILL 3 s después
 mdk sim --container --save-delay 2       # una tarjeta lenta
 mdk sim --container --hold-saves --stop-when saving   # detenido con un guardado sin responder
@@ -595,7 +596,7 @@ Qué significa un rechazo para el juego:
 | `no_space`, `card_removed`, `card_mismatch`, `card_unavailable`, `save_path_unsafe`, `write_failed`, `sync_failed`, `reader_unavailable` | La tarjeta, o el lector, no pudo aceptar la partida. La que tenía antes está intacta | Decírselo al jugador; el siguiente intento necesita que cambie la situación de la tarjeta |
 | `save_failed`, `save_busy` | La consola no pudo atender esta petición (estaba ocupada con otro guardado, o no pudo pasar este). No se escribió nada | Pasajero: decir «no guardado» y ofrecer el guardado de nuevo en el siguiente punto de guardado del juego. No reintentar en bucle |
 | `save_too_large`, `save_invalid` | La propia petición | Un fallo del juego: corregir los datos |
-| `save_timeout` | La petición llegó a la tarjeta y no volvió ninguna respuesta en los 20 s de la consola. La partida puede estar o no en la tarjeta | Decir «sin confirmar», nunca «perdido» ni «guardado»; el juego puede volver a pedirlo. `mdk sim` no produce esta respuesta |
+| `save_timeout` | La petición llegó a la tarjeta y no volvió ninguna respuesta en los 20 s de la consola. La partida puede estar o no en la tarjeta | Decir «sin confirmar», nunca «perdido» ni «guardado»; el juego puede volver a pedirlo. `mdk sim --fail save_timeout` da esta respuesta enseguida, y la partida queda en la tarjeta simulada |
 
 Dos cosas que un juego no ve como respuesta a un guardado, en MUN OS
 v0.1.0-dev.6:

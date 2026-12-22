@@ -341,10 +341,23 @@ def at_the_end(holder, case, state, expiry, clear=False, lose=False, later=1.0):
     panel.close()
 
 
+def close_together(holder):
+    """Three different frames sent one after another, then the session's end a second later."""
+    panel = frontpanel.Panel(holder / "close.sock")
+    client, _ = hello_and(*(message(2, 0, frame(level)) for level in (2, 3, 4)))(panel.path)
+    panel.finish()
+    received_in = panel.since()
+    record = panel.record(received_in + 1)
+    print(json.dumps({"case": "close together", "frames": record["frames"], "received_in": received_in}))
+    client.close()
+    panel.close()
+
+
 def edges(holder):
     for case in (lambda: kept(holder, "kept-no-frame", []),
                  lambda: kept(holder, "kept-frames", [message(2, 0, frame(4)), message(2, 0, frame(5))]),
                  lambda: busy_idles(holder),
+                 lambda: close_together(holder),
                  lambda: at_the_end(holder, "unexpired", "present", 5000),
                  lambda: at_the_end(holder, "no-expiry", "present", 0),
                  lambda: at_the_end(holder, "expired", "present", 20),

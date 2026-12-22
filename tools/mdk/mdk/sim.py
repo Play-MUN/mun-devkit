@@ -84,11 +84,15 @@ WRITE_FAILURES: Dict[Optional[int], str] = {errno.ENOSPC: "no_space", errno.EIO:
 # Answered by the launcher before the card is asked.
 LAUNCHER_FAULTS = {"reader_unavailable": "El lector de tarjetas no está disponible",
                    "save_failed": "El lanzador no pudo atender el guardado"}
+# Answered by the launcher when the card service took the save and gave no answer in its time (20 s on a
+# console). The save may be on the card or not: neither a refusal nor a loss (docs/saves.md).
+SAVE_TIMEOUT = "save_timeout"
+SILENCE = {SAVE_TIMEOUT: "No se pudo hablar con el lector de tarjetas"}
 TOO_LARGE = "La partida supera el tamaño permitido"
 # Not a code: the console closes the connection without an answer, as it does
 # when the session ends while a save is being asked.
 CLOSED = "closed"
-ANSWERED_FAULTS = {**CARD_FAULTS, **LAUNCHER_FAULTS}       # code -> the console's sentence
+ANSWERED_FAULTS = {**CARD_FAULTS, **LAUNCHER_FAULTS, **SILENCE}       # code -> the console's sentence
 FAULTS = {**ANSWERED_FAULTS, CLOSED: "(the connection is closed without an answer)"}
 
 
@@ -135,17 +139,12 @@ class SimCard:
         with open(path, "rb") as stream:
             return stream.read(limit + 1)
 
-    def _parse_save(self, data: bytes):
-        if self.info.get("saves_directory"):
-            return self.rules.parse_envelope(data)
-        return json.loads(data)
-
     def _is_envelope(self, data: Optional[bytes]) -> bool:
         _, limit = self.rules.save_bounds(self.info)
         if data is None or len(data) > limit:
             return False
         try:
-            document = self._parse_save(data)
+            document = self.rules.parse_envelope(data)
         except (ValueError, RecursionError):
             return False
         if not isinstance(document, dict) or document.get("format") != self.format:
@@ -161,7 +160,7 @@ class SimCard:
 
     def _other_generation(self, data: Optional[bytes]) -> Optional[str]:
         try:
-            document = self._parse_save(data) if data is not None else None
+            document = self.rules.parse_envelope(data) if data is not None else None
         except (ValueError, RecursionError):
             return None
         found = document.get("format") if isinstance(document, dict) else None
@@ -205,7 +204,7 @@ class SimCard:
         it did not write this file, and could not write it back marked."""
         if previous is None or not self._is_envelope(previous):
             return None
-        document = self._parse_save(previous)
+        document = self.rules.parse_envelope(previous)
         document["recovered_from"] = "save.json.prev"
         try:
             return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
@@ -373,6 +372,12 @@ class SaveGate:
     when the session ends, as a console's card service finishes a write
     that is under way.
 
+    A card that does not answer (`fail` with "save_timeout") has the save
+    all the same: it is written, and the game is told that no answer came.
+    That is the worse of the two outcomes a console leaves open, for a game
+    that would take it for a save that was lost. The answer comes when the
+    save is done, not after the 20 s a console waits.
+
     `clock` is the time the service reads to close a connection that asks
     nothing: monotonic seconds."""
 
@@ -419,7 +424,7 @@ class SaveGate:
     def _record(self, save: Dict[str, Any], saving: Optional[bool] = None,
                 asked: Optional[Dict[str, Any]] = None) -> None:
         """Note the answer to a request: to `asked`, its entry among the
-        requests, or to a new one for a request refused as it was read."""
+        requests, or to a new one for a request refused as it was checked."""
         with self._state:
             if asked is None:
                 self._requests.append(save)
@@ -488,6 +493,8 @@ class SaveGate:
                 outcome: Dict[str, Any] = {"ok": False, "error": {"code": fault, "message": CARD_FAULTS[fault]}}
             else:
                 outcome = self.card.write(self.session, schema, message["data"])
+            if self._take_fault(SILENCE):
+                outcome = {"ok": False, "error": {"code": SAVE_TIMEOUT, "message": SILENCE[SAVE_TIMEOUT]}}
             self._record({"ok": bool(outcome.get("ok")), **({"bytes": outcome["bytes"]} if outcome.get("ok")
                                                              else {"code": outcome["error"]["code"]})},
                          saving=False, asked=asked)
@@ -530,8 +537,9 @@ class SaveGate:
             return self._state.wait_for(lambda: not self.saving, timeout)
 
     def asked(self) -> List[Dict[str, Any]]:
-        """Every request, in the order the game asked, each with its answer
-        as in `saves`, or empty while it has none."""
+        """Every request the service read, in the order the game asked, each
+        with its answer as in `saves`, or empty while it has none. A line
+        too long to be read is in `saves` alone."""
         with self._state:
             return [dict(request) for request in self._requests]
 
@@ -596,8 +604,11 @@ class SaveGate:
                     # Anything after the request line is read and dropped.
                     requests = reader.feed(data) if (data and reader) else []
                 except OverflowError:
-                    # No save needs a line that long: the game is told, then dropped.
-                    self._record({"ok": False, "code": "save_too_large"})
+                    # No save needs a line that long: the game is told, then dropped. It is an answer (`saves`)
+                    # to no request: a console never read one, and what its result says counts none (asked()).
+                    with self._state:
+                        self.saves.append({"ok": False, "code": "save_too_large"})
+                        self._state.notify_all()
                     send(connection, {"type": "saved", "ok": False,
                                       "error": {"code": "save_too_large", "message": TOO_LARGE}})
                     drop(connection)
@@ -737,10 +748,11 @@ def saving_notes(restore: Dict[str, Any], requests: List[Dict[str, Any]]) -> Lis
     what was restored, then the last save the game asked for, in the order
     it asked. As the console's launcher does, a request answered save_busy,
     or no_session once the session is over, is not counted. The last one
-    confirmed is `saved`; refused, `not_saved`; never answered,
-    `save_unconfirmed`; beside either of those two, an earlier confirmed
-    save is `saved_earlier`. What the simulator does not do (take a card
-    out, lose a reader, restart a launcher) has no note here."""
+    confirmed is `saved`; refused, `not_saved`; never answered, or answered
+    that the card said nothing in its time, `save_unconfirmed`. Beside
+    either of those two, an earlier confirmed save is `saved_earlier`. What
+    the simulator does not do (take a card out, lose a reader, restart a
+    launcher) has no note here."""
     notes = ["restored_previous"] if restore.get("recovered") else []
     refused = restore.get("error", {}).get("code")
     if refused in RESTORE_NOTES:
@@ -750,7 +762,8 @@ def saving_notes(restore: Dict[str, Any], requests: List[Dict[str, Any]]) -> Lis
         return notes + ["no_save_asked"]
     if counted[-1].get("ok"):
         return notes + ["saved"]
-    notes.append("not_saved" if "ok" in counted[-1] else "save_unconfirmed")
+    refused_outright = "ok" in counted[-1] and counted[-1].get("code") != SAVE_TIMEOUT
+    notes.append("not_saved" if refused_outright else "save_unconfirmed")
     if any(request.get("ok") for request in counted[:-1]):
         notes.append("saved_earlier")
     return notes
@@ -931,6 +944,7 @@ class _Session:
         self.processes: Optional[ended.Session] = None          # and the processes of its game
         self.taken: Dict[str, Any] = {}                         # what was done of the display server, as asked
         self.asked: List[int] = []                              # the signals of a person's stop, as they came
+        self.reached_state = False                              # what --stop-when names happened
 
     def said(self, line: str) -> None:
         self.log(f"session {self.name}: {line}")
@@ -1161,7 +1175,8 @@ class _Session:
             if when_ready is not None and said:
                 when_ready()
                 when_ready = None
-            reason = self._why(policy, now, said)
+            self.reached_state = self.reached_state or self._reached(policy.when, said)
+            reason = self._why(policy, now)
             if reason is None:
                 time.sleep(0.02)
                 continue
@@ -1172,19 +1187,28 @@ class _Session:
             stop["killed"] = _end(process)
             if not stop["killed"]:
                 stop["seconds_to_end"] = round(time.monotonic() - asked, 3)
+        if policy.when is not None:
+            # A game may do what was waited for and leave by itself between two looks: looked at once more,
+            # unless it was stopped, as what a game does on being stopped is not what the run waited for.
+            if not stop["requested"] and not self.reached_state:
+                self.reached_state = self._reached(policy.when, STOP_STATES["ready"](self.gate, self.ready))
+            self.record["stop_when"] = {"state": policy.when, "reached": self.reached_state}
         return stop
 
-    def _why(self, policy: StopPolicy, now: float, said: bool) -> Optional[str]:
+    def _reached(self, state: Optional[str], said: bool) -> bool:
+        """Whether the state a stop waits for has come. `said` is this round's
+        one look at the game's word that it is ready: looked at a second time,
+        a word said meanwhile would stop the game before its picture."""
+        return said if state == "ready" else STOP_STATES[state](self.gate, self.ready)
+
+    def _why(self, policy: StopPolicy, now: float) -> Optional[str]:
         """Why the game is to be stopped at `now`, if it is: a person's stop,
-        a lost display server, a stop `policy` asks for, then its time limit.
-        `said` is this round's one look at the game's word: looked at a second
-        time, a word said meanwhile would stop the game before its picture."""
+        a lost display server, a stop `policy` asks for, then its time limit."""
         if self.asked:
             return "interrupted"
         if self.compositor is not None and not self.compositor.alive():
             return "display_lost"
-        at_stop = said if policy.when == "ready" else STOP_STATES[policy.when](self.gate, self.ready)
-        if (policy.after is not None and now >= self.started + policy.after) or at_stop:
+        if (policy.after is not None and now >= self.started + policy.after) or self.reached_state:
             return "stop"
         if policy.timeout is not None and now >= self.started + policy.timeout:
             return "timeout"
@@ -1282,10 +1306,11 @@ def status(record: Dict[str, Any]) -> int:
     own result is good and the session is still not one to trust: its display
     server was lost under it (asked for with --lose-display or not), or
     something the run asked of the simulator was not done: a picture not
-    taken, a loss of the display never tried, the game's processes not all
-    seen to end, the save service not seen to stop (its count of saves may
-    be short), or the directory saves of a game that declares them not
-    copied (the capture was refused, or the session was not seen to end).
+    taken, a loss of the display never tried, a --stop-when whose moment
+    never came, the game's processes not all seen to end, the save service
+    not seen to stop (its count of saves may be short), or the directory
+    saves of a game that declares them not copied (the capture was refused,
+    or the session was not seen to end).
     The record has each apart.
 
     A session a person stopped (Ctrl-C, SIGTERM or a closed terminal; the
@@ -1297,7 +1322,8 @@ def status(record: Dict[str, Any]) -> int:
         return 3
     shown = record.get("display", {})
     unmet = (not shown.get("screenshot", {"taken": True})["taken"]         # a picture asked for and not taken
-             or not shown.get("loss", {"triggered": True})["triggered"])   # a loss asked for and never tried
+             or not shown.get("loss", {"triggered": True})["triggered"]    # a loss asked for and never tried
+             or not record.get("stop_when", {"reached": True})["reached"])  # a moment waited for that never came
     over = (record.get("ended", {"verified": True})["verified"]
             and record.get("save_service", {"stopped": True})["stopped"])
     if shown.get("lost") or unmet or not over or not dirsaves.trusted(record.get("directory_saves")):
@@ -1494,7 +1520,8 @@ def describe(record: Dict[str, Any]) -> str:
                     else f"ended in {stop.get('seconds_to_end')} s"))
     saves = record.get("saves", [])
     good = sum(1 for save in saves if save["ok"])
-    refused = [save["code"] for save in saves if not save["ok"]]
+    silent = sum(1 for save in saves if save.get("code") == SAVE_TIMEOUT)
+    refused = [save["code"] for save in saves if not save["ok"] and save["code"] != SAVE_TIMEOUT]
     lines = [f"session {record['session']}: {restored}",
              f"  game {ending} after {record['seconds']} s{_whose_end(record)}"]
     if record.get("menu_entry"):
@@ -1507,7 +1534,13 @@ def describe(record: Dict[str, Any]) -> str:
     if by_directory:
         lines += dirsaves.describe(by_directory)
     else:
-        lines.append(f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else ""))
+        lines.append(f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")
+                     + (f", {silent} not confirmed ({SAVE_TIMEOUT}: the card has it and the game was told that no "
+                        "answer came)" if silent else ""))
+    waited = record.get("stop_when")
+    if waited and not waited["reached"]:
+        lines.append(f"  E-SIM-NOT-DONE --stop-when {waited['state']}: that moment never came, so the game was not "
+                     "stopped at it and this run shows nothing about it. How the game itself ended is above")
     if record.get("notes"):
         lines.append("  notes: " + ", ".join(record["notes"]))
     if not record.get("save_service", {"stopped": True})["stopped"]:

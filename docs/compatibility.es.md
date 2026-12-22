@@ -61,9 +61,9 @@ aquí puede mostrar.
 | El paquete `NAME.mun`: su formato y su validación | Todo: lo hace, lo relee y lo juzga la herramienta de MUN OS | — | — |
 | Identidad, edición y versión | El ID, la regla de la versión y la edición, que es la que da una consola | El simulador guarda las partidas por ID; la biblioteca de una consola, por edición | — |
 | Tamaño y límites del contenido | El tamaño automático; la profundidad, las entradas y las rutas del contenido | Una sesión no rechaza una escritura en el contenido | — |
-| Guardados a través de la sesión | La petición, sus límites, las respuestas y sus códigos, el archivo escrito | Una tarjeta lenta, llena o ausente solo si se pide (`--save-delay`, `--fail`); `save_timeout`, nunca | Un corte de corriente, un almacenamiento retirado |
+| Guardados a través de la sesión | La petición, sus límites, las respuestas y sus códigos, el archivo escrito | Una tarjeta lenta, llena o ausente solo si se pide (`--save-delay`, `--fail`). `--fail save_timeout` responde enseguida y siempre deja la partida en la tarjeta; una consola responde a los 20 s, y la partida puede estar o no | Un corte de corriente, un almacenamiento retirado |
 | Guardados por directorio | La declaración, qué archivos se toman o se dejan fuera y por qué, el tamaño, la restauración | Una sola captura, al final; una consola las hace también durante la partida | Lo mismo |
-| Una partida dañada | Se devuelve la copia anterior, o ninguna, como en una consola | Una copia anterior escrita a mano, en UTF-16 o con más de 64 niveles, se devuelve aquí y se rechaza allí | — |
+| Una partida dañada | Se devuelve la copia anterior, o ninguna, como en una consola | — | — |
 | Memoria, tareas y almacenamiento | El tamaño del ejecutable y lo que deja del almacén de arranque | — | Los límites aplicados: [límites](limits.es.md) |
 | Las variables de la sesión | Cada nombre y valor que un juego puede leer, y el rechazo a definir uno | Se añaden `PATH`, `XDG_RUNTIME_DIR` y las del propio simulador; no se definen `LANG` ni los ajustes de la consola para SDL y OpenAL | — |
 | Cómo termina una sesión | SIGTERM, 3 s, SIGKILL, para todos los procesos del juego (Linux); el estado del propio juego | No se aplica un plazo para la primera imagen | El botón del sistema, un almacenamiento retirado durante la partida |

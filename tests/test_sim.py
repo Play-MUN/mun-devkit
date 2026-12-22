@@ -6,6 +6,8 @@ docs/saves.md): what a request must be, what each refusal says, what the
 card holds afterwards, and what a session is handed back."""
 
 import errno
+import importlib
+import itertools
 import json
 import os
 import re
@@ -588,7 +590,23 @@ class Faults(Scratch):
                 answer = ask(gate.path, save_line({"n": 1}))
                 self.assertEqual((answer["ok"], answer["error"]["code"], answer["error"]["message"]),
                                  (False, code, sentence))
-                self.assertFalse((card.directory / "save.json").exists())
+                # Every one but the silence of the card, which has the save (below), wrote nothing.
+                self.assertEqual((card.directory / "save.json").exists(), code in sim.SILENCE)
+
+    def test_a_save_the_card_took_without_answering_is_there_the_next_time(self):
+        # The case that hurts a game which takes save_timeout for a loss: the progress it told the
+        # player was gone is handed back to it at its next start.
+        card = self.card()
+        gate = self.gate(card, fail={"save_timeout": 1})
+        answer = ask(gate.path, save_line({"n": 7}))
+        self.assertEqual((answer["ok"], answer["error"]["code"]), (False, "save_timeout"))
+        self.assertNotIn("bytes", answer)
+        self.assertEqual(card.restore(self.scratch / "next.json")["copied"], True)
+        self.assertEqual(json.loads((self.scratch / "next.json").read_bytes())["payload"], {"n": 7})
+        said = sim.describe({"session": "s", "restore": {"present": False}, "result": "exited", "exit_code": 0,
+                             "seconds": 1, "stop": {"requested": False}, "saves": gate.saves})
+        self.assertIn("0 written, 1 not confirmed (save_timeout", said)
+        self.assertNotIn("refused", said)
 
     def test_a_failed_save_leaves_the_previous_one_intact(self):
         card = self.card()
@@ -689,6 +707,56 @@ class Restore(Scratch):
         restored = card.restore(self.scratch / "save.json")
         self.assertEqual(restored, {"present": True, "copied": True, "recovered": False, "bytes": len(deep)})
         self.assertEqual((self.scratch / "save.json").read_bytes(), deep)
+
+    def test_every_pair_of_saves_is_offered_as_the_console_s_card_service_does(self):
+        """What a session is handed for each pair of a current save and a
+        previous copy, by MUN OS's card service and by the simulator: the
+        same outcome and the same bytes."""
+        service = MUN_OS / "services" / "mun-cardd"
+        if not (service / "card_saves.py").is_file():
+            return self.assertTrue((service / "cardd.py").is_file())    # v0.1.0-dev.5: one file, with no such part of its own
+        with mock.patch.object(sys, "path", [str(service), *sys.path]):
+            card_saves = importlib.import_module("card_saves")
+        good, limit = self.envelope({"n": 1}), SAVES.SAVE_FILE_MAX_BYTES
+        spare = limit - len(self.envelope({"t": ""}))
+        kinds = {
+            "absent": None, "good": good, "another game's": self.envelope({}, game="game.other"),
+            "earlier": self.envelope({}, format="neptune-save/1"), "no format": self.envelope({}, format=None),
+            "torn": b"{", "empty": b"", "a list": b"[]", "text": b'"x"', "UTF-16": good.decode().encode("utf-16"),
+            "a byte order mark": b"\xef\xbb\xbf" + good, "not UTF-8": good.replace(b"1.0.0", b"\xf1"),
+            "deep": self.envelope({"n": json.loads("[" * 70 + "]" * 70)}), "many": self.envelope({"n": [1] * 50000}),
+            "a lone surrogate": self.envelope({"t": "\ud800"}), "not a number": good.replace(b": 1}}", b": NaN}}"),
+            "at the bound": self.envelope({"t": "x" * spare}), "over the bound": self.envelope({"t": "x" * (spare + 1)}),
+            "files": good.replace(b'"payload"', b'"payload_kind": "files", "payload"'),
+            "a link": Path("elsewhere"), "a folder": Path()}
+
+        def put(path, kind):
+            what = kinds[kind]
+            if isinstance(what, bytes):
+                path.write_bytes(what)
+            elif what == Path():
+                path.mkdir()
+            elif what is not None:
+                (path.parent / what).write_bytes(good)
+                path.symlink_to(what)
+
+        def said(outcome, data):
+            error = outcome.get("error")
+            return {**outcome, "error": error and error["code"]}, data
+
+        seen = set()
+        for number, (current, previous) in enumerate(itertools.product(kinds, repeat=2)):
+            with self.subTest(current=current, previous=previous):
+                card = sim.SimCard(self.scratch / f"pair-{number}", "mun.test", "1.0.0", SAVES)
+                card.directory.mkdir(parents=True)
+                put(card.directory / "save.json", current)
+                put(card.directory / "save.json.prev", previous)
+                # The simulator keeps the game's generation apart from the rest of what it knows of it.
+                theirs = said(*card_saves._offered_save(card.root, {**card.info, "naming": "mun"})[:2])
+                self.assertEqual(said(*card.offered()[:2]), theirs)
+                seen.add((theirs[0]["present"], theirs[0].get("recovered"), theirs[0]["error"]))
+        # The pairs reach a save handed out, one recovered, none at all, and a refusal.
+        self.assertTrue({(True, False, None), (True, True, None), (False, None, None)} < seen, seen)
 
     def test_no_save_on_the_card(self):
         self.assertEqual(self.card().restore(self.scratch / "save.json"), {"present": False})
@@ -834,3 +902,36 @@ class Sessions(Scratch):
         record = self.session(self.game("sys.exit(4)\n"), stop_when="ready")
         self.assertEqual((record["result"], record["exit_code"]), ("failed", 4))
         self.assertFalse(record["stop"]["requested"])
+        self.assertEqual(record["stop_when"], {"state": "ready", "reached": False})
+        self.assertEqual(sim.status(record), 3)             # the game's own failure comes first
+
+    def test_a_moment_that_never_came_is_no_success_and_the_game_s_result_is_kept(self):
+        for state in ("ready", "saving", "saved"):
+            with self.subTest(state=state):
+                record = self.session(self.game("sys.exit(0)\n"), stop_when=state)
+                self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+                self.assertEqual(record["stop_when"], {"state": state, "reached": False})
+                self.assertEqual(sim.status(record), 4)
+                self.assertIn(f"E-SIM-NOT-DONE --stop-when {state}", sim.describe(record))
+
+    def test_a_time_limit_that_comes_first_is_not_the_moment_waited_for(self):
+        # The game would wait for ever and is stopped by --timeout, not at what the run asked about. The
+        # limit is already past when the game starts, so nothing here waits for it.
+        entry = self.game("signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+                          "while True:\n    signal.pause()\n")
+        record = sim.run_session(entry, self.card(), "linux-arm64-v0", root=self.scratch, timeout=0.0,
+                                 stop_when="saved", log=lambda line: None)
+        self.assertEqual((record["stop"]["reason"], record["stop_when"]["reached"]), ("timeout", False))
+        self.assertNotEqual(sim.status(record), 0)
+
+    def test_a_game_that_does_what_was_waited_for_and_leaves_by_itself_reached_it(self):
+        record = self.session(self.game(f"open(os.environ[{sim.READY_VARIABLE!r}], 'w').close()\nsys.exit(0)\n"),
+                              stop_when="ready")
+        self.assertEqual(record["stop_when"], {"state": "ready", "reached": True})
+        if not record["stop"]["requested"]:                 # it left before a look found the word
+            self.assertEqual((record["result"], sim.status(record)), ("exited", 0))
+
+    def test_a_run_that_waits_for_nothing_says_nothing_of_it(self):
+        record = self.session(self.game("sys.exit(0)\n"))
+        self.assertNotIn("stop_when", record)
+        self.assertEqual(sim.status(record), 0)
