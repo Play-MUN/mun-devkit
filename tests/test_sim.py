@@ -16,7 +16,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, attended, connect, save_line
+from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, attended, connect, console_frames, save_line
 
 from mdk import new, sim
 from mdk.errors import MdkError
@@ -107,8 +107,9 @@ class FreshCard(Scratch):
         would have given it up) and before any game starts."""
         started = self.scratch / "started"
         self.entry.write_text(f"#!{sys.executable}\nopen({str(started)!r}, 'w').close()\n")
-        # MUN_LANGUAGE: the console's language, named in MUN OS's runtime.md only after this devkit's pin.
-        for name in sorted(self.of_the_session() | {"MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", sim.READY_VARIABLE}):
+        # MUN_LANGUAGE, LANG and LANGUAGE: the console's language, told by MUN OS only after this devkit's pin.
+        for name in sorted(self.of_the_session() | {"MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", "LANG", "LANGUAGE",
+                                                    sim.READY_VARIABLE}):
             for value in ("mine", ""):
                 with self.subTest(name=name, value=value):
                     status, record, errors = self.sim("--fresh", "--env", f"{name}={value}", "--env", "MINE=1")
@@ -119,7 +120,7 @@ class FreshCard(Scratch):
                     self.assertFalse(started.exists())
                     self.assertEqual(self.holds(), self.held)
         card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
-        for name in ("HOME", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET", "MUN_LANGUAGE"):      # asked of the simulator directly
+        for name in ("HOME", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", "LANG"):   # asked of the simulator directly
             launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch, extra_env={name: "x"})
             with self.subTest(direct=name), self.assertRaises(MdkError) as failed:
                 sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
@@ -701,6 +702,17 @@ class Restore(Scratch):
         self.assertEqual((outcome["copied"], outcome["recovered"]), (True, False))
         self.assertEqual(json.loads((self.scratch / "save.json").read_bytes())["payload"], {"n": 5})
 
+    def test_a_previous_copy_the_console_could_not_have_written_is_not_offered(self):
+        # Text UTF-8 cannot carry, a lone surrogate spelled as a JSON escape: MUN OS's card service
+        # refuses to store it, so it did not write this copy (card_saves._marked_recovered), and
+        # with no save.json there is no save to give.
+        card = self.card()
+        card.directory.mkdir(parents=True)
+        (card.directory / "save.json.prev").write_bytes(self.envelope({"t": "\ud800"}))
+        self.assertIn(b"\\ud800", (card.directory / "save.json.prev").read_bytes())
+        self.assertEqual(card.restore(self.scratch / "save.json"), {"present": False})
+        self.assertFalse((self.scratch / "save.json").exists())
+
     def test_a_missing_save_falls_back_to_the_previous_one_and_says_so(self):
         card = self.card()
         card.directory.mkdir(parents=True)
@@ -737,6 +749,31 @@ class Restore(Scratch):
         self.assertEqual((card.directory / aside[0]).read_bytes(), b"{ torn")
         self.assertFalse((card.directory / "save.json.prev").exists())
         self.assertEqual(json.loads((card.directory / "save.json").read_bytes())["payload"], {"n": 9})
+
+
+
+class TheLineLimit(unittest.TestCase):
+    """The simulator reads a game's requests as MUN OS's own reader does
+    (services/mun-launchd/launch_frames.py): a line counts with its newline,
+    and an unfinished one already at the limit cannot end within it."""
+
+    LIMIT = 64
+
+    def outcome(self, reader, data: bytes, too_large) -> str:
+        try:
+            return f"read {len(reader.feed(data))}"
+        except too_large:
+            return "too large"
+
+    def test_each_length_around_the_limit_as_the_console_reads_it(self):
+        frames = console_frames()
+        for length in range(self.LIMIT - 3, self.LIMIT + 2):
+            line = b'{"a":"' + b"x" * (length - 8) + b'"}'     # `length` bytes, its newline apart
+            for data in (line + b"\n", line):
+                with self.subTest(length=length, finished=data.endswith(b"\n")):
+                    console = self.outcome(frames.LineReader(limit=self.LIMIT), data, frames.FrameTooLarge)
+                    simulator = self.outcome(sim._LineReader(self.LIMIT), data, OverflowError)
+                    self.assertEqual(simulator, console)
 
 
 if __name__ == "__main__":

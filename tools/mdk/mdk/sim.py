@@ -47,7 +47,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional, cast
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, cast
 
 from . import dirsaves
 from . import display as display_server
@@ -55,6 +55,7 @@ from . import ended
 from . import frontpanel
 from . import interrupt
 from . import loaded
+from . import osrepo
 from .errors import MdkError
 from .project import profile_record
 
@@ -181,8 +182,8 @@ class SimCard:
         other = self._other_generation(data)
         recovered = False
         if data is None or other or (self.info.get("saves_directory") and not self._is_envelope(data)):
-            previous = self._read("save.json.prev")
-            if previous is None or not self._is_envelope(previous):
+            marked = self._marked_recovered(self._read("save.json.prev"))
+            if marked is None:
                 if other:
                     return {"present": True, "copied": False, "error": {
                         "code": "save_other_generation",
@@ -192,11 +193,24 @@ class SimCard:
                         "code": "save_damaged", "message": "La partida de la tarjeta está dañada",
                         "detail": "save.json no es una partida íntegra y no hay copia anterior válida"}}, None
                 return {"present": False}, None
-            data, recovered = previous, True
-            document = self._parse_save(data)
-            document["recovered_from"] = "save.json.prev"
-            data = (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
+            data, recovered = marked, True
         return {"present": True, "copied": True, "recovered": recovered, "bytes": len(data)}, data
+
+    def _marked_recovered(self, previous: Optional[bytes]) -> Optional[bytes]:
+        """The previous copy carrying the mark that tells the game it is the
+        previous save, or None when it is not an envelope the console wrote,
+        as MUN OS's card service decides (card_saves._marked_recovered). That
+        includes one holding text UTF-8 cannot carry, a lone surrogate
+        spelled as a JSON escape: the console refuses to store such text, so
+        it did not write this file, and could not write it back marked."""
+        if previous is None or not self._is_envelope(previous):
+            return None
+        document = self._parse_save(previous)
+        document["recovered_from"] = "save.json.prev"
+        try:
+            return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
+        except UnicodeEncodeError:
+            return None
 
     def restore(self, target: Path) -> Dict[str, Any]:
         """Give a single-object session its copy of the save it is offered."""
@@ -326,7 +340,7 @@ class _LineReader:
             newline = self.buffer.find(b"\n")
             if newline < 0:
                 break
-            if newline > self.limit:
+            if newline + 1 > self.limit:            # the line with its newline, as MUN OS's LineReader counts it
                 self.buffer.clear()
                 raise OverflowError("line over the limit")
             line = bytes(self.buffer[:newline])
@@ -339,7 +353,8 @@ class _LineReader:
                 continue
             if isinstance(message, dict):
                 messages.append(message)
-        if len(self.buffer) > self.limit:
+        # With its newline still to come, a line already at the limit cannot end within it.
+        if len(self.buffer) >= self.limit:
             self.buffer.clear()
             raise OverflowError("unfinished line over the limit")
         return messages
@@ -645,14 +660,40 @@ READY_VARIABLE = "MUN_SIM_READY_FILE"
 # simulator's own variable above. A run may add variables of the game's (--env), never one of these:
 # a game that passes with a card ID, a home or a socket the run invented has shown nothing about a
 # console, which gives it no say in them. Those a session of this kind leaves absent are kept absent.
-# MUN_LANGUAGE is the console's language, which MUN OS tells games under that name from a revision
-# after the one this devkit is pinned to: a run that set it would pass its own language off as the
-# console's, so it is kept absent here too.
+# The console's language is told as MUN_LANGUAGE, and as the LANG and LANGUAGE an engine reads, by a
+# MUN OS whose launcher has languages (osrepo.game_languages), and only with --language here: a run
+# that set any of the three would pass its own language off as the console's.
 SESSION_VARIABLES = ("MUN_CARD_ID", "MUN_CONTENT_VERSION", "MUN_SESSION", "MUN_RUNTIME_PROFILE", "MUN_CONTENT_DIR",
                      "MUN_SAVE_FILE", "MUN_SAVE_SOCKET", "MUN_DISPLAY_MODE", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET",
-                     "MUN_LANGUAGE", "HOME", READY_VARIABLE)
+                     "MUN_LANGUAGE", "LANG", "LANGUAGE", "HOME", READY_VARIABLE)
 # The option that chooses what the console would set, where the simulator has one.
-SESSION_OPTIONS = {"MUN_DISPLAY_MODE": "--display WIDTHxHEIGHT", "MUN_MENU_ENTRY": "--menu-entry ID"}
+SESSION_OPTIONS = {"MUN_DISPLAY_MODE": "--display WIDTHxHEIGHT", "MUN_MENU_ENTRY": "--menu-entry ID",
+                   "MUN_LANGUAGE": "--language CODE", "LANG": "--language CODE", "LANGUAGE": "--language CODE"}
+
+
+class Language(NamedTuple):
+    """The console's language, as a MUN OS tells it to a game."""
+    code: str       # MUN_LANGUAGE and LANGUAGE
+    locale: str     # LANG
+
+
+def console_language(mun_os: Path, asked: Optional[str]) -> Optional[Language]:
+    """The language `--language` asks the session to tell the game, as the
+    MUN OS at `mun_os` tells it; None when none is asked. Refused before any
+    session when that MUN OS tells games no language, or not that one: a
+    run never tells a game what its console would not."""
+    if asked is None:
+        return None
+    languages = osrepo.game_languages(mun_os)
+    if languages is None:
+        raise MdkError("E-SIM-LANGUAGE", f"--language {asked}: the MUN OS in use ({mun_os}) tells games no language.",
+                       "Without --language the session tells none, as that MUN OS does: a game then shows its own "
+                       "default. A MUN OS that tells games the console's language takes it. No session was run and "
+                       "the save is as it was.")
+    if asked not in languages:
+        raise MdkError("E-SIM-LANGUAGE", f"--language {asked}: the MUN OS in use does not have that language.",
+                       "It has: " + ", ".join(sorted(languages)) + ". No session was run and the save is as it was.")
+    return Language(asked, languages[asked])
 
 
 def refuse_session_variables(extra_env: Dict[str, str]) -> None:
@@ -748,6 +789,7 @@ class Launch:
     panel_within: Optional[Path] = None     # the project that folder must be inside
     mun_os: Optional[Path] = None       # the MUN OS whose list says what the profile promises (project.profile_record)
     cache: Optional[Path] = None        # the game's cache, kept between its sessions; None: one of this session's
+    language: Optional[Language] = None     # the console's language to tell (console_language); None: none told
 
 
 @dataclass(frozen=True)
@@ -870,7 +912,8 @@ class _Session:
         self.work.mkdir(parents=True)
         self.ready = self.dest / "ready"
         self.record: Dict[str, Any] = {"session": self.name, "profile": launch.profile, "card": card.info["id"],
-                                       "menu_entry": launch.menu_entry}
+                                       "menu_entry": launch.menu_entry,
+                                       "language": launch.language.code if launch.language else None}
         # The steps the simulator takes, in seconds from here, named as the console's launch record names
         # the same steps (docs/runtime.md). The game's word that it is ready is kept apart, and no first
         # picture is ever noted (FIRST_IMAGE_UNSEEN).
@@ -937,6 +980,8 @@ class _Session:
             facts["DISPLAY_MODE"] = launch.display
         if launch.menu_entry is not None:           # Play sets no such variable, not even an empty one
             facts["MENU_ENTRY"] = launch.menu_entry
+        if launch.language is not None:             # none told sets none, as a MUN OS that tells no language
+            facts["LANGUAGE"] = launch.language.code
         return facts
 
     def _environment(self, facts: Dict[str, str]) -> Dict[str, str]:
@@ -945,6 +990,9 @@ class _Session:
         launch, work = self.launch, self.work
         environment = {"MUN_" + name: value for name, value in facts.items()}
         environment["HOME"] = str(work)
+        if launch.language is not None:
+            # As MUN OS's launcher tells it, also in the variables an engine reads (Godot's OS.get_locale()).
+            environment.update(LANG=launch.language.locale, LANGUAGE=launch.language.code)
         environment[READY_VARIABLE] = str(self.ready)
         environment["PATH"] = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
         if launch.console_env:
@@ -1404,6 +1452,23 @@ def parse_fail(values: Optional[List[str]]) -> Dict[str, int]:
     return plan
 
 
+def _whose_end(record: Dict[str, Any]) -> str:
+    """Whether a game that did not end with 0 was asked to end, said beside
+    what its process did, which the record keeps as it was. A status other
+    than 0 after a stop (in the MUN build of Godot, 70 when the stop could not
+    be finished within its bound, as while the game still loads) is the game's
+    answer to that stop, not a failure of its own accord; a status or a signal
+    with no stop asked is one. Neither is ever taken for a clean end."""
+    if record["result"] == "exited":
+        return ""
+    stop = record.get("stop", {})
+    if not stop.get("requested"):
+        return ", by itself: no stop was asked"
+    if stop.get("killed"):
+        return ""                       # the kill is said in the line already
+    return ": that status came after the stop it was asked for, not by itself"
+
+
 def describe(record: Dict[str, Any]) -> str:
     restore = record.get("restore", {})
     by_directory = record.get("directory_saves")
@@ -1431,9 +1496,11 @@ def describe(record: Dict[str, Any]) -> str:
     good = sum(1 for save in saves if save["ok"])
     refused = [save["code"] for save in saves if not save["ok"]]
     lines = [f"session {record['session']}: {restored}",
-             f"  game {ending} after {record['seconds']} s"]
+             f"  game {ending} after {record['seconds']} s{_whose_end(record)}"]
     if record.get("menu_entry"):
         lines.insert(1, f"  started from the menu's option {record['menu_entry']} (MUN_MENU_ENTRY), not Play")
+    if record.get("language"):
+        lines.insert(1, f"  told the console's language, {record['language']} (MUN_LANGUAGE, LANG and LANGUAGE)")
     if record.get("ready") is not None:
         lines.append(f"  said it was ready at {record['ready']} s: the game's own word, not a sign that a picture "
                      "was on screen")

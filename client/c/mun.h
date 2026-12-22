@@ -165,7 +165,11 @@ mun_status mun_save_load(mun_session *session, char *payload, size_t capacity, s
  *   MUN_IO           the socket failed or the console closed it without an
  *                    answer (the session is ending, or the request was not
  *                    accepted as a line). Outcome unknown, as above.
- *   MUN_ARGUMENT, MUN_TOO_LARGE, MUN_PROTOCOL as named.
+ *   MUN_ARGUMENT     `json` is not one JSON object of UTF-8 text, or nests
+ *                    deeper than 63 levels: the request carries it one
+ *                    level down, and the console reads a request to 64.
+ *                    Nothing was sent.
+ *   MUN_TOO_LARGE, MUN_PROTOCOL as named.
  *
  * One save at a time per session: a second request while one is in flight
  * is refused with "save_busy". `result` may be NULL. Blocks; no retry is

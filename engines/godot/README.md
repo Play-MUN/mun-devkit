@@ -53,6 +53,15 @@ A game that offers options of its own menu (the main README's
 [*The card*](../../README.md#the-card)) reads the one it was started from
 in `Mun.menu_entry`: the option's ID, or empty for Play.
 
+`Mun.language` is the console's language, as the console told it: a code
+of two lowercase letters (`"en"`, `"es"`), or empty when none was told.
+That is outside a session, on a MUN OS that tells games no language (the
+revision the devkit is pinned to is one), or when what was told is not
+such a code. It is read once, as the game starts. A console tells only
+languages it has; which of them the game has, and what it shows for one it
+lacks, is the game's to decide. `mdk sim --language CODE` tells it in the
+simulator, as the MUN OS in use would.
+
 ## The MUN build of the engine
 
 ```sh
@@ -98,6 +107,19 @@ and the devkit's hardening options. The program links against `libm.so.6`
 and `libc.so.6` only; everything else the engine opens by name once it
 runs.
 
+Beside it the build leaves `compile-commands-<name>.json`: the command
+every object of the engine was compiled with, taken from the engine
+build's own list of them (SCons' compilation database) and naming the
+engine by its SHA-256. Stack-clash protection leaves no mark in a program,
+so `mdk check` reads it from these commands. The sample copies them with
+the engine to `build/compile-commands.json`, beside its entry. `mdk check`
+reads them there, beside the entry, also when a game keeps its engine in a
+folder of `build/` of its own (`build/mun/`, say), and judges them as it
+judges those `mdk build` sees a C game's build print: every command
+must carry the devkit's options, and they count only for the program they
+name. A Godot 4 game's check therefore no longer warns `W-HARDEN-BUILD`;
+it still does when the commands are missing or name another engine.
+
 ### An engine of the game's own
 
 A game that needs more of the engine than the standard build gives (an
@@ -132,8 +154,9 @@ engines/godot/template/build.sh --out ../my-game/.local/engine --name my-game \
 - `--name NAME` names the executable (`mun-godot4` otherwise).
 
 The record lists everything the build read, the game's files with their
-SHA-256, the order the engine starts its modules in, the engine's own
-SHA-256, and one `inputs:` value over everything read. A game takes its
+SHA-256, the order the engine starts its modules in, the SHA-256 of the
+engine and of its compile commands, and one `inputs:` value over
+everything read. A game takes its
 engine only through the check, which needs no container and so can run in
 its `[build]` step:
 
@@ -146,11 +169,15 @@ sh "$MUN_DEVKIT/engines/godot/template/build.sh" --out .local/engine --name my-g
 
 With the same options the engine was built with, `--verify` refuses (exit
 status 1) an engine that is not there, one whose record is missing or
-names other sources (a stale build: build it again), and one whose bytes
-are not those its record names (replaced, cut short or changed since it
-was built). `--copy-to FILE` then copies it through a file beside `FILE`
-and checks the copy's bytes again before it takes `FILE`'s place, so
-`FILE` is either the checked engine or what it was before. The check is
+names other sources (a stale build: build it again), and one whose bytes,
+or those of its compile commands, are not those its record names
+(replaced, cut short or changed since it was built). `--copy-to FILE` then
+copies it through a file beside `FILE` and checks the copy's bytes again
+before it takes `FILE`'s place, so `FILE` is either the checked engine or
+what it was before. Its compile commands go the same way, first, to
+`compile-commands.json` beside `FILE`: with `FILE` the project's entry,
+in `build/` or in a folder of it, that is where `mdk check` reads them. An engine built before the recipe wrote its
+commands has none, and `--verify` asks for it to be built again. The check is
 against mistakes, not against someone who rewrites an engine and its
 record together. `--stamp` prints the `inputs:` value of the sources as
 they are, without checking any engine.
@@ -185,6 +212,19 @@ bounds how long any end may take:
   took up to 1.1 s from SIGTERM to its end after a long session, most of
   it the window and the Vulkan device going: the bound leaves more than
   twice that, and the forced end half a second before the console's kill.
+- **A stop while the game loads.** `stop_requested` and the quit come in
+  a frame, and a frame comes only when the main thread is free. While the
+  main thread is held for longer than the bound (a long `load()` of the
+  first scene, or anything else done before the next frame), a stop cannot
+  be answered: it ends the game with 70 when the bound runs out. This is
+  a forced end, not a crash. A save the console has confirmed stays, and
+  one still unanswered is settled at the next start; a hold does not
+  help, since its release needs the main thread too. In the simulator, a
+  3D game stopped 15 s into a cold start that held its main thread for
+  about 48 s ended with 70 2.6 s after SIGTERM, not killed, and its next
+  start restored its save. Loading in the background
+  (`ResourceLoader.load_threaded_request()`, with the frames going on)
+  keeps a stop during loading a quit like any other.
 - **When the bound cannot be kept.** The module needs a pipe, two threads
   of its own and the signal's handler. If one cannot be set up it says so
   on standard error at start (a line beginning `mun:`), and
@@ -204,6 +244,29 @@ and the forced ends with the engine itself in the simulator
 (`tests/test_godot.py`); a failed pipe, thread or handler with the
 module's code compiled into a test program (`tests/test_godot_stop.py`).
 Not yet on a console.
+
+### Telling the ends apart
+
+Three things are kept apart, and neither the simulator nor the console
+rewrites one into another:
+
+| | In `mdk sim`'s record | On a console |
+| --- | --- | --- |
+| Whether the end was asked for | `stop.requested`, and why in `stop.reason`: `stop` (`--stop-after` or `--stop-when`, standing for the player closing the game or another stop of the console's), `timeout`, `display_lost`, `interrupted` (`mdk` itself was stopped, as with Ctrl-C) | The session's result names the console's reason. The player holding the system button gives `cancelled` while the game is still being prepared or started, and `closed_by_player` once it runs; the console's own stops have their own reasons, such as `card_removed` or `no_image` |
+| What the process did | `result`, with `exit_code` or `signal`, as they were: 0 for a clean end, 70 for an end the bound forced, a signal for a crash or the kill | The game's status is the session's result only when the game ended by itself |
+| Whether the game failed by itself | A status other than 0, or a signal, with `stop.requested` false. The summary says so ("by itself: no stop was asked") | `failed` (a status other than 0) or `crashed` (a signal) |
+
+So a stop during loading that ends with 70 is, in the simulator, a stop
+asked for (`stop.requested` true, not `killed`) answered with the status
+of a forced end. The summary says "that status came after the stop it
+was asked for, not by itself". `mdk sim` still ends with 3, because the
+stop did not get a clean end ([errors.md](../../docs/errors.md#how-mdk-sim-ends)).
+On a console, the player who closes a game sees that close. MUN OS's
+launcher records the reason when the button is held, before the game
+ends, so a status the game then ends with does not replace it (MUN OS's
+`docs/runtime.md`, *Session results*). This was read in the launcher at
+the MUN OS revision the devkit is checked against, and not yet seen on a
+console.
 
 ## The front display
 
@@ -266,6 +329,15 @@ the Godot project in `game/` with one export preset, and beside it a
 `mdk build` exports the pack with the pinned editor
 (`template/export-pack.sh`) and checks the result.
 
+`export-pack.sh PROJECT_DIR OUT.pck` never writes into the project:
+an `OUT.pck` inside it, or the same file or folder as one of it under
+another name (through `..`, a link, or a folder the project links to),
+is refused before anything is made, written or removed. The pack is
+written beside `OUT.pck` under another name and takes its name only once
+it is whole and checked. An export that fails leaves an earlier `OUT.pck`
+as it was and ends with a status other than 0, so a build that runs it
+must stop on that status, as `make` does.
+
 ```sh
 cd samples/hello-mun-godot
 ../../mdk build
@@ -322,12 +394,48 @@ of the same files give the same pack, byte for byte, when:
   name.
 
 Two exports of the sample from fresh copies give the same pack; the
-devkit's tests check it. Not settled in 4.7.2: a scene imported from a 3D
-file, such as a glTF file, gets new node identifiers at every import, so
-its imported scene in the pack differs from one export to the next in
-those identifiers alone, while the rest of the pack stays the same. The
-editor draws them when it imports, so nothing in the project can keep them
-yet.
+devkit's tests check it.
+
+A scene the editor imports from a 3D file (glTF, GLB, FBX or Collada, or
+an OBJ file imported as a scene) is the one case the project cannot settle:
+Godot 4.7.2 gives its nodes new, random identifiers at every import. For a
+project with such files, `export-pack.sh` takes one step more:
+
+1. It imports its copy of the project, as the export would.
+2. It opens the copy once in an editor session of its own, with
+   `template/stable-ids/stable_ids.gd`, an editor plugin enabled after the
+   project's own. The plugin writes each imported scene again, with node
+   identifiers derived from the source file's path and the node's path:
+   the first four bytes of the SHA-256 of `SOURCE\nNODE\nATTEMPT`, read
+   little-endian, with the top bit cleared. Every other byte of the scene
+   stays as the importer wrote it, the `uid://` of its textures included,
+   which only an editor session knows.
+3. It puts the copy back as the import left it but for those scenes and the
+   records of their imports, and exports. The export must not import those
+   files again: if it did, `export-pack.sh` fails.
+
+`mdk build` then says how many imported scenes it gave stable identifiers.
+The game's folder is never written and the editor is the pinned one,
+unchanged. A project without 3D files is exported as before, without the
+step. A file the editor cannot import stops neither the step nor the
+export, as it does not stop the editor's own export: the step names it, and
+it is exported as the editor leaves it.
+
+The identifiers in the pack are not the ones the developer's own editor
+drew when it imported the files. A scene that inherits from an imported
+scene, or changes a node inside one, keeps those in its `.tscn`. Godot
+finds such nodes by their names first, and the export gives the scene the
+identifiers of the imported scene, so the game builds the same tree, and
+that scene in the pack is the same from one export to the next as well.
+The devkit's tests check it with a project that has a glTF file with a
+texture file of its own and an animation, a GLB file with its texture
+inside, a scene that inherits from one, a scene that changes a node inside
+one and an editor plugin of its own: two exports give the same pack, which
+differs from the pinned editor's own export in those identifiers alone,
+and the game builds the same tree from both. The list of the files'
+`uid://` identifiers in the pack (`.godot/uid_cache.bin`) may come in
+another order: the editor writes it in the order it met the files, and
+the export finds them imported already, as an export after an import does.
 
 ## Not settled
 

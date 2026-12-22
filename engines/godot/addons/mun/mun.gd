@@ -72,6 +72,13 @@ var display_mode := ""
 ## The ID of the option of the game's menu ([menu.ID]) the player started it
 ## from; empty for Play.
 var menu_entry := ""
+## The console's language, as the console told it (MUN_LANGUAGE): a code of
+## two lowercase letters, such as "en" or "es". Empty when none was told:
+## outside a session, on a MUN OS that tells games no language, or when what
+## was told is not such a code. Read once, as the adapter starts. A console
+## tells only languages it has; which of them the game has, and what it
+## shows otherwise, is the game's to decide.
+var language := ""
 
 var _save_file := ""
 var _save_socket := ""
@@ -88,11 +95,23 @@ func _init() -> void:
 	content_dir = OS.get_environment("MUN_CONTENT_DIR")
 	display_mode = OS.get_environment("MUN_DISPLAY_MODE")
 	menu_entry = OS.get_environment("MUN_MENU_ENTRY")
+	language = _language_of(OS.get_environment("MUN_LANGUAGE")) if in_session else ""
 	_save_file = OS.get_environment("MUN_SAVE_FILE")
 	_save_socket = OS.get_environment("MUN_SAVE_SOCKET")
 	if Engine.has_singleton("MunSession"):
 		_engine = Engine.get_singleton("MunSession")
 		_engine.connect("stop_requested", _on_stop_requested)
+
+
+# What the console told, kept only as a language code: two letters a-z. The
+# value comes from outside the game, so anything else is taken as nothing told.
+static func _language_of(told: String) -> String:
+	if told.length() != 2:
+		return ""
+	for letter in told:
+		if letter < "a" or letter > "z":
+			return ""
+	return told
 
 
 func _on_stop_requested() -> void:
@@ -240,7 +259,9 @@ func save_load() -> Dictionary:
 		return {"status": Status.DAMAGED}
 	var envelope: Dictionary = json.data
 	var schema = envelope.get("schema")
-	if envelope.get("format") != SAVE_FORMAT or typeof(envelope.get("payload")) != TYPE_DICTIONARY \
+	# Comparing values of two types is a script error: each type is looked at first.
+	var format = envelope.get("format")
+	if typeof(format) != TYPE_STRING or format != SAVE_FORMAT or typeof(envelope.get("payload")) != TYPE_DICTIONARY \
 			or typeof(schema) != TYPE_FLOAT or schema < 1 or schema != floor(schema):
 		return {"status": Status.DAMAGED}
 	return {"status": Status.OK, "schema": int(schema), "recovered": envelope.has("recovered_from"),
@@ -316,10 +337,15 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000) -> Dicti
 	if json.parse(reply.slice(0, reply.find(10)).get_string_from_utf8()) != OK or typeof(json.data) != TYPE_DICTIONARY:
 		return {"status": Status.PROTOCOL}
 	var answer: Dictionary = json.data
-	if answer.get("type") != "saved" or typeof(answer.get("ok")) != TYPE_BOOL:
+	var kind = answer.get("type")
+	if typeof(kind) != TYPE_STRING or kind != "saved" or typeof(answer.get("ok")) != TYPE_BOOL:
 		return {"status": Status.PROTOCOL}
 	if answer["ok"]:
-		return {"status": Status.OK, "bytes": int(answer.get("bytes", 0))}
+		# The card holds the save: that is what `ok` says. The size is a
+		# courtesy, and one that cannot be read does not undo the save.
+		var size = answer.get("bytes", 0)
+		var known: bool = typeof(size) == TYPE_FLOAT and size >= 0 and size == floor(size) and size <= 1 << 30
+		return {"status": Status.OK, "bytes": int(size) if known else 0}
 	var error = answer.get("error")
 	if typeof(error) != TYPE_DICTIONARY or typeof(error.get("code")) != TYPE_STRING or error["code"] == "":
 		return {"status": Status.PROTOCOL}

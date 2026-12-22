@@ -107,10 +107,11 @@ cd star-well
 ../mdk check        # lo compilado frente a lo que una consola da a un juego
 ```
 
-`check` termina con `check: passed`. Un proyecto de Godot recibe además el
-aviso `W-HARDEN-BUILD`: el motor se compiló antes, así que no se vieron las
-órdenes de compilación de esta vez. Un proyecto de Godot 4 recibe también
-`W-PROFILE-BETA`.
+`check` termina con `check: passed`. Un proyecto de Godot 3 recibe además
+el aviso `W-HARDEN-BUILD`: el motor se compiló antes, así que no se vieron
+las órdenes de compilación de esta vez. El motor de Godot 4 trae las
+órdenes con las que se compiló, y `check` juzga esas; un proyecto de
+Godot 4 recibe `W-PROFILE-BETA`.
 
 ## 5. Juega, guarda y recupera la partida
 

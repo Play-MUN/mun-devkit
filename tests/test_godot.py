@@ -26,9 +26,10 @@ from unittest import mock
 
 from godot3 import fingerprint
 from pictures import pixel, read_png
-from support import HAS_MENU, MUN_OS, ROOT, isolate_git, needs, refused_for_its_menu
+from support import (HAS_MENU, LANGUAGE_KEPT, MUN_OS, ROOT, isolate_git, language_probe, language_wanted, needs,
+                     refused_for_its_menu)
 
-from mdk import container, new, sim
+from mdk import checks, container, new, sim
 from mdk.errors import MdkError
 
 VERSION = "4.7.2-stable"
@@ -135,6 +136,43 @@ class GodotProbe(unittest.TestCase):
         self.assertIn("restore: damaged (count 0, saves 0)", log)
         self.assertEqual((record["result"], record["exit_code"]), ("failed", 3))
 
+    def test_a_save_with_values_of_the_wrong_types_is_damaged_and_no_script_error(self):
+        # Comparing values of two types is a script error, which the engine
+        # reports: the adapter looks at each type first.
+        for envelope in ({"format": 1, "schema": 1, "payload": {}}, {"format": "mun-save/1", "schema": "1", "payload": {}},
+                         {"format": "mun-save/1", "schema": 1.5, "payload": {}},
+                         {"format": "mun-save/1", "schema": 1, "payload": [1]}, [1, 2]):
+            with self.subTest(envelope=envelope):
+                shutil.rmtree(self.save, True)
+                self.save.mkdir(parents=True)
+                (self.save / "save.json").write_text(json.dumps(envelope))
+                record, log = self.session("quit")
+                self.assertIn("restore: damaged (count 0, saves 0)", log)
+                self.assertNotIn("ERROR", log)
+                self.assertEqual(record["result"], "exited")
+
+    def answered(self, case):
+        """A session whose save service is the stand-in of tests/godot3_service.py."""
+        (self.project / "run.sh").write_text(
+            "#!/bin/sh\n"
+            'cp -rL /opt/mun-devkit/samples/hello-mun-godot/game "$HOME/project"\n'
+            f'python3 /opt/mun-devkit/tests/godot3_service.py "$HOME/other.sock" {case} &\n'
+            'until [ -S "$HOME/other.sock" ]; do :; done\n'
+            f'MUN_SAVE_SOCKET="$HOME/other.sock" exec /opt/mun-devkit/.local/godot/{VERSION}/{ENGINE.name} '
+            '--headless --path "$HOME/project"\n')
+        record, log = self.session("up save wait quit")
+        self.assertEqual(record["result"], "exited", log)
+        self.assertNotIn("ERROR", log)
+        return log
+
+    def test_an_answer_whose_type_is_not_text_is_a_protocol_error_and_no_script_error(self):
+        self.assertIn("save not confirmed: protocol", self.answered("odd-type"))
+
+    def test_a_confirmed_save_whose_size_cannot_be_read_is_still_a_save(self):
+        for case in ("odd-bytes", "half-bytes"):
+            with self.subTest(case=case):
+                self.assertIn("save confirmed: 0 bytes", self.answered(case))
+
     def test_the_engine_alone_does_not_end_cleanly_on_the_console_s_stop(self):
         # Godot installs no SIGTERM handler: the stock engine dies by the
         # signal instead of exiting 0. A game for a console needs the engine
@@ -142,6 +180,28 @@ class GodotProbe(unittest.TestCase):
         record, _ = self.session("up save wait idle:100000", "--stop-when", "saved")
         self.assertEqual((record["result"], record.get("signal")), ("crashed", "SIGTERM"))
         self.assertFalse(record["stop"]["killed"])
+
+
+@needs(ready())
+class Language(unittest.TestCase):
+    """What the adapter keeps of the language a console tells, with the
+    pinned engine in a session: the sample's scene script is replaced by
+    tests/godot-language/main.gd, which gives a fresh adapter each value."""
+
+    def test_only_a_code_of_two_letters_told_in_a_session_is_kept(self):
+        isolate_git(self)
+        project = Path(tempfile.mkdtemp(prefix="godot-language-", dir=str(ROOT / ".local")))
+        self.addCleanup(shutil.rmtree, project, True)
+        (project / "mun-project.toml").write_text(PROJECT)
+        (project / "run.sh").write_text(RUN.replace(
+            "exec ", 'cp /opt/mun-devkit/tests/godot-language/main.gd "$HOME/project/main.gd"\nexec ', 1))
+        (project / "run.sh").chmod(0o755)
+        done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, with arguments the test wrote
+            [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(project), "--container", "--json",
+             "--timeout", "240", "--env", "PROBE_TOLD=" + "|".join(LANGUAGE_KEPT)],
+            capture_output=True, text=True, timeout=900)
+        self.assertEqual(json.loads(done.stdout)["result"], "exited", done.stderr)
+        self.assertEqual(language_probe(done.stderr), language_wanted())
 
 
 @needs(ready())
@@ -272,6 +332,11 @@ class GodotCard(unittest.TestCase):
         (cls.project / "build").mkdir()
         shutil.copyfile(MUN_BUILD, cls.project / "build" / "mun-godot4")
         (cls.project / "build" / "mun-godot4").chmod(0o755)
+        # With the commands it was compiled with, as the sample's Makefile copies them.
+        commands = MUN_BUILD.parent / f"compile-commands-{MUN_BUILD.name}.json"
+        if not commands.is_file():
+            raise AssertionError(f"{commands} is not there: build the engine again (engines/godot/template/build.sh)")
+        shutil.copyfile(commands, cls.project / "build" / checks.COMMANDS_FILE)
         done = subprocess.run(  # nosec B603: this Python and this repository's mdk, no shell, fixed arguments
             [sys.executable, str(ROOT / "mdk"), "build", "--project", str(cls.project)],
             capture_output=True, text=True, timeout=900)
@@ -297,13 +362,15 @@ class GodotCard(unittest.TestCase):
     def test_the_engine_is_hardened_and_the_beta_profile_is_said_once(self):
         self.assertIn("branch protection: yes", self.built)
         self.assertIn("W-PROFILE-BETA", self.built)
+        # Every object's command carried the devkit's options, stack-clash protection included.
+        self.assertNotIn("W-HARDEN-BUILD", self.built)
         self.assertNotRegex(self.built, r"(?m)^E-[A-Z]")            # no error line
         self.assertIn("check: passed", self.built)
 
     def test_it_starts_the_pack_in_the_content_and_saves_and_restores(self):
         record, log = self.session("up up up save wait quit", "--fresh")
         self.assertIn("in a MUN session; card mun.hellogodot", log)
-        self.assertIn(", menu entry -;", log)                       # Play: no MUN_MENU_ENTRY
+        self.assertIn(", menu entry -, language -;", log)   # Play: no MUN_MENU_ENTRY; the pinned MUN OS tells no language
         self.assertEqual(record["result"], "exited")
         self.assertEqual(record["saves"], [{"ok": True, "bytes": (self.save / "save.json").stat().st_size}])
         self.assertEqual(json.loads((self.save / "save.json").read_text())["payload"], {"count": 3, "saves": 1})
@@ -318,7 +385,7 @@ class GodotCard(unittest.TestCase):
             settings.write_text(CARD_PROJECT + GALLERY)
             return refused_for_its_menu(self, self.project, "--container", "--env", "MUN_HELLO_SCRIPT=quit")
         record, log = self.session("quit", "--menu-entry", "gallery")
-        self.assertIn(", menu entry gallery;", log)
+        self.assertIn(", menu entry gallery, language -;", log)
         self.assertEqual((record["result"], record["menu_entry"]), ("exited", "gallery"))
 
     def test_a_console_s_stop_is_the_engine_s_own_quit(self):
@@ -428,11 +495,14 @@ class GodotStop(unittest.TestCase):
         self.assertLess(record["stop"]["seconds_to_end"], self.KILL)
 
     def test_a_game_that_never_hears_the_stop_is_ended_at_the_bound_too(self):
+        # As a game that still loads on its main thread: no frame comes, so the stop cannot be answered.
         record, log = self.stopped("deaf")
         self.assertNotIn("stop-probe: told", log)
         self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
         self.assertGreaterEqual(record["stop"]["seconds_to_end"], self.DEADLINE)
         self.assertLess(record["stop"]["seconds_to_end"], self.KILL)
+        self.assertFalse(record["stop"]["killed"])
+        self.assertIn("that status came after the stop it was asked for, not by itself", sim.describe(record))
 
     def test_the_game_s_own_quit_keeps_its_status(self):
         for case, status in (("quit-3", 3), ("tree-quit-4", 4)):
@@ -448,6 +518,7 @@ class GodotStop(unittest.TestCase):
         self.assertFalse(record["stop"]["requested"])
         self.assertEqual((record["result"], record["exit_code"]), ("failed", self.FORCED))
         self.assertLess(record["seconds"], 30)
+        self.assertIn(", by itself: no stop was asked", sim.describe(record))   # its own quit, not a stop
 
 
 

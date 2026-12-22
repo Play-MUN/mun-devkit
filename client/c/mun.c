@@ -152,7 +152,7 @@ static int skip_string(struct scan *s)
                         return -1;
                     s->p += 4;
                 }
-            } else if (!strchr("\"\\/bfnrt", *s->p)) {
+            } else if (*s->p == '\0' || !strchr("\"\\/bfnrt", *s->p)) {   /* strchr finds the NUL too */
                 return -1;
             }
         }
@@ -306,15 +306,21 @@ static int skip_value(struct scan *s)
     }
 }
 
-/* `text` is exactly one JSON object, with only white space around it. */
-static int scan_object(const char *text, size_t length, member_fn each, void *context)
+/* `text` is exactly one JSON object, with only white space around it, that
+ * stands `depth` levels down in what the console reads (1: on its own). */
+static int scan_object_at(const char *text, size_t length, int depth, member_fn each, void *context)
 {
-    struct scan s = {text, text + length, 1};
+    struct scan s = {text, text + length, depth};
     skip_ws(&s);
     if (scan_members(&s, each, context) < 0)
         return -1;
     skip_ws(&s);
     return s.p == s.end ? 0 : -1;
+}
+
+static int scan_object(const char *text, size_t length, member_fn each, void *context)
+{
+    return scan_object_at(text, length, 1, each, context);
 }
 
 static int name_is(const char *name, size_t length, const char *wanted)
@@ -783,7 +789,10 @@ mun_status mun_save_write(mun_session *session, uint32_t schema, const char *jso
         return MUN_ARGUMENT;
     if (length > MUN_SAVE_MAX_BYTES)
         return MUN_TOO_LARGE;
-    if (scan_object(json, length, NULL, NULL) < 0)
+    /* The request carries the payload one level down, and the console reads
+     * the request to JSON_MAX_DEPTH levels: a payload as deep as that would
+     * never be read, and the game would only learn it from a timeout. */
+    if (scan_object_at(json, length, 2, NULL, NULL) < 0)
         return MUN_ARGUMENT;
     const char *path = mun_get(session, MUN_FACT_SAVE_SOCKET);
     if (!path)

@@ -15,8 +15,8 @@ de MUN OS es la referencia del panel y del protocolo que habla un juego.
 Esta página cubre lo que el devkit hace hoy: un proyecto puede decir que
 su juego usa el panel, y `mdk check` y `mdk pack` llevan esa declaración
 al paquete del juego, un cliente en C dibuja en el panel, y `mdk sim` da
-al juego uno simulado; el adaptador de Godot 4 también dibuja en él. Más
-ejemplos y el adaptador de Godot 3 vienen después.
+al juego uno simulado; los adaptadores de Godot 4 y de Godot 3 también
+dibujan en él. Más ejemplos vienen después.
 
 ## El panel es un extra
 
@@ -145,6 +145,26 @@ disposición propia del panel, 8.192 bytes. En otra compilación del motor
 comprobaciones de sus argumentos y responde `"unavailable"` al resto, así
 que el juego no necesita ninguna prueba propia. La guía del motor tiene
 [más](../engines/godot/README.md#the-front-display).
+
+### En Godot 3
+
+La compilación de Godot 3 para MUN lleva el mismo cliente dentro, y su
+adaptador (`engines/godot3/addons/mun`) lo pone al alcance de los scripts
+con las mismas llamadas y las mismas palabras:
+
+```gdscript
+var panel = Mun.front_display()             # Mun is the adapter's autoload
+panel.open()                                # once; with no panel, every call below does nothing
+
+var picture = PoolByteArray()
+picture.resize(256 * 64)                    # one byte a pixel: 0 dark, 255 full
+draw_score(picture, score)
+panel.show(picture, 2000)                   # "ok", "busy" or "unavailable"
+```
+
+Con la compilación propia de FRT, en el editor o en una exportación de
+escritorio, el objeto es el mismo sustituto que en Godot 4. La guía del
+motor tiene [más](../engines/godot3/README.md#the-front-display).
 
 ### La primera imagen: `samples/panel-ramp`
 

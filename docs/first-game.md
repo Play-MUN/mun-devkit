@@ -104,9 +104,11 @@ cd star-well
 ../mdk check        # the build against what a console gives a game
 ```
 
-`check` ends with `check: passed`. A Godot project also gets the warning
+`check` ends with `check: passed`. A Godot 3 project also gets the warning
 `W-HARDEN-BUILD`: the engine was compiled earlier, so this build's compile
-commands were not seen. A Godot 4 project gets `W-PROFILE-BETA` too.
+commands were not seen. The Godot 4 engine brings the commands it was
+compiled with, which `check` judges instead; a Godot 4 project gets
+`W-PROFILE-BETA`.
 
 ## 5. Play, save, and get the save back
 

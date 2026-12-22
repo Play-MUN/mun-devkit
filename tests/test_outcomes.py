@@ -164,6 +164,30 @@ class Stages(Scratch):
         self.assertTrue(record["first_image"]["why"])
         self.assertIn("said it was ready", sim.describe(record))
 
+    def test_an_end_after_a_stop_is_told_from_a_failure_of_the_game_s_own(self):
+        # Three things kept apart: whether the end was asked for (`stop`), what the process did (`result` and its
+        # status, as it was) and, from both, whether a status other than 0 was the game failing by itself. 70 is
+        # the MUN build of Godot's forced end (engines/godot/README.md, "How a game ends"); any status other than
+        # 0 is read the same way, and none is ever taken for a clean end.
+        ready = f"open(os.environ[{sim.READY_VARIABLE!r}], 'w').close()\n"
+        answered = self.session(self.game("signal.signal(signal.SIGTERM, lambda *_: os._exit(70))\n" + ready +
+                                          "while True:\n    signal.pause()\n"), stop_when="ready")
+        self.assertEqual((answered["result"], answered["exit_code"]), ("failed", 70))
+        self.assertTrue(answered["stop"]["requested"])
+        self.assertFalse(answered["stop"]["killed"])
+        self.assertIn("that status came after the stop it was asked for, not by itself", sim.describe(answered))
+        self.assertNotIn("no stop was asked", sim.describe(answered))
+        alone = self.session(self.game("sys.exit(70)\n"))
+        self.assertEqual((alone["result"], alone["exit_code"], alone["stop"]), ("failed", 70, {"requested": False}))
+        self.assertIn("game failed (exit code 70) after", sim.describe(alone))
+        self.assertIn(", by itself: no stop was asked", sim.describe(alone))
+        self.assertNotIn("after the stop", sim.describe(alone))
+        clean = self.session(self.game("signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n" + ready +
+                                       "while True:\n    signal.pause()\n"), stop_when="ready")
+        self.assertEqual(clean["result"], "exited")
+        self.assertNotIn("after the stop", sim.describe(clean))
+        self.assertNotIn("by itself", sim.describe(clean))
+
     def test_a_session_s_saves_are_noted_as_a_console_would(self):
         entry = self.game("import socket, json\n"
                           "s = socket.socket(socket.AF_UNIX); s.connect(os.environ['MUN_SAVE_SOCKET'])\n"

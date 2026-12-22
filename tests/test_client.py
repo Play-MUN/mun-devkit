@@ -9,7 +9,7 @@ import socket
 import threading
 import unittest
 
-from support import PATIENCE, Scratch, compile_munc, munc
+from support import PATIENCE, Scratch, compile_munc, console_frames, munc
 
 from mdk import sim
 
@@ -120,7 +120,7 @@ class Client(Scratch):
         self.assertEqual(self.run_munc(["write", "1", "500"], b'{"n":1}')["status"], "unavailable")
         self.assertEqual(self.run_munc(["write", "0", "500"], b'{"n":1}', save_socket=socket_path)["status"], "argument")
         for payload in (b"[1]", b'"text"', b"{", b'{"a":1} x', b'{"a":01}', b'{"a":"\x01"}', b'{"a":1}{"b":2}', b"",
-                        b'{"a":"\\x"}', b'{"a":tru}', b"{'a':1}"):
+                        b'{"a":"\\x"}', b'{"a":tru}', b"{'a':1}", b'{"a":"\\\x00"}'):
             self.assertEqual(self.run_munc(["write", "1", "500"], payload, save_socket=socket_path)["status"],
                              "argument", payload)
         big = b'{"b":"' + b"x" * 65536 + b'"}'
@@ -128,6 +128,25 @@ class Client(Scratch):
         self.assertEqual(gate.saves, [])
         deep = b'{"a":' + b"[" * 70 + b"]" * 70 + b"}"                    # deeper than a console reads
         self.assertEqual(self.run_munc(["write", "1", "500"], deep, save_socket=socket_path)["status"], "argument")
+
+    def test_a_payload_one_level_short_of_what_the_console_reads_in_a_request(self):
+        # MUN OS reads a request line to JSON_MAX_DEPTH levels, and the request carries the payload one
+        # level down: {"type":"save","schema":N,"data":<payload>}. What the console makes of each request
+        # is asked of its own reader; one it skips would be answered by nobody.
+        frames = console_frames()
+
+        def nested(depth: int) -> bytes:
+            return b'{"a":' * (depth - 1) + b"{}" + b"}" * (depth - 1)
+
+        def read(payload: bytes) -> list:
+            return frames.LineReader(limit=1 << 20).feed(b'{"type":"save","schema":1,"data":' + payload + b"}\n")
+
+        fits, over = nested(frames.JSON_MAX_DEPTH - 1), nested(frames.JSON_MAX_DEPTH)
+        self.assertEqual((len(read(fits)), read(over)), (1, []))
+        gate = self.gate()
+        self.assertEqual(self.run_munc(["write", "1", ANSWERED], fits, save_socket=gate.path)["status"], "ok")
+        self.assertEqual(self.run_munc(["write", "1", "500"], over, save_socket=gate.path)["status"], "argument")
+        self.assertEqual(len(gate.saves), 1)
 
     def test_no_answer_in_time_is_a_timeout(self):
         card = self.card()
@@ -362,7 +381,7 @@ class Client(Scratch):
         self.assertEqual(self.run_munc(["int", "n"], b'{"n":9223372036854775807}')["value"], "9223372036854775807")
         self.assertEqual(self.run_munc(["int", "missing"], b'{"n":1}'), {"status": "absent", "value": "-7777"})
         for bad in (b'{"n":9223372036854775808}', b'{"n":1.0}', b'{"n":1e3}', b'{"n":"1"}', b'{"n":true}', b'{"n":1,"n":2}',
-                    b'[1]', b'{"n":1', b""):
+                    b'[1]', b'{"n":1', b"", b'{"t":"\\\x00","n":1}'):
             self.assertEqual(self.run_munc(["int", "n"], bad), {"status": "damaged", "value": "-7777"}, bad)
 
 

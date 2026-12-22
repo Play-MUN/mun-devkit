@@ -43,6 +43,9 @@ subset MUN OS reads a card's manifest with.
 """
 
 import json
+import os
+import stat
+import tempfile
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
 
@@ -66,11 +69,14 @@ def profile_record(name: str, mun_os: Optional[Path] = None) -> Dict[str, Any]:
     `source`) names the package, so what a later MUN OS added is not taken
     as promised by an earlier one. A record that names no list (the C
     library's profile, a beta one) is the same with or without it."""
-    path = osrepo.DEVKIT_ROOT / "contracts" / "profiles" / f"{name}.json"
-    if not path.is_file():
-        known = sorted(p.stem for p in path.parent.glob("*.json"))
+    records = osrepo.DEVKIT_ROOT / "contracts" / "profiles"
+    known = sorted(p.stem for p in records.glob("*.json"))
+    # One of the records by its name, and nothing else: a name is never a
+    # path (../front-display, /etc/x) to another file.
+    if name not in known:
         raise MdkError("E-PROFILE", f"mdk has no record of the runtime profile {name!r}.",
                        "Profiles a console implements today: " + ", ".join(known) + ".")
+    path = records / f"{name}.json"
     record: Dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     if mun_os is not None and record["source"]:
         listed = packages_listed(mun_os, record["source"])
@@ -130,6 +136,45 @@ class Project:
     def output(self) -> Path:
         return self.directory / "build"
 
+    def output_folder(self) -> Path:
+        """build/, made if it is missing, and refused unless it is a folder of
+        the project's own. The build runs the project's commands and can leave
+        anything there; were build/ a link, what mdk writes next (the build's
+        record, the game's package) would land wherever the link points."""
+        try:
+            os.mkdir(self.output)
+        except FileExistsError:
+            pass
+        except OSError as exc:
+            raise MdkError("E-OUTPUT", f"{self.output} could not be made.", "", str(exc)) from None
+        if not stat.S_ISDIR(self.output.lstat().st_mode):
+            raise MdkError("E-OUTPUT", f"{self.output} is not a folder of the project: it is a link or a file.",
+                           "mdk writes the build's record and the game's package only into a folder of the "
+                           "project's own. Remove it, and run the command again.")
+        return self.output
+
+    def write_output(self, name: str, text: str) -> Path:
+        """Write build/NAME whole. It is written beside, under a name of its
+        own, and renamed into place: a link left at NAME is replaced, never
+        written through."""
+        folder = self.output_folder()
+        descriptor, temporary = tempfile.mkstemp(prefix=f".{name}.", dir=str(folder))
+        try:
+            with os.fdopen(descriptor, "w", encoding="utf-8") as stream:
+                stream.write(text)
+            # mkstemp makes it for its owner alone; the file gets the mode a plain write would give it.
+            mask = os.umask(0)
+            os.umask(mask)
+            os.chmod(temporary, 0o666 & ~mask)
+            os.replace(temporary, folder / name)
+        except BaseException:
+            try:
+                os.unlink(temporary)
+            except OSError:
+                pass
+            raise
+        return folder / name
+
     @property
     def image(self) -> Path:
         return self.output / f"{self.name}.img"
@@ -188,6 +233,9 @@ def load(directory: Path, mun_os: Path) -> Project:
         if missing:
             raise MdkError("E-PROJECT", f"{FILE_NAME}: [{table}] needs {', '.join(missing)}.")
     card = data["card"]
+    for table, key in (("build", "content"), ("card", "cover")):
+        if key in data[table] and not isinstance(data[table][key], str):
+            raise MdkError("E-PROJECT", f"{FILE_NAME}: {table}.{key} is a path in the project, written as a string.")
     if "shape" in card and (not isinstance(card["shape"], str) or not card["shape"]):
         raise MdkError("E-PROJECT", f"{FILE_NAME}: card.shape is the folder of a Shape package, as a path in the project.")
     if "shape_partial" in card and (not isinstance(card["shape_partial"], bool) or "shape" not in card):

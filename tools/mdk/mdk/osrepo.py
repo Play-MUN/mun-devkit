@@ -10,6 +10,7 @@ console runs the same code. mdk never reimplements them: it imports the
 reports which revision that was against the one this devkit was checked with
 (mun-os.lock.json)."""
 
+import ast
 import hashlib
 import json
 import os
@@ -292,6 +293,46 @@ def content_bounds(root: Path) -> Optional[Callable[..., None]]:
     except ImportError:
         return None
     return getattr(edition, "check_tree", None)
+
+
+# The launcher that tells a game the console's language, and the table of the languages it has: each
+# code with the locale it gives the game as LANG (MUN OS's docs/runtime.md).
+LAUNCHER = "services/mun-launchd/launchd.py"
+LANGUAGES_NAME = "GAME_LANGUAGES"
+
+
+def game_languages(root: Path) -> Optional[Dict[str, str]]:
+    """The languages the MUN OS at `root` tells its games, as its launcher
+    has them: {code: the locale it sets as LANG}. None when that MUN OS
+    tells games no language: its launcher has no such table, as up to the
+    revision this devkit is pinned to, or it is not there to read.
+
+    The table is read as the literal it is in the launcher's source, never
+    by running the launcher, which needs the console's services. A launcher
+    that is there and cannot be read, or a table that is not a literal of
+    codes and locales, is refused: it would be a guess to say which
+    languages that MUN OS has."""
+    unreadable = MdkError("E-OS-TOOLS", f"The MUN OS at {root} has a launcher ({LAUNCHER}) whose table of the "
+                          f"languages it tells games ({LANGUAGES_NAME}) mdk cannot read.",
+                          "Run `mdk doctor` to see which MUN OS is in use; if it is a released one, please report it.")
+    try:
+        tree = ast.parse((root / LAUNCHER).read_text(encoding="utf-8"))
+    except FileNotFoundError:
+        return None
+    except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
+        raise unreadable from exc
+    for node in tree.body:
+        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == LANGUAGES_NAME
+                                                for target in node.targets):
+            try:
+                table = ast.literal_eval(node.value)
+            except ValueError:
+                table = None
+            if not (isinstance(table, dict) and table
+                    and all(isinstance(code, str) and isinstance(locale, str) for code, locale in table.items())):
+                raise unreadable
+            return table
+    return None
 
 
 def card_tool(root: Path) -> List[str]:

@@ -15,6 +15,8 @@ extends Node
 # Godot 3 has no stream for one: the MUN build of the engine adds it
 # (StreamPeerUDS, engines/godot3/template). With any other build, the
 # editor's included, `save_write` answers UNAVAILABLE and nothing fails.
+# The front display needs that build too (MunFrontDisplay); elsewhere
+# `front_display()` gives an object that answers "unavailable".
 #
 # Outside a MUN session (the editor, a desktop build) every fact is empty
 # and the save functions report UNAVAILABLE.
@@ -57,6 +59,13 @@ var display_mode := ""
 # The ID of the option of the game's menu ([menu.ID]) the player started it
 # from; empty for Play.
 var menu_entry := ""
+# The console's language, as the console told it (MUN_LANGUAGE): a code of
+# two lowercase letters, such as "en" or "es". Empty when none was told:
+# outside a session, on a MUN OS that tells games no language, or when what
+# was told is not such a code. Read once, as the adapter starts. A console
+# tells only languages it has; which of them the game has, and what it
+# shows otherwise, is the game's to decide.
+var language := ""
 
 var _save_file := ""
 var _save_socket := ""
@@ -72,8 +81,20 @@ func _init() -> void:
 	content_dir = OS.get_environment("MUN_CONTENT_DIR")
 	display_mode = OS.get_environment("MUN_DISPLAY_MODE")
 	menu_entry = OS.get_environment("MUN_MENU_ENTRY")
+	language = _language_of(OS.get_environment("MUN_LANGUAGE")) if in_session else ""
 	_save_file = OS.get_environment("MUN_SAVE_FILE")
 	_save_socket = OS.get_environment("MUN_SAVE_SOCKET")
+
+
+# What the console told, kept only as a language code: two letters a-z. The
+# value comes from outside the game, so anything else is taken as nothing told.
+static func _language_of(told: String) -> String:
+	if told.length() != 2:
+		return ""
+	for letter in told:
+		if letter < "a" or letter > "z":
+			return ""
+	return told
 
 
 # The path of a file in the card's content, or "" when there is no content
@@ -246,3 +267,63 @@ func save_write(data: Dictionary, schema: int, timeout_ms: int = 25000):
 # A short name for a status, for logs.
 func status_name(status: int) -> String:
 	return Status.keys()[status].to_lower() if status >= 0 and status < Status.size() else "unknown"
+
+
+# The console's front display, EXPERIMENTAL as it is in MUN OS: a new
+# object with open(), show(picture, expiry_ms), show_levels(frame,
+# expiry_ms), clear(), rate() and close() (docs/front-display.md). Each
+# call answers a word: "ok", "busy" (that picture was dropped; send the
+# next when it is due), "unavailable" (no panel this session, or it went),
+# "protocol", "argument" (a picture of the wrong size, an expiry out of
+# range; nothing was sent) or "no_memory". A game declares the panel in
+# mun-project.toml ([front_display]), opens it once as it starts, sends at
+# most rate() pictures a second, sends a picture that matters again while
+# it does, and clears and closes it as it quits (a picture still up after
+# close() stays until its expiry or the session's end). open() waits about
+# 100 ms at most; no other call waits.
+#
+# On another engine build (the editor, FRT's own, a desktop export) the
+# object is the one below: the same checks of its arguments, and
+# "unavailable" otherwise, so a game needs no test of its own.
+func front_display() -> Reference:
+	if ClassDB.class_exists("MunFrontDisplay"):
+		return ClassDB.instance("MunFrontDisplay")
+	return NoFrontDisplay.new()
+
+
+# The front display of an engine build without one.
+class NoFrontDisplay:
+	extends Reference
+
+	const WIDTH := 256
+	const HEIGHT := 64
+	const LEVELS := 16
+	const PICTURE_BYTES := WIDTH * HEIGHT
+	const FRAME_BYTES := WIDTH * HEIGHT / 2
+	const EXPIRY_MAX_MS := 600000
+
+	var _opened := false
+
+	func open() -> String:
+		if _opened:
+			return "argument"
+		_opened = true
+		return "unavailable"
+
+	func show(picture: PoolByteArray, expiry_ms: int) -> String:
+		return _sent(picture.size() == PICTURE_BYTES, expiry_ms)
+
+	func show_levels(frame: PoolByteArray, expiry_ms: int) -> String:
+		return _sent(frame.size() == FRAME_BYTES, expiry_ms)
+
+	func clear() -> String:
+		return "unavailable"
+
+	func rate() -> int:
+		return 0
+
+	func close() -> void:
+		pass
+
+	func _sent(sized: bool, expiry_ms: int) -> String:
+		return "unavailable" if sized and expiry_ms >= 0 and expiry_ms <= EXPIRY_MAX_MS else "argument"
