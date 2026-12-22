@@ -50,6 +50,10 @@ Antes de preparar el entorno, comprueba que `./mdk new --help` muestra
 `--engine` con `c`, `godot3` y `godot4`. Si falta la opción, revisa qué
 rama o etiqueta clonaste.
 
+Las notas que siguen a `#` no son parte de la orden. El terminal de macOS
+(zsh) las toma como si lo fueran cuando pegas una línea: escribe antes en él
+`setopt interactive_comments`.
+
 ```sh
 ./mdk doctor        # lo que este ordenador tiene y lo que le falta
 ./mdk os fetch      # las herramientas de MUN OS, en la revisión que nombra el devkit

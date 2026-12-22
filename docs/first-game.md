@@ -50,6 +50,10 @@ Check that `./mdk new --help` lists `--engine` with `c`, `godot3` and
 `godot4` before building the environment. If the option is missing,
 check which branch or tag you cloned.
 
+The notes after `#` are not part of a command. The terminal of macOS (zsh)
+takes them as if they were when you paste a line: type
+`setopt interactive_comments` in it first.
+
 ```sh
 ./mdk doctor        # what this computer has and what it lacks
 ./mdk os fetch      # MUN OS's own tools, at the revision the devkit names

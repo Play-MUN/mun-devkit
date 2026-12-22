@@ -3,7 +3,7 @@
   "translations": {
     "README.es.md": {
       "source": "README.md",
-      "source_sha256": "ce00bc40203f9ba4a8bf927f779e799cb735e294d117b94d6b044a5bbe7017ed"
+      "source_sha256": "6259a6692f85feb744e32b57ff33b86c38d2de5aa32a349533902b5528de6856"
     },
     "SECURITY.es.md": {
       "source": "SECURITY.md",
@@ -20,7 +20,7 @@
     },
     "docs/first-game.es.md": {
       "source": "docs/first-game.md",
-      "source_sha256": "b9034447adb271dcdffee0e92b51acd6645cb3bd264d2a86e2efdc1e5f7fa026"
+      "source_sha256": "a21e21a8537e260e1e2c59c8cfcba40632a96ac1076f4efadf0f7c2f3b03f6b3"
     },
     "docs/limits.es.md": {
       "source": "docs/limits.md",
@@ -33,6 +33,10 @@
     "docs/compatibility.es.md": {
       "source": "docs/compatibility.md",
       "source_sha256": "6469acf239d8d5a62bb3c8f2637455ddd6c54f64b82b20f63d90a8c29a97f539"
+    },
+    "docs/upgrading.es.md": {
+      "source": "docs/upgrading.md",
+      "source_sha256": "77eb4de3266a4a44b7398f5c84e17439cf33b63d04b2c3c91d7b65e12d702e7b"
     }
   }
 }

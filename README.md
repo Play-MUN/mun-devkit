@@ -107,7 +107,14 @@ runtime, and says what to do about a missing one.
 
 New to MUN? [Your first MUN game](docs/first-game.md) is one page from an
 empty folder to a game that saves and restores, in C, with Godot 3 or with
-Godot 4. In short, for a game in C:
+Godot 4. A game you already have comes to a newer devkit as
+[moving a game to a newer devkit](docs/upgrading.md) says.
+
+The notes after `#` are not part of a command. The terminal of macOS (zsh)
+takes them as if they were when you paste a line: type
+`setopt interactive_comments` in it first.
+
+In short, for a new game in C:
 
 ```sh
 ./mdk doctor                    # what this computer has and lacks
