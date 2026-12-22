@@ -18,7 +18,7 @@ from unittest import mock
 
 from support import MUN_OS, ROOT, Scratch
 
-from mdk import cli, container, osrepo
+from mdk import cli, container, osrepo, pack
 from mdk.errors import MdkError
 
 # What MUN OS's card tool raises for a program it does not find; its sentence is the tool's own.
@@ -93,6 +93,25 @@ class Doctor(Scratch):
                     self.assertEqual((done.returncode, done.stdout), (1, ""), done.stderr)
                     self.assertTrue(done.stderr.startswith(f"{code}  "), done.stderr)
                     self.assertEqual("mdk env build" in done.stderr, code == "E-ENV", done.stderr)
+
+    def test_doctor_and_pack_notice_each_missing_disk_tool(self):
+        image = osrepo.mun_card(MUN_OS).image
+        for program in ("mke2fs", "debugfs", "dumpe2fs", "e2fsck"):
+            def find(name, missing=program):
+                if name == missing:
+                    raise CARD_ERROR
+                return name
+
+            with self.subTest(missing=program), mock.patch.object(image, "find_tool", find), \
+                    mock.patch.object(image, "tool_version", return_value="test"), \
+                    contextlib.redirect_stdout(io.StringIO()) as said:
+                status = cli.main(["doctor", "--mun-os", str(MUN_OS)])
+                self.assertEqual(status, 1, said.getvalue())
+                self.assertIn(program + " was not found", said.getvalue())
+                with self.assertRaises(MdkError) as raised:
+                    pack.require_tools(MUN_OS)
+                self.assertEqual(raised.exception.code, "E-PACK-TOOLS")
+                self.assertIn(program, raised.exception.message)
 
     def test_missing_disk_tools_are_said_in_mdk_s_own_words(self):
         missing = mock.patch.object(osrepo.mun_card(MUN_OS).image, "find_tool", side_effect=CARD_ERROR)

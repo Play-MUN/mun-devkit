@@ -73,6 +73,7 @@ def made(project: Project, record: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+IMAGE_TOOLS = ("mke2fs", "debugfs", "dumpe2fs", "e2fsck")
 E2FSPROGS = ("Install e2fsprogs: `brew install e2fsprogs` on macOS, `sudo apt install e2fsprogs` on Debian or Ubuntu, "
              "the package of that name elsewhere. `mdk doctor` then shows it.")
 
@@ -91,7 +92,7 @@ def require_tools(mun_os: Path) -> None:
     its own words, once the pack was under way."""
     image = osrepo.mun_card(mun_os).image
     missing = []
-    for name in ("mke2fs", "debugfs", "e2fsck"):
+    for name in IMAGE_TOOLS:
         try:
             image.find_tool(name)
         except osrepo.mun_card(mun_os).errors.CardError:

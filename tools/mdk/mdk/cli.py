@@ -53,7 +53,7 @@ def cmd_doctor(args) -> int:
         rows.append(("ok" if found["pin"] != "differs" else "differs", "MUN OS tools", osrepo.describe(found)[14:]))
         try:
             image = osrepo.mun_card(mun_os).image
-            for name in ("mke2fs", "debugfs"):
+            for name in pack.IMAGE_TOOLS:
                 tool = image.find_tool(name)
                 rows.append(("ok", name, f"{image.tool_version(tool)} ({tool})"))
         except osrepo.mun_card(mun_os).errors.CardError:
