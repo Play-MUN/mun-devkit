@@ -36,7 +36,7 @@ has statuses of its own, [below](#how-mdk-sim-ends).
 | Code | When |
 | --- | --- |
 | `E-PROJECT` | `mun-project.toml` is missing, or has a key or a value `mdk` does not understand |
-| `E-PROFILE` | The runtime profile named is not one `mdk` or this MUN OS knows |
+| `E-PROFILE` | The runtime profile named is not one `mdk` or this MUN OS knows. The message lists the ones a console implements today and, apart, those in beta |
 | `W-PROFILE-BETA` | The profile named is a beta: MUN OS does not have it yet, and the devkit follows its own early reading of it. What it promises may change, and no image of the game can be made for it yet |
 | `E-CARD-ID`, `E-CARD-TITLE`, `E-CARD-VERSION` | The identifier, title or version is not one a console accepts. A version is judged by the MUN OS in use: from v0.1.0-dev.6 one longer than it carries is refused, with the two lengths, and never shortened |
 | `E-NEW-NAME`, `E-NEW-EXISTS` | `mdk new`: the name cannot be a project's; or the destination is not a folder, is not empty, or something appeared in it while the project was being made. An existing empty folder is filled and kept as it is; nothing that was already there, or that arrives while the project is being made, is ever replaced or removed |
@@ -68,6 +68,8 @@ has statuses of its own, [below](#how-mdk-sim-ends).
 | `E-HARDEN`, `W-HARDEN` | The entry lacks a hardening property: an error with `hardening = "required"`, a remark otherwise |
 | `E-HARDEN-BUILD` | A compile command lacks one of the devkit's options |
 | `W-HARDEN-BUILD` | `mdk` did not see the compile commands, or those saved beside the entry or in `build/` (`compile-commands.json`) name another program, so it cannot vouch for the option that leaves no mark in a program. A Godot 3 project always gets it: that engine's `build.sh` does not keep its commands and has no `--verify`, and nothing is to be done about it |
+| `W-ENGINE-STALE` | The entry is a MUN build of Godot made from other engine sources than this devkit's: the devkit was updated, and the engine is still the one built before. The game runs, and may lack what the newer engine module brings (a front display that is never there, for one). The message names what changed and the two commands that put it right: the engine's own `build.sh`, then `mdk build`. Said by `mdk build`, `mdk check`, `mdk pack` and `mdk sim`; a game's own engine is held to its sources by its own build step (`build.sh --verify`) |
+| `E-ENGINE-INPUTS` | The devkit's folder lacks part of the engine's sources, so an engine cannot be compared with them |
 
 ## The content and the game's image
 
@@ -88,6 +90,7 @@ has statuses of its own, [below](#how-mdk-sim-ends).
 | `W-CARD-SIZE` | The entry and content nearly fill the size the project gives the image (`card.size_mib`). Without that key MUN OS's card tool chooses the size |
 | `E-PROFILE-BETA` | `mdk pack`: the project's profile is a beta, and no MUN OS revision can read an image made for it yet |
 | `E-CHECK` | `mdk pack` did not make the game's image because the checks do not pass |
+| `E-PACK-TOOLS` | `mdk pack`: this computer lacks a program of e2fsprogs (`mke2fs`, `debugfs`, `dumpe2fs`, `e2fsck`), which the game's image is made and read back with. Nothing was checked or written. The message says how to install it |
 | `E-PACKAGE-NAME` | `mdk check` and `mdk pack`, with a MUN OS that writes game packages: the project's name, as `NAME.mun`, is not a name the console's library reads. The rule is MUN OS's, asked of its card tool; the message says why, and gives a name that would do. Nothing is written |
 | `E-PACK-RESULT` | `mdk pack --json`: the package and its record are in place, and the answer could not be written to standard output (its reader closed it). Nothing is undone; a tool that reads the answer takes no package from that run, and runs the pack again |
 | `E-CARD-TOOL` | MUN OS's own tool refused to make the game's image, and its reason is printed; or what it read back from the image it made cannot be relied on (it ended with an error, or its answer lacks the card, the image's SHA-256 or, with a MUN OS that gives one, a well-formed edition). The last image and its record are left as they were |

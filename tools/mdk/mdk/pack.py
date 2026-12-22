@@ -73,6 +73,11 @@ def made(project: Project, record: Dict[str, Any]) -> Dict[str, Any]:
     return result
 
 
+IMAGE_TOOLS = ("mke2fs", "debugfs", "dumpe2fs", "e2fsck")
+E2FSPROGS = ("Install e2fsprogs: `brew install e2fsprogs` on macOS, `sudo apt install e2fsprogs` on Debian or Ubuntu, "
+             "the package of that name elsewhere. `mdk doctor` then shows it.")
+
+
 def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
     if project.shape is None:
         return _pack(project, mun_os, None)
@@ -81,7 +86,24 @@ def pack(project: Project, mun_os: Path) -> Dict[str, Any]:
         return _pack(project, mun_os, Path(private) / "shape")
 
 
+def require_tools(mun_os: Path) -> None:
+    """The programs MUN OS's card tool makes and reads an image with, asked
+    for before anything is checked or made: it would say what is missing in
+    its own words, once the pack was under way."""
+    image = osrepo.mun_card(mun_os).image
+    missing = []
+    for name in IMAGE_TOOLS:
+        try:
+            image.find_tool(name)
+        except osrepo.mun_card(mun_os).errors.CardError:
+            missing.append(name)
+    if missing:
+        raise MdkError("E-PACK-TOOLS", f"This computer lacks what the game's image is made with: {', '.join(missing)}, "
+                       "of e2fsprogs.", E2FSPROGS)
+
+
 def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str, Any]:
+    require_tools(mun_os)
     report = checks.check_project(project, mun_os, snapshot)
     print(checks.render(report))
     if not report["ok"]:

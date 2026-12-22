@@ -143,6 +143,26 @@ with its first release.
   (`libgl1-mesa-dri`). A MUN OS checkout without the list is refused
   (`E-OS-TOOLS`); with `--container` the list is read where MUN OS keeps
   it, read-only.
+- **An engine built before the devkit changed is said to be one**
+  (`W-ENGINE-STALE`). The engine is built once, and an updated devkit went
+  on using it without a word: a game asked for something its engine did not
+  have, and nothing said why. `mdk build`, `check`, `pack` and `sim` now
+  compare the engine's record with the devkit's sources, and name what
+  changed and the commands that build it again. The Godot 3 build's record
+  has the list it needs for that, as the Godot 4 one had; an engine whose
+  record does not have it is said to be of an earlier devkit.
+- `mdk pack` on a computer without e2fsprogs says which program is missing
+  and how to install it (`E-PACK-TOOLS`), before anything is checked; so
+  does `mdk doctor`. It was told in the card tool's own words, as a refusal
+  to make the image.
+- The engines' `build.sh` say that the container runtime is not running
+  when it is not (`E-ENV-RUNTIME`), where they asked for an environment
+  that was already built, and say it before anything is fetched.
+- `E-PROFILE` lists the beta profile apart from the ones a console
+  implements.
+- `--option module_NAME_enabled` of a game's own Godot 4 engine is refused
+  when neither the engine nor the game has that module: the engine's build
+  takes any name without a word.
 - **The Godot 4 engine's compile commands.** The recipe leaves beside the
   engine `compile-commands-<name>.json`: the command of every object in
   it, from the engine build's own compilation database, naming the engine

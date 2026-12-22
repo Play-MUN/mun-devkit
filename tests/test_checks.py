@@ -6,6 +6,7 @@ defect produces. Tests that need the sample's AArch64 build are skipped,
 with the reason, when it has not been built (`make sample`)."""
 
 import copy
+import json
 import os
 import struct
 import sys
@@ -15,6 +16,7 @@ from pathlib import Path
 from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
 
 from mdk import checks, elf, osrepo, project
+from mdk.errors import MdkError
 
 ENTRY = SAMPLE / "build" / "hello-mun"
 PROFILE = project.profile_record("linux-arm64-gl-v0")
@@ -197,6 +199,17 @@ class ProjectFile(Scratch):
                      self.GOOD.replace("linux-arm64-v0", "windows-v9"), self.GOOD.replace('"demo"', '"de mo"')):
             with self.assertRaises(project.MdkError, msg=text[:40]):
                 self.load(text)
+
+    def test_a_profile_no_console_has_is_not_named_among_those_one_does(self):
+        # By each record's own stage: MUN OS implements the accepted ones.
+        stages = {path.stem: json.loads(path.read_text(encoding="utf-8"))["stage"]
+                  for path in (ROOT / "contracts" / "profiles").glob("*.json")}
+        self.assertEqual(set(stages.values()), {"accepted", "beta"})
+        with self.assertRaises(MdkError) as raised:
+            project.profile_record("linux-arm64-none")
+        today, trying = raised.exception.remedy.splitlines()
+        for name, stage in stages.items():
+            self.assertEqual((name in today, name in trying), (stage == "accepted", stage == "beta"), name)
 
     def test_paths_stay_inside_the_project(self):
         found = self.load(self.GOOD.replace("build/demo", "../elsewhere/demo"))

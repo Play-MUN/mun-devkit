@@ -70,12 +70,15 @@ def profile_record(name: str, mun_os: Optional[Path] = None) -> Dict[str, Any]:
     as promised by an earlier one. A record that names no list (the C
     library's profile, a beta one) is the same with or without it."""
     records = osrepo.DEVKIT_ROOT / "contracts" / "profiles"
-    known = sorted(p.stem for p in records.glob("*.json"))
+    stages = {path.stem: json.loads(path.read_text(encoding="utf-8"))["stage"] for path in sorted(records.glob("*.json"))}
     # One of the records by its name, and nothing else: a name is never a
     # path (../front-display, /etc/x) to another file.
-    if name not in known:
+    if name not in stages:
+        accepted = [known for known, stage in stages.items() if stage == "accepted"]
+        trying = [known for known, stage in stages.items() if stage != "accepted"]
         raise MdkError("E-PROFILE", f"mdk has no record of the runtime profile {name!r}.",
-                       "Profiles a console implements today: " + ", ".join(known) + ".")
+                       "Profiles a console implements today: " + ", ".join(accepted) + "."
+                       + (f"\nIn beta, for trying a build early, on no console yet: {', '.join(trying)}." if trying else ""))
     path = records / f"{name}.json"
     record: Dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
     if mun_os is not None and record["source"]:

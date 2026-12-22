@@ -82,7 +82,13 @@ It leaves, in `.local/godot3/<release>/mun/`:
 | `mun-godot3` | The engine a game ships as its entry |
 | `mun-godot3-debug` | The same with script checks, for trying a game |
 | `licenses/` | The texts a game that ships the engine includes: Godot's licence and third-party notices, and FRT's licence |
-| `build.txt` | What was built: sources, options, the environment's versions, hashes |
+| `build.txt` | What was built: sources, options, the environment's versions, hashes, and one `inputs:` value over everything the build was made from |
+
+The engine is built once and stays there when the devkit is updated. If
+what it is made from changed (its module, the C client compiled into it,
+the recipe or the pinned sources), `mdk build`, `check`, `pack` and `sim`
+say so with the command that builds it again (`W-ENGINE-STALE`): until
+then the game goes on with the engine as it was.
 
 The sources are FRT's branch of Godot 3 and FRT itself, each as the archive
 of one commit, verified by SHA-512. They are built unchanged, with four
