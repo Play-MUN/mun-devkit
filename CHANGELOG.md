@@ -111,6 +111,10 @@ with its first release.
   console's build, so whichever came first could be kept by the other as
   up to date. A project from `mdk new` has the line in its README and
   `build-host/` in its `.gitignore`.
+- The `.gitignore` of a new Godot 4 game names `.local/`, where the guide
+  has a game's own build of the engine go. The Godot 3 sample draws its
+  count in figures of its own, sharp at the console's size; it was the
+  engine's small built-in font enlarged, a blur cut at the edges.
 
 ### Checks
 
@@ -299,7 +303,8 @@ with its first release.
   `MunFrontDisplay`, and the same stand-in with FRT's own build. The
   build's record lists the client's files with the module's.
 - `samples/panel-ramp`: the panel's sixteen levels and a count of seconds,
-  the first picture to put on it.
+  the first picture to put on it, with each level's number and value on the
+  main screen.
 - `samples/panel-sonar`: a sweeping beam, pings and contacts, drawn on
   the panel and on the main screen from one game that moves in fixed
   steps and plays the same with no panel. Its rules have their own test

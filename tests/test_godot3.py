@@ -23,6 +23,7 @@ Skipped, with the reason, without the environment or the engine
 (`engines/godot3/fetch.sh`)."""
 
 import json
+import re
 import shutil
 import subprocess  # nosec B404: runs git as a developer would
 import unittest
@@ -192,6 +193,22 @@ class Godot3Probe(Sessions):
         row = 500 * 1920 * 3
         self.assertEqual(tuple(pixels[row:row + 3]), (22, 32, 43))   # the background
         self.assertGreater(len(set(pixels[i:i + 3] for i in range(0, len(pixels), 3 * 97))), 2)   # and text
+        # The count, "2" and the star of what is not saved, dot by dot: each is a square of the accent
+        # with nothing in between, and none is cut. The figures are five dots of 36 pixels wide with one
+        # between them, so the two are 11 dots, centred; the first row of dots is 290 pixels down.
+        accent, back, left = bytes((227, 154, 99)), bytes((22, 32, 43)), (1920 - 11 * 36) // 2
+        count = pixels[250 * 1920 * 3:600 * 1920 * 3]
+        self.assertEqual({count[i:i + 3] for i in range(0, len(count), 3)}, {accent, back}, "a blurred count")
+        source = (ROOT / "samples" / "hello-mun-godot3" / "game" / "main.gd").read_text(encoding="utf-8")
+        figures = {name: dots.split() for name, dots in re.findall(r'^\t"(.)": "([01 ]+)",$', source, re.M)}
+        self.assertEqual(sorted(figures), sorted("0123456789*"))
+        self.assertTrue(all([len(row) for row in rows] == [5] * 7 for rows in figures.values()), figures)
+        for y in range(250, 600):
+            dots = "0" * 11
+            if 290 <= y < 290 + 7 * 36:
+                dots = "0".join(figures[figure][(y - 290) // 36] for figure in "2*")
+            wanted = back * left + b"".join((accent if dot == "1" else back) * 36 for dot in dots) + back * left
+            self.assertEqual(pixels[y * 1920 * 3:(y + 1) * 1920 * 3] == wanted, True, f"line {y} of the screen")
 
 
 if __name__ == "__main__":

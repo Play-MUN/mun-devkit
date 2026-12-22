@@ -22,6 +22,22 @@ extends Control
 const SAVE_SCHEMA := 1
 const COUNT_MAX := 9999
 const WIDTH := 1920.0
+# The figures of the count, each seven rows of five dots, top row first. The
+# engine's built-in font is small: enlarged this much it would be a blur.
+const FIGURES := {
+	"0": "01110 10001 10011 10101 11001 10001 01110",
+	"1": "00100 01100 00100 00100 00100 00100 01110",
+	"2": "01110 10001 00001 00010 00100 01000 11111",
+	"3": "01110 10001 00001 00110 00001 10001 01110",
+	"4": "00010 00110 01010 10010 11111 00010 00010",
+	"5": "11111 10000 11110 00001 00001 10001 01110",
+	"6": "01110 10000 10000 11110 10001 10001 01110",
+	"7": "11111 00001 00010 00100 01000 01000 01000",
+	"8": "01110 10001 10001 01110 10001 10001 01110",
+	"9": "01110 10001 10001 01111 00001 00001 01110",
+	"*": "00000 00100 10101 01110 10101 00100 00000",
+}
+const DOT := 36.0   # the side of a dot on a screen 1080 lines high
 
 var count := 0
 var saves := 0
@@ -30,7 +46,7 @@ var saving := false
 var _script_steps := []
 var _script_idle := 0
 var _stick_held := 0
-var _count_label: Label
+var _count_view: Control
 var _save_label: Label
 var _blip: AudioStreamPlayer
 
@@ -218,7 +234,11 @@ func _build_screen() -> void:
 	bar.rect_size = Vector2(WIDTH, 20)
 	add_child(bar)
 	_label("MUN HELLO (GODOT 3)", 5, 80, ink)
-	_count_label = _label("0", 22, 250, accent)
+	_count_view = Control.new()
+	_count_view.rect_position = Vector2(0, 290)
+	_count_view.rect_size = Vector2(WIDTH, 7 * DOT)
+	_count_view.connect("draw", self, "_draw_count", [accent])
+	add_child(_count_view)
 	_save_label = _label("", 3.5, 700, ink)
 	_label("UP/DOWN: CHANGE    ENTER OR A: SAVE    ESC OR B: QUIT", 2.5, 880, ink)
 	_label("GAME %s  VERSION %s  PROFILE %s  DISPLAY %s  GODOT %s" % [
@@ -228,7 +248,20 @@ func _build_screen() -> void:
 
 
 func _show() -> void:
-	_count_label.text = "%d%s" % [count, " *" if dirty else ""]
+	_count_view.update()
+
+
+# The count in figures of squares, centred, with a star while it is not saved.
+func _draw_count(colour: Color) -> void:
+	var text := "%d%s" % [count, "*" if dirty else ""]
+	var left := (WIDTH - (6 * text.length() - 1) * DOT) / 2
+	for figure in text:
+		var rows: PoolStringArray = FIGURES[figure].split(" ")
+		for y in rows.size():
+			for x in 5:
+				if rows[y][x] == "1":
+					_count_view.draw_rect(Rect2(left + x * DOT, y * DOT, DOT, DOT), colour)
+		left += 6 * DOT
 
 
 # A short tone as a sound the engine can play: 16-bit mono at 48 kHz.

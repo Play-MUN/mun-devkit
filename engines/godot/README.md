@@ -137,9 +137,10 @@ engines/godot/template/build.sh --out ../my-game/.local/engine --name my-game \
 ```
 
 - `--out DIR` is where the engine, the licence texts, the record
-  (`build-NAME.txt`) and the build's log go. The `.gitignore` `mdk new`
-  writes does not name it: add `.local/` to the game's, or the engine is
-  offered to Git as part of the game. It is required: a game's engine
+  (`build-NAME.txt`) and the build's log go. In `.local/`, as here, Git
+  leaves it out of the game: the `.gitignore` `mdk new` writes for Godot 4
+  names that folder (add `.local/` to that of a game started before it
+  did). It is required: a game's engine
   never goes to the standard build's folder, and its build tree is a
   container volume of its own, which the script names. Two games do not
   share objects or results.

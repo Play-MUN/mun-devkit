@@ -172,20 +172,21 @@ the same stand-in as in Godot 4. The engine's guide has
 
 The panel's sixteen levels in sixteen bands, and under them a count of
 the seconds it has run, in digits of its own: the picture to judge a
-panel by, in one short C file (`main.c`). It draws nothing on the main
-screen, so a console ends it after two minutes, as it ends any game of its
-profile that has shown no picture there (`no_image`): enough to judge the
-panel, and not a model for a game, which must draw.
+panel by, in one short C file (`src/main.c`). The main screen says which
+grey is which: the sixteen levels with their numbers and values, and
+whether the panel takes them. A game always draws there: a console ends
+one of its profile that has shown no picture on the main screen after two
+minutes (`no_image`), whatever it sends the panel.
 
 ```sh
 ./mdk build --project samples/panel-ramp
 ./mdk sim   --project samples/panel-ramp --container --front-display build/panel \
-            --env MUN_PANEL_RAMP_SECONDS=5
+            --env MUN_PANEL_RAMP_HEADLESS=1 --env MUN_PANEL_RAMP_SECONDS=5
 ```
 
-It leaves by itself after the five seconds asked for (without the
-variable it runs until it is stopped, or for two minutes on a console), and the run names the folder of
-its pictures: `/work` there is the project's folder, so the first run's
+That runs it with no window, for the panel alone, and it leaves by itself
+after the five seconds asked for; without those variables it draws on the
+main screen until B or Escape. The run names the folder of its pictures: `/work` there is the project's folder, so the first run's
 are in `samples/panel-ramp/build/panel/run-0001/`. Then run it with
 `--front-display-state busy`, `lost` and `asleep`, and with `absent`
 without `--front-display` (a session with no panel has no pictures to

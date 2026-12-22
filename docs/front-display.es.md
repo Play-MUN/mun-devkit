@@ -178,20 +178,22 @@ motor tiene [más](../engines/godot3/README.md#the-front-display).
 
 Los dieciséis niveles del panel en dieciséis bandas, y debajo la cuenta
 de los segundos que lleva en marcha, con dígitos propios: la imagen para
-juzgar un panel, en un solo fichero de C, corto (`main.c`). No dibuja
-nada en la pantalla principal, así que una consola la termina a los dos
-minutos, como a cualquier juego de su perfil que no haya mostrado ninguna
-imagen allí (`no_image`): basta para juzgar el panel, y no es un modelo
-para un juego, que tiene que dibujar.
+juzgar un panel, en un solo fichero de C, corto (`src/main.c`). La
+pantalla principal dice qué gris es cada uno: los dieciséis niveles con su
+número y su valor, y si el panel los recibe. Un juego siempre dibuja ahí:
+una consola termina al de su perfil que a los dos minutos no haya mostrado
+ninguna imagen en la pantalla principal (`no_image`), envíe lo que envíe
+al panel.
 
 ```sh
 ./mdk build --project samples/panel-ramp
 ./mdk sim   --project samples/panel-ramp --container --front-display build/panel \
-            --env MUN_PANEL_RAMP_SECONDS=5
+            --env MUN_PANEL_RAMP_HEADLESS=1 --env MUN_PANEL_RAMP_SECONDS=5
 ```
 
-Sale por sí mismo tras los cinco segundos pedidos (sin la variable sigue
-hasta que se le detiene, o dos minutos en una consola), y la ejecución nombra la carpeta de sus
+Así se ejecuta sin ventana, solo para el panel, y sale por sí mismo tras
+los cinco segundos pedidos; sin esas variables dibuja en la pantalla
+principal hasta que se pulse B o Escape. La ejecución nombra la carpeta de sus
 imágenes: `/work` es ahí la carpeta del proyecto, así que las de la
 primera ejecución están en `samples/panel-ramp/build/panel/run-0001/`.
 Luego ejecútalo con `--front-display-state busy`, `lost` y `asleep`, y con
