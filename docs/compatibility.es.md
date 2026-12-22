@@ -69,9 +69,9 @@ aquí puede mostrar.
 | Cómo termina una sesión | SIGTERM, 3 s, SIGKILL, para todos los procesos del juego (Linux); el estado del propio juego | No se aplica un plazo para la primera imagen | El botón del sistema, un almacenamiento retirado durante la partida |
 | El menú propio del juego | Su regla, el orden, `MUN_MENU_ENTRY` | — | El aspecto de las opciones |
 | MUN Shape | El comprobador de la propia consola, y los archivos byte a byte | — | Su aspecto y su movimiento |
-| La pantalla frontal, `mun-display/1` | Cada mensaje aceptado o descartado, cada respuesta, los niveles de la imagen, su caducidad | `asleep` dura toda la sesión, así que el despertar no se simula; la cuenta de imágenes «que pueden haberse mostrado» es una estimación y puede quedarse corta en unas pocas | Una imagen en el panel, su brillo, su cuidado, su reposo |
+| La pantalla frontal, `mun-display/1` | Cada mensaje aceptado o descartado, cada respuesta, los niveles de la imagen, su caducidad | `asleep` dura toda la sesión, así que el despertar no se simula; la cuenta de imágenes «que pueden haberse mostrado» es un máximo: una consola muestra esas, o unas pocas menos | Una imagen en el panel, su brillo, su cuidado, su reposo |
 | Perfiles de ejecución y bibliotecas | `linux-arm64-v0` y `linux-arm64-gl-v0`: la lista es la de MUN OS | OpenGL se dibuja por software | La GPU, su controlador, la velocidad |
-| Errores | Los códigos de los guardados, del paquete y de una opción de menú, tal como los escribe MUN OS | Una petición más larga de lo que lee la consola se anota aquí como `not_saved` y allí como `no_save_asked` | Los resultados que solo da su lanzador: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
+| Errores | Los códigos de los guardados, del paquete y de una opción de menú, tal como los escribe MUN OS | — | Los resultados que solo da su lanzador: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
 
 Lo que v0.1.0-dev.6 no admite, y por tanto ningún paquete: un servidor
 gráfico y Vulkan (`linux-arm64-wayland-v0`, la beta del devkit), y decirle

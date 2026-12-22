@@ -68,9 +68,9 @@ console* is what nothing here can show.
 | How a session ends | SIGTERM, 3 s, SIGKILL, for every process of the game (Linux); the game's own status | A deadline for the first picture is not applied | The system button, storage taken out while playing |
 | The game's own menu | Its rule, the order, `MUN_MENU_ENTRY` | — | How the options look |
 | MUN Shape | The console's own checker, and the files byte for byte | — | How it looks and moves |
-| The front display, `mun-display/1` | Every message taken or dropped, every answer, the picture's levels, its expiry | `asleep` lasts the whole session, so waking is not simulated; the count of pictures "that can have been shown" is an estimate and can fall short by a few | A picture on the panel, its brightness, its care, its sleep |
+| The front display, `mun-display/1` | Every message taken or dropped, every answer, the picture's levels, its expiry | `asleep` lasts the whole session, so waking is not simulated; the count of pictures "that can have been shown" is a ceiling: a console shows that many, or a few less | A picture on the panel, its brightness, its care, its sleep |
 | Runtime profiles and libraries | `linux-arm64-v0` and `linux-arm64-gl-v0`: the list is MUN OS's | OpenGL is drawn in software | The GPU, its driver, speed |
-| Errors | The codes of saves, of the package and of a menu option, as MUN OS spells them | A request longer than the console reads is noted `not_saved` here and `no_save_asked` there | Results only its launcher gives: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
+| Errors | The codes of saves, of the package and of a menu option, as MUN OS spells them | — | Results only its launcher gives: `no_image`, `prepare_failed`, `too_hot`, `card_removed` |
 
 Not supported by v0.1.0-dev.6, and so by no package: a display server and
 Vulkan (`linux-arm64-wayland-v0`, the devkit's beta), and telling a game
