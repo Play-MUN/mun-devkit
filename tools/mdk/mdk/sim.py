@@ -493,7 +493,9 @@ class SaveGate:
                 outcome: Dict[str, Any] = {"ok": False, "error": {"code": fault, "message": CARD_FAULTS[fault]}}
             else:
                 outcome = self.card.write(self.session, schema, message["data"])
-            if self._take_fault(SILENCE):
+            # Only simulate a missing answer to a completed write. Keep a
+            # refusal visible and leave the silence for the next write.
+            if outcome.get("ok") and self._take_fault(SILENCE):
                 outcome = {"ok": False, "error": {"code": SAVE_TIMEOUT, "message": SILENCE[SAVE_TIMEOUT]}}
             self._record({"ok": bool(outcome.get("ok")), **({"bytes": outcome["bytes"]} if outcome.get("ok")
                                                              else {"code": outcome["error"]["code"]})},
@@ -544,9 +546,9 @@ class SaveGate:
             return [dict(request) for request in self._requests]
 
     @property
-    def confirmed(self) -> int:
-        """How many saves the card holds by this session."""
-        return sum(1 for save in list(self.saves) if save["ok"])
+    def has_written(self) -> bool:
+        """The card holds a save of this session, even if the game got no confirmation."""
+        return any(save["ok"] or save.get("code") == SAVE_TIMEOUT for save in list(self.saves))
 
     # -- the socket --------------------------------------------------------
     def _serve(self) -> None:
@@ -722,7 +724,7 @@ def refuse_session_variables(extra_env: Dict[str, str]) -> None:
 STOP_STATES: Dict[Optional[str], Callable[[Optional[SaveGate], Path], bool]] = {
     None: lambda gate, ready: False,
     "saving": lambda gate, ready: gate is not None and gate.saving,
-    "saved": lambda gate, ready: gate is not None and gate.confirmed > 0,
+    "saved": lambda gate, ready: gate is not None and gate.has_written,
     "ready": lambda gate, ready: ready.is_file() and not ready.is_symlink(),
 }
 # A game's first picture, which MUN OS's launcher notes where it can tell it (`first_image`,
@@ -1534,9 +1536,8 @@ def describe(record: Dict[str, Any]) -> str:
     if by_directory:
         lines += dirsaves.describe(by_directory)
     else:
-        lines.append(f"  saves: {good} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")
-                     + (f", {silent} not confirmed ({SAVE_TIMEOUT}: the card has it and the game was told that no "
-                        "answer came)" if silent else ""))
+        lines.append(f"  saves: {good + silent} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")
+                     + (f", {silent} not confirmed ({SAVE_TIMEOUT}: the simulated card has it)" if silent else ""))
     waited = record.get("stop_when")
     if waited and not waited["reached"]:
         lines.append(f"  E-SIM-NOT-DONE --stop-when {waited['state']}: that moment never came, so the game was not "

@@ -605,8 +605,34 @@ class Faults(Scratch):
         self.assertEqual(json.loads((self.scratch / "next.json").read_bytes())["payload"], {"n": 7})
         said = sim.describe({"session": "s", "restore": {"present": False}, "result": "exited", "exit_code": 0,
                              "seconds": 1, "stop": {"requested": False}, "saves": gate.saves})
-        self.assertIn("0 written, 1 not confirmed (save_timeout", said)
+        self.assertIn("1 written, 1 not confirmed (save_timeout: the simulated card has it)", said)
         self.assertNotIn("refused", said)
+
+    def test_a_refusal_does_not_consume_the_silence_of_a_successful_write(self):
+        card = self.card()
+        gate = self.gate(card, fail={"no_space": 1, "save_timeout": 1})
+        self.assertEqual(ask(gate.path, save_line({"n": 1}))["error"]["code"], "no_space")
+        self.assertFalse(sim.STOP_STATES["saved"](gate, self.scratch))
+        self.assertFalse((card.directory / "save.json").exists())
+        self.assertEqual(ask(gate.path, save_line({"n": 2}))["error"]["code"], "save_timeout")
+        self.assertEqual(json.loads((card.directory / "save.json").read_bytes())["payload"], {"n": 2})
+        self.assertTrue(ask(gate.path, save_line({"n": 3}))["ok"])
+
+    def test_a_write_error_cannot_be_reported_as_a_save_on_the_card(self):
+        card = self.card()
+        gate = self.gate(card, fail={"save_timeout": 1})
+        with mock.patch.object(sim.os, "replace", side_effect=OSError(errno.EIO, "injected")):
+            answer = ask(gate.path, save_line({"n": 2}))
+        self.assertEqual(answer["error"]["code"], "sync_failed")
+        self.assertFalse(sim.STOP_STATES["saved"](gate, self.scratch))
+        self.assertFalse((card.directory / "save.json").exists())
+
+    def test_saved_tracks_the_simulated_write_even_when_the_game_got_no_confirmation(self):
+        card = self.card()
+        gate = self.gate(card, fail={"save_timeout": 1})
+        self.assertEqual(ask(gate.path, save_line({"n": 1}))["error"]["code"], "save_timeout")
+        self.assertTrue(sim.STOP_STATES["saved"](gate, self.scratch))
+        self.assertEqual(json.loads((card.directory / "save.json").read_bytes())["payload"], {"n": 1})
 
     def test_a_failed_save_leaves_the_previous_one_intact(self):
         card = self.card()
@@ -930,6 +956,27 @@ class Sessions(Scratch):
         self.assertEqual(record["stop_when"], {"state": "ready", "reached": True})
         if not record["stop"]["requested"]:                 # it left before a look found the word
             self.assertEqual((record["result"], sim.status(record)), ("exited", 0))
+
+    def test_a_save_written_and_not_confirmed_is_the_moment_and_stays_unconfirmed(self):
+        # What the card holds ends the wait; what the game was told is what the record and the notes say.
+        entry = self.game("import socket\n"
+                          "signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))\n"
+                          "ask = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)\n"
+                          "ask.connect(os.environ['MUN_SAVE_SOCKET'])\n"
+                          f"ask.sendall({save_line({'n': 3})!r})\n"
+                          "while True:\n    signal.pause()\n")
+        for fault, reached in (("save_timeout", True), ("no_space", False)):
+            with self.subTest(fault=fault):
+                card = self.card()
+                record = sim.run_session(entry, card, "linux-arm64-v0", root=self.scratch, stop_when="saved",
+                                         timeout=PATIENCE if reached else 1.0, fail={fault: 1}, log=lambda line: None)
+                self.assertEqual(record["stop_when"], {"state": "saved", "reached": reached})
+                self.assertEqual(record["saves"], [{"ok": False, "code": fault}])
+                self.assertEqual(record["notes"], ["save_unconfirmed" if reached else "not_saved"])
+                self.assertEqual((card.directory / "save.json").exists(), reached)
+                self.assertEqual((record["stop"]["reason"], sim.status(record)),
+                                 ("stop", 0) if reached else ("timeout", 4))
+                (card.directory / "save.json").unlink(missing_ok=True)
 
     def test_a_run_that_waits_for_nothing_says_nothing_of_it(self):
         record = self.session(self.game("sys.exit(0)\n"))
