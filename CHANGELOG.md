@@ -477,6 +477,9 @@ with its first release.
 
 ### Documentation
 
+- [Moving a game to a newer devkit](docs/upgrading.md), also in Spanish:
+  what to update, what makes another edition, what becomes of the saves,
+  and how to go back with nothing of the developer's lost.
 - What a console has shown of the devkit, with the versions it was: a
   Godot 3 game drawn, saved and restored on one
   ([compatibility](docs/compatibility.md#what-a-console-has-shown)).

@@ -28,13 +28,37 @@ its name.
 
 ## 1. Before
 
-- Commit your project, so that every later change can be read and undone.
-- Keep the package and the record of anything you have given to anyone
-  (`build/star-well.mun` or `.img`, and `build/star-well.card.json`):
-  `build/` is written again.
-- Note the devkit revision you are leaving. It is `commit` in
-  `mun-devkit.lock.json` if you have kept that file up to date, and this in
-  any case:
+**A copy of everything.** Git keeps what you commit. It does not keep the
+simulator's saves, your packages and their records (all in `build/`, which
+Git ignores), nor files of yours it was never told of. A copy of the whole
+folder keeps them all; give it a name nothing has yet:
+
+```sh
+cp -Rp ../star-well ../star-well-before
+```
+
+**The project in a Git repository of its own.** This must name your
+project's folder. If it names the devkit's, or none, run `git init` in the
+project first:
+
+```sh
+git rev-parse --show-toplevel
+```
+
+**What you have not committed yet.** The move changes some of the same
+files, and once mixed Git cannot tell your changes from the move's. Commit
+yours where you are, finished or not, and make the move in a branch of its
+own:
+
+```sh
+git status --short                              # your pending changes and new files
+git add -A && git commit -m "Before the move"   # only if there were any
+git switch -c newer-devkit
+```
+
+**The devkit revision you are leaving**, `OLD` from here on. It is
+`commit` in `mun-devkit.lock.json` if you have kept that file up to date,
+and this in any case:
 
 ```sh
 git -C .. log -1 --format=%H
@@ -50,33 +74,34 @@ git -C .. checkout dev && git -C .. pull --ff-only
 ../mdk doctor                    # every line should say `ok`
 ```
 
-A project inside the devkit's folder is left where it is: Git does not
-know it and does not touch it. Until `mdk os fetch`
-the commands go on with the earlier MUN OS; when its tools are not the ones
+A project inside the devkit's folder is left where it is: the devkit's
+Git does not know it and does not touch it. If you have changed files of
+the devkit itself, Git keeps your changes, and stops with their names
+where the newer revision changed the same ones. Until `mdk os fetch` the
+commands go on with the earlier MUN OS; when its tools are not the ones
 this devkit names, `mdk doctor` says `differs` and each command warns.
 
 ### The engine, for a Godot game
 
-Neither `mdk` nor your makefile knows that the engine in `.local/` was
-built by an earlier devkit: the build puts it in the game as it is and
-says nothing. The game runs, without what the newer engine brings. With
-an engine from before the front display, for instance,
+The engine in `.local/` is the one the earlier devkit built, until you
+build it again. A game made with it runs, without what the newer engine
+brings: with one from before the front display, for instance,
 `Mun.front_display()` answers `"unavailable"` where there is a panel too.
-
-See whether anything the engine is made from has changed (`OLD` is the
-revision of step 1):
-
-```sh
-git -C .. diff --stat OLD HEAD -- client/c mk/hardening.mk tools/env engines/godot3/template engines/godot/template
-```
-
-If it lists anything, build your engine again (it takes less than the first
-time):
+`mdk build`, `mdk check`, `mdk pack` and `mdk sim` say so
+([`W-ENGINE-STALE`](errors.md)), with what changed and the command for
+your engine, one of these:
 
 ```sh
 ../engines/godot3/template/build.sh      # Godot 3
 ../engines/godot/template/build.sh       # Godot 4
 ```
+
+It takes less than the first time. **Then run `mdk build`**: until then
+your game holds the earlier engine, and `mdk` no longer has that engine's
+record to know it by, so it says nothing.
+
+An engine of your game's own (`build.sh --out`) is checked by your
+makefile's step that takes it, `build.sh --verify`, not by that warning.
 
 ## 3. Build and try it
 
@@ -98,9 +123,17 @@ revision left in `build/sim-card`, which is the thing to see.
 rm -rf build/star-well build/content build/compile-commands.json
 ```
 
-- **`make clean` removes the simulated save too.** It is in
-  `build/sim-card`, and `make clean` removes the whole of `build/`. Copy
-  that folder elsewhere first if you want to keep it.
+- **`make clean` removes the whole of `build/`, for good.** With it go the
+  simulator's saves (`build/sim-card`, the only place they are), the
+  packages with their records, and the front display's pictures; in a C
+  game, `build-host/` too. The next `mdk build` brings back only the game.
+  To clean and keep the saves:
+
+```sh
+mv build/sim-card ../star-well-saves
+make clean
+mkdir build && mv ../star-well-saves build/sim-card
+```
 
 ## 4. The Godot adapter
 
@@ -115,15 +148,16 @@ git merge-file game/addons/mun/mun.gd build/mun-old.gd ../engines/godot3/addons/
 git diff game/addons/mun
 ```
 
+`OLD` is here the revision your copy came from, which is the one you
+started the project with if you have never updated the adapter.
+
 `git merge-file` ends with 0 when the two sets of changes do not meet.
 Otherwise it ends with the number of places where they do and marks each
 in your file with `<<<<<<<`, `=======` and `>>>>>>>`: keep what belongs
 and take the marks out. Lines added at the end of the file are such a
 place whenever the devkit added some there too.
 
-`OLD` is here the revision your copy came from, which is the one you
-started the project with if you have never updated the adapter. An
-adapter you have not changed can simply be replaced by the new file.
+An adapter you have not changed can simply be replaced by the new file.
 
 An earlier adapter goes on working with a newer engine: it lacks what is
 new in it, no more. Update the engine and the adapter together when you
@@ -145,6 +179,7 @@ What is worth taking, by when the project was started:
 | --- | --- | --- | --- |
 | 19 December 2026 | `Makefile`, C | `make host` and `make test` build into `build-host/` | `make host` puts your computer's program at `build/star-well`; the next `mdk build` takes it as up to date and `mdk check` refuses it (`E-NOT-ELF`). Remove `build/star-well` and build again |
 | 19 December 2026 | `mun-project.toml` | no `size_mib` | The package keeps the size named there (64 MiB in those projects). Without the line MUN OS's tool fits it to the game and keeps room for its saves |
+| the devkit followed the release v0.1.0-dev.6 | `.gitignore`, Godot 4 | `.local/` | An engine of the game's own, built there, is offered to Git as part of the game |
 | the devkit followed the release v0.1.0-dev.6 | `Makefile`, Godot 4 | the lines with `COMMANDS` | `mdk check` goes on saying `W-HARDEN-BUILD`. With them, it reads the commands the engine was compiled with, and an engine built before they were kept is refused with the reason |
 
 Then write the new revision in `mun-devkit.lock.json`:
@@ -157,12 +192,20 @@ That line is a note for you and whoever works on the game: `mdk` does not
 compare it with the devkit in use and does not change it. `"engine"`, in
 the same file, it does read: leave it as it is.
 
+Commit the move by itself, apart from your own work, so that it can be
+undone by itself:
+
+```sh
+git add -A && git commit -m "Move to a newer devkit"
+```
+
 ## 6. The package and its edition
 
 With a devkit that follows v0.1.0-dev.6, `mdk pack` writes
-`build/star-well.mun`. An earlier `build/star-well.img` is removed, and
+`build/star-well.mun`. It takes the place of an earlier package of that
+name and of its record; an earlier `build/star-well.img` is removed, and
 said, once the new package is in place, if it is still the file its
-record names.
+record names. The ones you had are in the copy of step 1.
 
 A console names a game's content by its **edition**. The same content
 gives the same edition, whatever it is kept in. What makes another one:
@@ -201,25 +244,66 @@ a new version to publish, and not between two copies of one release.
 
 ## 8. Going back
 
+The devkit first, and the engine for a Godot game, which is in the same
+place and is built again:
+
 ```sh
 git -C .. checkout OLD
 ../mdk os fetch
 ../mdk env build
-../engines/godot3/template/build.sh      # a Godot game: the engine is in the same place, built again
-git checkout -- .                        # your project, as you committed it in step 1
+../engines/godot3/template/build.sh      # Godot 3; for Godot 4, engines/godot
+```
+
+Then your project. **Do not use `git checkout -- .`, `git restore .`,
+`git reset --hard` or `git clean` for this**: they throw away what you
+have not committed, without asking, and nothing brings it back. Commit
+what is pending, in the branch of the move, and choose:
+
+- **You want the project as it was before the move.** Go back to your
+  branch (`main` here; `git branch` lists them). The move, and what you did
+  after it, stay in `newer-devkit`:
+
+```sh
+git switch main
+```
+
+- **You want to keep what you did since.** Undo the move alone, by its
+  commit. If a later change of yours touches the same lines, Git stops and
+  marks them for you to settle:
+
+```sh
+git log --oneline                # find "Move to a newer devkit"
+git revert COMMIT
+```
+
+Neither touches files that Git does not know, nor `build/`. If you have
+pending changes to a file that differs between the two branches,
+`git switch` refuses, names the file and changes nothing.
+
+Then the game:
+
+```sh
 ../mdk build && ../mdk check
 ../mdk pack
 ```
 
-`git checkout -- .` discards what you have not committed: look at
-`git status` first. The simulator restores the save the newer revision
-wrote. The package is the one you had: with the same project, the same
-engine and the same e2fsprogs, the image came out byte for byte as before
-the move.
+- **The simulated save** is now the one the newer revision left: it is
+  restored as it is. For the one from before, put the copy's in its place
+  and keep the other:
 
-A devkit from before 16 December 2026 writes `build/star-well.img` and
-knows nothing of `.mun`, so an earlier `build/star-well.mun` stays beside
-it. The record, `build/star-well.card.json`, names the file it describes.
+```sh
+mv build/sim-card build/sim-card-newer
+cp -Rp ../star-well-before/build/sim-card build/sim-card
+```
+
+- **The package** comes out as it was: with the same project, the same
+  engine and the same e2fsprogs, the image is the same, byte for byte. The
+  one you gave to people is in the copy, with its record. A devkit from
+  before 16 December 2026 writes `build/star-well.img` and knows nothing
+  of `.mun`, so a newer `build/star-well.mun` stays beside it; the record,
+  `build/star-well.card.json`, names the file it describes.
+
+Remove `../star-well-before` when you no longer need anything of it.
 
 ## What this page was tried with
 
@@ -232,6 +316,14 @@ packed (the Godot 4 ones cannot be yet) and played again with its save,
 except the Godot 4 project of 16 December, which was only played after the
 move; five of them were then taken back. The files of each project outside `build/` were the same bytes
 throughout. That was on macOS with Apple Silicon, in the simulator.
+
+Three of them, one in C, one with Godot 3 and one with Godot 4, were moved
+and taken back once more by this page's own commands with work pending: a
+source and the adapter edited and not committed, and a file Git had never
+been told of. After `git switch` the project's files were the ones from
+before the move, byte for byte, the pending ones included; the simulated
+save was the copy's; in C and with Godot 3 the package came out the same.
+`git revert` kept the work done after the move.
 
 The saves of two editions of a game in the library were tried in the
 virtual console of MUN OS v0.1.0-dev.6: the new one started without saves,
