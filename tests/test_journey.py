@@ -657,6 +657,24 @@ class TwoBuilds(unittest.TestCase):
         self.assertEqual((content / "hello.cfg").read_bytes(), (made / "content" / "hello.cfg").read_bytes())
         self.assertTrue((content / "sounds" / "blip.wav").is_file())
 
+    @needs("" if shutil.which("git") else "git is not installed")
+    def test_what_is_made_on_this_computer_is_not_offered_to_git(self):
+        # Beside each engine, what its guide has the developer make in the game's folder: the last is
+        # a Godot 4 game's own build of the engine (engines/godot/README.md).
+        for engine, local in (("c", ("build/game", "build-host/game")), ("godot3", ("build/game", "game/.import/a.stex")),
+                              ("godot4", ("build/game", "game/.godot/a.cfg", ".local/engine/mun-godot4"))):
+            with self.subTest(engine=engine):
+                made = new.create("star-well", self.scratch / engine, None, None, MUN_OS, engine=engine)
+                for name in local:
+                    (made / name).parent.mkdir(parents=True, exist_ok=True)
+                    (made / name).write_text("made here", encoding="utf-8")
+                subprocess.run(["git", "init", "-q", str(made)], check=True)  # nosec B603, B607: git, on a folder the test made
+                offered = subprocess.run(  # nosec B603, B607: the same git, with fixed arguments
+                    ["git", "-C", str(made), "status", "--porcelain", "--untracked-files=all"],
+                    capture_output=True, text=True, check=True).stdout
+                self.assertIn("mun-project.toml", offered)
+                self.assertEqual([name for name in local if name in offered], [])
+
 
 class NewProject(unittest.TestCase):
     """`mdk new` and the sample it starts from, with a changed sample put in

@@ -154,7 +154,7 @@ ENGINES: Dict[str, Engine] = {
     "godot4": Engine(
         "a Godot 4 project (beta: it can be built and simulated, not packed yet)",
         lambda: osrepo.DEVKIT_ROOT / "samples" / "hello-mun-godot",
-        ("Makefile", "mun-project.toml", "game"), ("game/.godot",),
+        ("Makefile", "mun-project.toml", "game"), ("game/.godot", ".local"),
         "A MUN game made with Godot 4, started from the MUN Devkit's sample.",
         "`mun-project.toml` says what the card will say. `game/` is the Godot project:\n"
         "open it with the Godot 4 editor. `game/addons/mun` talks to the console.",

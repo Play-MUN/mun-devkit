@@ -137,14 +137,15 @@ class Analysers(unittest.TestCase):
 C_SOURCES = ["src/main.c", "src/game.c", "src/draw.c", "src/sound.c", "src/config.c", "tests/test_game.c",
              "/opt/mun-devkit/client/c/mun.c", "/opt/mun-devkit/client/c/tests/munc.c",
              "/opt/mun-devkit/client/c/mun_display.c", "/opt/mun-devkit/client/c/tests/mundisplay.c",
-             "/opt/mun-devkit/samples/panel-ramp/main.c", "/opt/mun-devkit/samples/panel-sonar/src/main.c",
+             "/opt/mun-devkit/samples/panel-sonar/src/main.c",
              "/opt/mun-devkit/samples/panel-sonar/src/sonar.c", "/opt/mun-devkit/samples/panel-sonar/tests/test_sonar.c",
              *(f"/opt/mun-devkit/samples/{sample}/{name}" for sample, names in (
+                 ("panel-ramp", ("src/main.c", "src/table.c", "src/draw.c", "src/screen.c", "tests/test_table.c")),
                  ("panel-lock", ("src/main.c", "src/lock.c", "src/draw.c", "src/screen.c", "tests/test_lock.c")),
                  ("panel-terminal", ("src/main.c", "src/terminal.c", "src/draw.c", "src/screen.c", "tests/test_terminal.c")))
                for name in names)]
-# Each file is compiled with its own sample's headers first: the two scenes have a draw.h and a
-# screen.h each, and hello-mun a draw.h of its own.
+# Each file is compiled with its own sample's headers first: the panel's samples have a
+# draw.h and a screen.h each, and hello-mun a draw.h of its own.
 ANALYSE = ('for f in "$@"; do own="$(dirname "$(dirname "$f")")/src"; '
            'cc -std=c11 -O2 -fanalyzer -Wall -Wextra -Wpedantic -Wshadow -Wconversion '
            '-Wno-sign-conversion -I"$own" -Isrc -I/opt/mun-devkit/samples/panel-sonar/src -I/opt/mun-devkit/client/c '

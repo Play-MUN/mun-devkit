@@ -4,8 +4,13 @@
  * MUN Panel Ramp: the first picture to put on the console's front display
  * (experimental). The top half is the panel's sixteen levels of grey, dark
  * to full, in sixteen bands; the bottom half counts the seconds the program
- * has run, in digits of its own. It draws nothing on the main screen: it is
- * a picture to judge a panel by, and the least code that uses one.
+ * has run, in digits of its own: a picture to judge a panel by, and the
+ * least code that uses one.
+ *
+ * The main screen says which grey is which: the sixteen levels with their
+ * numbers and values (table.c). A game always draws there: a console ends
+ * one that has shown no picture after two minutes, whatever it sends the
+ * panel.
  *
  * It shows what a game does with the panel:
  *   - it opens it once and never asks whether there is one: with no panel,
@@ -15,10 +20,18 @@
  *     and does not stay if the program hangs;
  *   - it clears the panel when it leaves.
  *
- * For automated checks, a variable a console never sets:
- *   MUN_PANEL_RAMP_SECONDS=N   leave by itself after N seconds.
+ * Controls: B (the east button) or Escape leaves.
+ *
+ * For automated checks, variables a console never sets:
+ *   MUN_PANEL_RAMP_SECONDS=N   leave by itself after N seconds;
+ *   MUN_PANEL_RAMP_HEADLESS=1  no window: the panel alone, where there is no
+ *                              screen to open one on;
+ *   MUN_PANEL_RAMP_WINDOW=WxH  a window of that size instead of the whole
+ *                              screen, for a look on a desktop.
  * After its first picture it creates the file named in MUN_SIM_READY_FILE,
  * if the simulator set it (`mdk sim --stop-when ready`).
+ *
+ * Exit codes: 0 after leaving as asked; 2 no window or no OpenGL.
  */
 #define _POSIX_C_SOURCE 200809L
 
@@ -28,7 +41,10 @@
 #include <string.h>
 #include <time.h>
 
+#include "draw.h"
 #include "mun_display.h"
+#include "screen.h"
+#include "table.h"
 
 enum {
     BANDS_HEIGHT = 32, /* the ramp: rows 0 to 31 */
@@ -64,8 +80,8 @@ static void leave(int signal_number)
     asked_to_leave = 1;
 }
 
-/* The whole picture for `seconds`: one byte a pixel, 0 dark to 255 full. */
-static void draw(uint8_t *picture, unsigned seconds)
+/* The panel's whole picture for `seconds`: one byte a pixel, 0 dark to 255 full. */
+static void panel_draw(uint8_t *picture, unsigned seconds)
 {
     char count[16];
     memset(picture, 0, MUN_DISPLAY_PICTURE_BYTES);
@@ -91,48 +107,86 @@ static double now(void)
     return (double)at.tv_sec + (double)at.tv_nsec / 1e9;
 }
 
-int main(void)
+/* What the main screen says of the panel, by what it answered last. */
+static const char *panel_line(mun_status status)
 {
-    static uint8_t picture[MUN_DISPLAY_PICTURE_BYTES];
-    const char *limit = getenv("MUN_PANEL_RAMP_SECONDS");
-    const char *ready = getenv("MUN_SIM_READY_FILE");
+    if (status == MUN_OK)
+        return "the front display is sent these sixteen greys";
+    return status == MUN_BUSY ? "the front display is busy" : "no front display here";
+}
+
+/* What the player asked for since the last look: only to leave. */
+static void attend(SDL_GameController **controller)
+{
+    SDL_Event event;
+    while (SDL_PollEvent(&event)) {
+        if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE) ||
+            (event.type == SDL_CONTROLLERBUTTONDOWN && event.cbutton.button == SDL_CONTROLLER_BUTTON_B))
+            asked_to_leave = 1;
+        else if (event.type == SDL_CONTROLLERDEVICEADDED && !*controller)
+            *controller = SDL_GameControllerOpen(event.cdevice.which);
+    }
+}
+
+int main(int argc, char **argv)
+{
+    (void)argc;
+    (void)argv;
+    static uint8_t picture[MUN_DISPLAY_PICTURE_BYTES], table[PICTURE_WIDTH * PICTURE_HEIGHT];
+    const char *limit = getenv("MUN_PANEL_RAMP_SECONDS"), *headless = getenv("MUN_PANEL_RAMP_HEADLESS");
     double leave_after = limit ? atof(limit) : 0.0;
+    int windowed = !(headless && *headless == '1'), first = 1;
     struct sigaction action;
     memset(&action, 0, sizeof action);
     action.sa_handler = leave;
     sigaction(SIGTERM, &action, NULL);
     sigaction(SIGINT, &action, NULL);
 
+    struct screen screen;
+    SDL_GameController *controller = NULL;
+    if (windowed && screen_open(&screen, "MUN Panel Ramp", getenv("MUN_PANEL_RAMP_WINDOW")) != 0)
+        return 2;
     mun_display *panel = NULL;
-    mun_status opened = mun_display_open(&panel);
-    if (opened == MUN_OK)
+    mun_status status = mun_display_open(&panel);
+    if (status == MUN_OK)
         printf("panel-ramp: a panel of %d x %d, %d pictures a second\n", MUN_DISPLAY_WIDTH, MUN_DISPLAY_HEIGHT,
                mun_display_rate(panel));
     else
-        printf("panel-ramp: no panel to draw on (%s); running all the same\n", mun_status_name(opened));
+        printf("panel-ramp: no panel to draw on (%s); running all the same\n", mun_status_name(status));
     fflush(stdout);
 
-    double started = now();
+    double started = now(), next_send = 0.0;
     unsigned sent = 0, dropped = 0;
     while (!asked_to_leave) {
         double elapsed = now() - started;
         if (leave_after > 0.0 && elapsed >= leave_after)
             break;
-        draw(picture, (unsigned)elapsed);
-        mun_status status = mun_display_show(panel, picture, EXPIRY_MS);
-        sent += status == MUN_OK;
-        dropped += status == MUN_BUSY;
-        if (ready) {
-            FILE *file = fopen(ready, "w");
-            if (file)
-                fclose(file);
-            ready = NULL;
+        if (elapsed >= next_send) {
+            panel_draw(picture, (unsigned)elapsed);
+            status = mun_display_show(panel, picture, EXPIRY_MS);
+            sent += status == MUN_OK;
+            dropped += status == MUN_BUSY;
+            next_send = elapsed + 1.0 / SENDS_A_SECOND;
         }
-        struct timespec pause = {0, 1000000000L / SENDS_A_SECOND};
-        nanosleep(&pause, NULL);
+        if (windowed) {
+            attend(&controller);
+            table_draw(table, panel_line(status), (unsigned)elapsed);
+            screen_show(&screen, table); /* waits for the screen's next refresh */
+        } else {
+            struct timespec pause = {0, 1000000000L / SENDS_A_SECOND};
+            nanosleep(&pause, NULL);
+        }
+        if (first) {
+            screen_say_ready();
+            first = 0;
+        }
     }
     mun_display_clear(panel);
     mun_display_close(panel);
+    if (controller)
+        SDL_GameControllerClose(controller);
+    if (windowed)
+        screen_close(&screen);
     printf("panel-ramp: %u pictures handed over, %u dropped by a busy panel\n", sent, dropped);
     return 0;
 }

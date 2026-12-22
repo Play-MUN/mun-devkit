@@ -244,8 +244,10 @@ def mdk(*arguments, timeout=900):
 
 @needs(environment())
 class RampSample(unittest.TestCase):
-    """samples/panel-ramp, built in the SDK environment and run in sessions
-    with the panel, without it and with it lost."""
+    """samples/panel-ramp: the main screen's table on this computer, and the
+    program, built in the SDK environment, in sessions with the panel,
+    without it and with it lost. They run with no window, but for the one
+    that says it opens it."""
 
     @classmethod
     def setUpClass(cls):
@@ -253,13 +255,13 @@ class RampSample(unittest.TestCase):
         holder = Path(tempfile.mkdtemp(prefix="ramp-", dir=str(ROOT / ".local")))
         cls.addClassCleanup(shutil.rmtree, holder, True)
         cls.project = holder / "panel-ramp"
-        shutil.copytree(ROOT / "samples" / "panel-ramp", cls.project, ignore=shutil.ignore_patterns("build"))
+        shutil.copytree(ROOT / "samples" / "panel-ramp", cls.project, ignore=shutil.ignore_patterns("build*"))
         cls.built = mdk("build", "--project", str(cls.project))
         cls.said = cls.built.stdout + cls.built.stderr
 
-    def session(self, *options, seconds="2.5"):
+    def session(self, *options, seconds="2.5", screen="MUN_PANEL_RAMP_HEADLESS=1"):
         done = mdk("sim", "--container", "--project", str(self.project), "--json", "--timeout", "60",
-                   "--env", f"MUN_PANEL_RAMP_SECONDS={seconds}", *options)
+                   "--env", f"MUN_PANEL_RAMP_SECONDS={seconds}", "--env", screen, *options)
         return done, (json.loads(done.stdout) if done.stdout.startswith("{") else None)
 
     def expected(self, seconds):
@@ -267,7 +269,7 @@ class RampSample(unittest.TestCase):
         pixels over the top 32 rows, band n at level n; below, the count's digits from the
         source's own table of dots, each dot 3 by 3 pixels at full, the first digit at (8, 38)
         and each next one 18 pixels on."""
-        source = (ROOT / "samples" / "panel-ramp" / "main.c").read_text(encoding="utf-8")
+        source = (ROOT / "samples" / "panel-ramp" / "src" / "main.c").read_text(encoding="utf-8")
         table = re.search(r"DIGITS\[10\]\[GLYPH_HEIGHT\] = \{(.+?)\n\};", source, re.S).group(1)
         glyphs = [re.findall(r'"([.#]{5})"', line) for line in table.strip().splitlines()]
         self.assertEqual([len(glyph) for glyph in glyphs], [7] * 10)
@@ -280,8 +282,14 @@ class RampSample(unittest.TestCase):
                         picture[38 + row][8 + n * 18 + column] = 255
         return [bytes(row) for row in picture]
 
-    def test_it_builds_with_the_console_s_options_and_needs_only_c_s_library(self):
-        self.assertIn("needs libc.so.6, ld-linux-aarch64.so.1", self.said)
+    def test_its_main_screen_names_each_grey_and_shows_it(self):
+        done = subprocess.run(["make", "-C", str(self.project), "test", f"MUN_DEVKIT={ROOT}"],  # nosec B603, B607: the sample's own makefile with this computer's make, no shell
+                              capture_output=True, text=True, timeout=300)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn("test_table: ok", done.stdout)
+
+    def test_it_builds_with_the_console_s_options(self):
+        self.assertIn("needs libSDL2-2.0.so.0, libc.so.6, ld-linux-aarch64.so.1", self.said)
         if not HAS_PANEL:       # the program is made; the check that follows refuses the declaration
             self.assertNotEqual(self.built.returncode, 0)
             return self.assertIn("E-FRONT-DISPLAY", self.said)
@@ -310,6 +318,29 @@ class RampSample(unittest.TestCase):
             with self.subTest(count=count):
                 picture = (self.project / "build" / "panel" / "run-0001" / f"{count + 1:04d}.png").read_bytes()
                 self.assertEqual(read_grey_png(picture), (WIDTH, HEIGHT, self.expected(count)))
+
+    def test_with_its_window_the_panel_gets_the_same_pictures(self):
+        # On a console it draws on the main screen all the time it runs, which waits for that
+        # screen's refresh. Here SDL's off-screen driver and Mesa's software renderer stand for it.
+        if not HAS_PANEL:
+            return self.assertIn("E-FRONT-DISPLAY", self.session()[0].stderr)
+        done, record = self.session("--front-display", "build/window", "--stop-when", "ready",
+                                    seconds="60", screen="SDL_VIDEODRIVER=offscreen")
+        self.assertEqual(done.returncode, 0, done.stderr)               # its first picture was handed over
+        self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
+        done, record = self.session("--front-display", "build/window", screen="SDL_VIDEODRIVER=offscreen")
+        self.assertEqual((done.returncode, record["exit_code"]), (0, 0), done.stderr)
+        self.assertEqual(record["front_display"]["frames"]["different"], 3)     # counts 0, 1 and 2
+        for count in (0, 1, 2):
+            picture = (self.project / "build" / "window" / "run-0002" / f"{count + 1:04d}.png").read_bytes()
+            self.assertEqual(read_grey_png(picture), (WIDTH, HEIGHT, self.expected(count)))
+
+    def test_with_no_window_to_open_it_says_so_and_leaves(self):
+        if not HAS_PANEL:
+            return self.assertIn("E-FRONT-DISPLAY", self.session()[0].stderr)
+        done, record = self.session(screen="SDL_VIDEODRIVER=none-of-these")
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", 2), done.stderr)
+        self.assertIn("screen: SDL_Init: ", done.stderr)
 
     def test_without_the_panel_and_with_it_lost_it_runs_the_same_and_ends_well(self):
         if not HAS_PANEL:
