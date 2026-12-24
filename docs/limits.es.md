@@ -54,8 +54,10 @@ ejecuta y no pone nada grande: los datos de solo lectura van en el
 contenido, que se lee del paquete y no ocupa nada de ese sitio.
 
 El simulador anota cuándo el juego dice que está listo (`ready`). Es la
-palabra del propio juego, no la primera imagen que espera una consola, y
-el simulador nunca termina una sesión por no mostrar ninguna.
+palabra del propio juego, no la primera imagen que espera una consola. El
+simulador aplica los 120 s solo donde el MUN OS en uso trae lo que permite
+saber ahí la primera imagen: un perfil con servidor gráfico, que ningún MUN
+OS publicado tiene todavía ([más](../README.es.md#el-simulador)).
 
 *Provisional* es el término de MUN OS: una cifra de laboratorio, que se
 fija midiendo en la consola antes de que una versión diga otra cosa. No

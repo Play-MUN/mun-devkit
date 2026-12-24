@@ -54,8 +54,10 @@ belongs in the content, which is read from the package and takes none of
 this room.
 
 The simulator notes when the game says it is ready (`ready`). That is the
-game's own word, not the first picture a console waits for, and the
-simulator never ends a session for showing none.
+game's own word, not the first picture a console waits for. The simulator
+applies the 120 s only where the MUN OS in use brings what tells a first
+picture there: a profile with a display server, which no released MUN OS has
+yet ([more](../README.md#the-simulator)).
 
 *Provisional* is MUN OS's word: a laboratory figure, set from measurement
 on the console before a release says otherwise. Do not size a game to the

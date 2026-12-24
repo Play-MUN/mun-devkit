@@ -65,8 +65,8 @@ aquí puede mostrar.
 | Guardados por directorio | La declaración, qué archivos se toman o se dejan fuera y por qué, el tamaño, la restauración | Una sola captura, al final; una consola las hace también durante la partida | Lo mismo |
 | Una partida dañada | Se devuelve la copia anterior, o ninguna, como en una consola | — | — |
 | Memoria, tareas y almacenamiento | El tamaño del ejecutable y lo que deja del almacén de arranque | — | Los límites aplicados: [límites](limits.es.md) |
-| Las variables de la sesión | Cada nombre y valor que un juego puede leer, y el rechazo a definir uno | Se añaden `PATH`, `XDG_RUNTIME_DIR` y las del propio simulador; no se definen `LANG` ni los ajustes de la consola para SDL y OpenAL | — |
-| Cómo termina una sesión | SIGTERM, 3 s, SIGKILL, para todos los procesos del juego (Linux); el estado del propio juego | No se aplica un plazo para la primera imagen | El botón del sistema, un almacenamiento retirado durante la partida |
+| Las variables de la sesión | Cada nombre y valor que un juego puede leer, y el rechazo a definir uno | Se añaden `PATH`, `XDG_RUNTIME_DIR` y las del propio simulador; no se definen `LANG` ni los ajustes de la consola para SDL y OpenAL. Lo que define `--lab-env` no es de ninguna consola, y el registro lo dice | — |
+| Cómo termina una sesión | SIGTERM, 3 s, SIGKILL, para todos los procesos del juego (Linux); el estado del propio juego | Los 120 s para la primera imagen no se aplican a un juego de estos perfiles: el simulador no tiene una tarjeta gráfica de la que saberla | El botón del sistema, un almacenamiento retirado durante la partida |
 | El menú propio del juego | Su regla, el orden, `MUN_MENU_ENTRY` | — | El aspecto de las opciones |
 | MUN Shape | El comprobador de la propia consola, y los archivos byte a byte | — | Su aspecto y su movimiento |
 | La pantalla frontal, `mun-display/1` | Cada mensaje aceptado o descartado, cada respuesta, los niveles de la imagen, su caducidad | `asleep` dura toda la sesión, así que el despertar no se simula; la cuenta de imágenes «que pueden haberse mostrado» es un máximo: una consola muestra esas, o unas pocas menos | Una imagen en el panel, su brillo, su cuidado, su reposo |
@@ -76,7 +76,9 @@ aquí puede mostrar.
 Lo que v0.1.0-dev.6 no admite, y por tanto ningún paquete: un servidor
 gráfico y Vulkan (`linux-arm64-wayland-v0`, la beta del devkit), y decirle
 a un juego el idioma de la consola (`MUN_LANGUAGE`), que es de un MUN OS
-posterior.
+posterior. El simulador ejecuta igualmente un juego de esa beta y, con un
+MUN OS que tiene su propio compositor, da la primera imagen con el módulo de
+ese MUN OS ([más](../README.es.md#el-simulador)).
 
 ## Qué ha mostrado una consola
 
@@ -138,10 +140,10 @@ imágenes se ven bien en el propio panel lo tiene que mostrar una consola.
 | Un servidor gráfico y Vulkan 1.3 (`linux-arm64-wayland-v0`) | beta | no |
 
 Godot 4 y Vulkan siguen en beta, y no se hace paquete para ellos, hasta
-que MUN OS tenga un perfil de ejecución aceptado que dé a un juego un
-servidor gráfico: el perfil beta es una lectura temprana del propio
-devkit. Una imagen dibujada por un dispositivo Vulkan por software en el
-simulador no dice nada sobre una consola.
+que un MUN OS publicado tenga el perfil de ejecución que da a un juego un
+servidor gráfico: lo que promete el perfil beta puede cambiar hasta
+entonces. Una imagen dibujada por un dispositivo Vulkan por software en el
+simulador no dice nada sobre la GPU de una consola.
 
 Godot 3 ha dibujado, guardado y restaurado en una consola, en la
 compilación y con las versiones de [más

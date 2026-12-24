@@ -58,23 +58,23 @@ revision of the devkit, with Godot 3, has also been played on a console
 last column says what each part still needs a console for.
 **Available** follows the contracts of the MUN OS revision this devkit is
 checked against (`mun-os.lock.json`) and is part of every pull request's
-checks. **Beta** is the devkit's own early reading of a profile MUN OS does
-not have yet: it may change, and no image of the game is made for it.
+checks. **Beta** is a profile no released MUN OS has yet: what it promises
+may change until one does, and no package of a game is made for it.
 
 | Part | State | Not yet seen on a console |
 | --- | --- | --- |
 | `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Available** on macOS (Apple Silicon) and on Linux ARM64 with a container runtime: every pull request runs the whole journey there (Ubuntu 24.04). On Linux x86-64 the host checks run; building for a console there needs emulation and has not been tried | A package made with the pinned MUN OS. One made with an earlier revision was started, played and closed on a console |
 | MUN OS followed | **Available**: v0.1.0-dev.6, a development preview released by MUN OS (`mun-os.lock.json`). An unreleased revision can be checked against as strictly, on one computer ([below](#another-revision-of-mun-os)) | — |
 | Static C client (`client/c`): session facts, restore and acknowledged save | **Available**: tested against the simulator and against save files as a console writes them | Saves written on a console by a game in C. They have been in MUN OS's virtual console |
-| Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS v0.1.0-dev.6 names them ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a console's storage, the first picture on screen |
+| Session simulator | **Available**: the session's layout, the save service and its codes, how a session ends (with every process of the game, on Linux), the launch steps it takes itself and the notes a console would give of the saves, some of them named as MUN OS v0.1.0-dev.6 names them ([more](#the-simulator)) | What it does not reproduce: the sandbox, the devices, a console's storage, a picture on a screen |
 | Directory saves (`[saves]`) | **Available**: checked by MUN OS's rule, written into the game's manifest, and simulated with one capture at the end of a session ([more](#directory-saves-in-the-simulator)) | The captures a console takes during play; a power cut or storage taken out |
 | A MUN Shape package (`card.shape`) | **Available**: judged by the checker a console reads it with; the copy that was checked is the one on the card ([more](#the-card)) | How a console draws it |
 | A game's own menu (`[menu.ID]`, `MUN_MENU_ENTRY`), from MUN OS v0.1.0-dev.6 | **Available**: judged by MUN OS's rule, written by its card tool into the game's manifest in the order declared, read back from the image, and simulated with the variable set for an option and absent for Play ([more](#the-card)). With v0.1.0-dev.5, which has no menu, a project that declares one is refused (`E-MENU`) | The row of options on a console, and an option chosen there. Both have been seen in MUN OS's virtual console |
 | The front display (`[front_display]`, `MUN_DISPLAY_SOCKET`), from MUN OS v0.1.0-dev.6 | **Experimental**, as it is in MUN OS: a project declares it, `mdk check` judges the declaration by MUN OS's rule and `mdk pack` carries it into the package ([more](docs/front-display.md)). `mdk sim` gives the game a simulated panel, writes its pictures and runs it with the panel absent, busy, lost or asleep (on Linux; `--container` on macOS). A C client, `client/c/mun_display.h`, `Mun.front_display()` in the Godot 4 and Godot 3 adapters, and four samples, `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` and `samples/panel-terminal` | A panel |
 | Sample `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; profile `linux-arm64-gl-v0`) | **Available**: builds, passes the checks, packs, and runs in the simulator, drawing with Mesa's software renderer | A display, sound, a controller |
 | Godot 3 (`engines/godot3`): a GDScript adapter, the MUN build of the engine and a sample | **Available**, with one engine build, named in `engines/godot3/engine.pin`: FRT, built from its pinned sources by `engines/godot3/template/build.sh` with a UNIX-socket stream, the game's pack taken from the card's content and the devkit's hardening. The sample builds, passes `mdk check`, packs, saves and restores, draws in software and ends cleanly on SIGTERM, all in the simulator ([more](engines/godot3/README.md)) | This build of the engine. An earlier build of the same version drew, saved and restored on a console ([more](engines/godot3/README.md#on-a-console)) |
-| Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit, every end bounded (2.5 s, then status 70) and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no image of the game is made for it ([more](engines/godot/README.md)) | Everything: no image yet |
-| A display server and Vulkan 1.3 (profile `linux-arm64-wayland-v0`, off unless a project names it) | **Beta**: MUN OS does not have this profile yet, in which a game draws through a display server and may use Vulkan 1.3; the devkit has its own early reading of it. A project that names it can be built and checked against that reading, and `mdk sim --container` gives its session a display server of its own (Weston, with no screen) and a software Vulkan device: `samples/hello-vulkan` and the Godot 4 sample draw there, and the display server's own screenshot shows it. `mdk pack` refuses it (`E-PROFILE-BETA`). OpenGL and the profiles a released MUN OS has are unchanged | A console's GPU, its driver and its speed: nothing about them is known from this |
+| Godot 4.7.2 (`engines/godot`): a GDScript adapter, the MUN build of the engine and a sample | **Beta**: exactly one build, 4.7.2-stable, fetched and verified by `engines/godot/fetch.sh` and built by `engines/godot/template/build.sh` with the game's pack taken from the card's content, SIGTERM as the engine's own quit, every end bounded (2.5 s, then status 70) and the devkit's hardening. The sample builds, saves, restores and ends cleanly in the simulator. A Godot 4 game needs a display server, which only the beta profile below gives: no package of the game is made for it ([more](engines/godot/README.md)) | Everything: no package yet |
+| A display server and Vulkan 1.3 (profile `linux-arm64-wayland-v0`, off unless a project names it) | **Beta**: no released MUN OS has this profile yet, in which a game draws through a display server and may use Vulkan 1.3. A project that names it can be built and checked against the devkit's record of it, and `mdk sim --container` gives its session a display server of its own (Weston, with no screen), a cache and a software Vulkan device: `samples/hello-vulkan` and the Godot 4 sample draw there, and the display server's own screenshot shows it. `mdk pack` refuses it (`E-PROFILE-BETA`). OpenGL and the profiles a released MUN OS has are unchanged | A console's GPU, its driver and its speed: nothing about them is known from this |
 | Other engines | Nothing yet | |
 
 What changed, and when, is in the [changelog](CHANGELOG.md). Which MUN OS
@@ -385,6 +385,7 @@ mdk sim --container --stop-when saved    # stopped once the card holds a save
 mdk sim --container --stop-when ready    # stopped once the game has created the file named in its MUN_SIM_READY_FILE
 mdk sim --container --libraries          # what the game loads while it runs, and what of it the profile does not promise
 mdk sim --container --screenshot build/screen.png --stop-when ready   # a profile with a display server: its own picture of the screen
+mdk sim --container --no-cache           # a profile with a display server: this session has no cache
 mdk sim --container --fresh              # start with no save
 mdk sim --container --menu-entry gallery # started from that option of the game's menu: MUN_MENU_ENTRY=gallery
 ```
@@ -403,6 +404,21 @@ variable is the console's to set, as every variable of the session is
 `E-SIM-ENV`). `--env` is for the game's own. The record names the option the session
 started from (`menu_entry`, null for Play); a console's launch record does
 not carry it.
+
+A profile with a display server has more that is the console's: where the
+game finds the display, its graphics driver and its cache. `--env` sets no
+variable of theirs (those that begin with `WAYLAND_`, `XDG_`, `VK_`,
+`MESA_`, `GALLIUM_`, `LIBGL_`, `LP_`, `LVP_`, `TU_`, `FD_`, `IR3_` or
+`LD_`; `E-SIM-ENV`). To try the game with another value, use
+`--lab-env NAME=VALUE`: the record has it under `laboratory`, and the
+summary begins by saying that this was no session a console gives.
+
+The cache of such a game (its compiled shaders) is
+`build/sim-cache/<card id>`, told as `XDG_CACHE_HOME` and kept between
+runs; `--fresh` gives up the save and not the cache. It is one for the
+game, whatever its version. A game must run without it: `--no-cache` gives
+none, and neither does a folder that cannot be used, which the summary
+says. The record's `cache` says whether there was one.
 
 Without `--language` a session tells the game no language, as the MUN OS
 revision the devkit is pinned to tells none. With `--language CODE` it
@@ -454,13 +470,21 @@ session's start, named as a console's launch record names the same steps
 game started) and `result` (it ended). `ready` is when the simulator saw
 the game's own word, the file named in `MUN_SIM_READY_FILE` (it looks every
 20 ms while the game runs), or `null`: what the game says, not a sign that
-anything was on screen. No first picture is ever noted: `first_image.seen`
-is false, and `first_image.why` says why for the profile. In
-v0.1.0-dev.6, MUN OS's launcher tells a game's first picture where it can,
-from the buffer the display card shows, and ends a game that shows none
-(`no_image`); the simulator has nothing to tell it from, and a
-`--screenshot` is what the display server held when the game said it was
-ready. `notes` are the console's codes for what it would tell of the
+anything was on screen, and neither is a `--screenshot`, which is what the
+display server held at that moment. `first_image` is the game's first
+picture, told only where MUN OS's own code can tell it here. In
+v0.1.0-dev.6 the launcher tells it from the buffer the display card shows;
+the simulator has no such card, so `seen` is false and `why` says why.
+For a profile with a display server, a MUN OS that has a compositor of its
+own brings the module that tells it: the simulator builds that module from
+the checkout in use and loads it in its own display server. The record
+then has the picture's size and when it was presented (`game_seconds`,
+from the game's start), a game that shows none in 120 s is ended with
+`stop.reason` `no_image` and status 4 (`E-SIM-NO-IMAGE`), and
+`console_reason` is the reason a console would give for the end of that
+session, kept apart from how the game's process ended. That display server
+has no screen: it says that a picture came, not how soon a console shows
+one. `notes` are the console's codes for what it would tell of the
 saves (MUN OS's `docs/saves.md`, "What the player is told"), decided by
 the last save the game asked for, in the order it asked: `saved`,
 `not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,

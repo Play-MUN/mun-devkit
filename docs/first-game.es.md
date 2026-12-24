@@ -103,10 +103,10 @@ engines/godot/template/build.sh      # una vez: el motor, compilado para MUN
 ```
 
 `game/` es un proyecto de Godot 4 que dibuja con Vulkan a través de un
-servidor gráfico. **Es una beta**: MUN OS aún no tiene el perfil de
-ejecución que necesita; el devkit sigue su propia lectura temprana de él. Hoy puedes compilar,
-comprobar y simular el juego; todavía no se puede hacer su imagen, y
-`mdk new` lo dice antes que nada.
+servidor gráfico. **Es una beta**: ningún MUN OS publicado tiene todavía el
+perfil de ejecución que necesita. Hoy puedes compilar, comprobar y simular el
+juego; todavía no se puede hacer su paquete, y `mdk new` lo dice antes que
+nada.
 
 `mdk new` termina imprimiendo las órdenes del paso siguiente, escritas para
 el lugar donde está tu proyecto. El `README.md` del propio proyecto también

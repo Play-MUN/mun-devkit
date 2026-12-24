@@ -26,7 +26,7 @@ with its first release.
   that never ended under Wayland, and the devkit's hardening. The sample is
   a project with an export preset, and `mdk build` exports its pack with the
   pinned editor. A Godot 4 game needs a display server, so the sample names
-  the beta profile below and no image of the game is made for it.
+  the beta profile below and no package of the game is made for it.
 - **`Mun.language`** in both Godot adapters: the console's language as
   the console told it (`MUN_LANGUAGE`), a code of two lowercase letters,
   or empty when none was told or what was told is not such a code. Read
@@ -199,8 +199,9 @@ with its first release.
 - A runtime profile is one record in `contracts/profiles/`, which also says
   its stage, the packages it promises and the environment of a session.
 - A beta profile, `linux-arm64-wayland-v0`: a display server and Vulkan
-  1.3, the devkit's own early reading of a profile MUN OS does not have
-  yet. A project can be built and checked against it (`W-PROFILE-BETA`).
+  1.3, which no released MUN OS has yet. A project can be built and checked
+  against it (`W-PROFILE-BETA`). It promises Wayland, Vulkan, SDL2 and
+  OpenAL, and no OpenGL.
 
 ### Cards
 
@@ -230,7 +231,7 @@ with its first release.
   and left as it is (`E-CARD-WRITE`).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
-- `mdk pack` makes no image for a beta profile (`E-PROFILE-BETA`).
+- `mdk pack` makes no package for a beta profile (`E-PROFILE-BETA`).
 - `mdk pack --json` answers on standard output with one JSON object for a
   tool that goes on from the pack (`mdk-pack-result/1`): `made`, with the
   package's name, size and SHA-256 and its record's, or `failed`, with the
@@ -410,7 +411,30 @@ with its first release.
 - A game of a profile with a display server has a cache of its own,
   `build/sim-cache/<card id>` in `XDG_CACHE_HOME`, kept from one run to the
   next and through `--fresh`, which gives up the save only. Until now each
-  session had one that went with it.
+  session had one that went with it. `--no-cache` gives none, and neither
+  does a folder that cannot be used: the driver is then kept from writing
+  one in the game's own folder.
+- **A game's first picture, told by MUN OS's own module.** For a profile
+  with a display server, and with a MUN OS that has a compositor of its own,
+  the simulator builds that compositor's module from the checkout in use,
+  loads it in the session's display server and records what it reports
+  (`first_image`). A game that shows none in 120 s is ended with the reason
+  `no_image` (`E-SIM-NO-IMAGE`, status 4), and `console_reason` is the
+  reason a console would give for the end of the session. The pinned MUN OS
+  has no such module, and the record says that nothing tells it.
+- **A session with a display server has a console's terms.** The game is
+  told the display by its absolute path and has a folder of its own for
+  `XDG_RUNTIME_DIR`, never the server's; and `--env` no longer sets a
+  variable of the display, the graphics driver, the loader or the cache
+  (`E-SIM-ENV`): a run with another driver read as a console's.
+  `--lab-env NAME=VALUE` sets them for a trial, and the record and the
+  summary say that it was one.
+- `--libraries` tells the simulator's software driver, and what it brings,
+  apart from what the game loads.
+- The SDK environment has the headers of Weston's library and `pkg-config`,
+  with which that module is built. It is another image: run `mdk env build`,
+  then build the engines again (`W-ENGINE-STALE` says so). The compiler and
+  the libraries a game is built with are the same versions.
 - A computer with no sound card gives the session a silent sound device.
 - Directory saves: the card's save is checked and written into the game's
   directory before it starts, and the directory is copied to the card once,

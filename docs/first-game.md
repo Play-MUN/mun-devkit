@@ -102,9 +102,9 @@ engines/godot/template/build.sh      # once: the engine, built for MUN
 ```
 
 `game/` is a Godot 4 project that draws with Vulkan through a display
-server. **This is a beta**: MUN OS does not have the runtime profile it needs
-yet; the devkit follows its own early reading of one. You can build, check and simulate the game today;
-no image of it can be made yet, and `mdk new` says so before anything else.
+server. **This is a beta**: no released MUN OS has the runtime profile it
+needs yet. You can build, check and simulate the game today; no package of it
+can be made yet, and `mdk new` says so before anything else.
 
 `mdk new` ends by printing the commands of the next step, written for where
 your project is. The project's own `README.md` has them too.

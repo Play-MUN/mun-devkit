@@ -62,23 +62,24 @@ columna dice para qué necesita todavía cada parte una consola. **Disponible** 
 revisión de MUN OS contra la que se comprueba este devkit
 (`mun-os.lock.json`) y forma parte de las comprobaciones de cada pull
 request.
-**Beta** es la lectura temprana que el propio devkit hace de un perfil que
-MUN OS aún no tiene: puede cambiar, y no se hace imagen del juego para él.
+**Beta** es un perfil que ningún MUN OS publicado tiene todavía: lo que
+promete puede cambiar hasta entonces, y no se hace paquete de un juego para
+él.
 
 | Parte | Estado | Aún sin ver en una consola |
 | --- | --- | --- |
 | `mdk doctor`, `os`, `env`, `new`, `build`, `check`, `pack`, `sim` | **Disponible** en macOS (Apple Silicon) y en Linux ARM64 con un motor de contenedores: cada pull request ejecuta allí el recorrido completo (Ubuntu 24.04). En Linux x86-64 se ejecutan las comprobaciones de ordenador; compilar para una consola necesita allí emulación y no se ha probado | Un paquete hecho con el MUN OS fijado. Uno hecho con una revisión anterior se arrancó, se jugó y se cerró en una consola |
 | MUN OS seguido | **Disponible**: v0.1.0-dev.6, una versión preliminar de desarrollo publicada por MUN OS (`mun-os.lock.json`). Se puede comprobar contra una revisión sin publicar con el mismo rigor, en un ordenador ([abajo](#otra-revisión-de-mun-os)) | — |
 | Cliente estático en C (`client/c`): datos de la sesión, restauración y guardado confirmado | **Disponible**: probado contra el simulador y contra partidas guardadas tal como las escribe una consola | Guardados escritos en una consola por un juego en C. En la consola virtual de MUN OS sí se han visto |
-| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS v0.1.0-dev.6 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, el almacenamiento de una consola, la primera imagen en pantalla |
+| Simulador de sesión | **Disponible**: la disposición de la sesión, el servicio de guardado y sus códigos, cómo termina una sesión (con todos los procesos del juego, en Linux), los pasos del arranque que da él mismo y las notas que una consola daría de los guardados, algunos con los nombres que les da MUN OS v0.1.0-dev.6 ([más](#el-simulador)) | Lo que no reproduce: el sandbox, los dispositivos, el almacenamiento de una consola, una imagen en una pantalla |
 | Guardados por directorio (`[saves]`) | **Disponible**: se comprueban con la regla de MUN OS, se escriben en el manifiesto del juego y se simulan con una captura al final de la sesión ([más](#guardados-por-directorio-en-el-simulador)) | Las capturas que una consola hace durante la partida; un corte de corriente o un almacenamiento retirado |
 | Un paquete MUN Shape (`card.shape`) | **Disponible**: lo juzga el comprobador con el que lo lee una consola; la copia que se comprobó es la que va en la tarjeta ([más](#la-tarjeta)) | Cómo lo dibuja una consola |
 | El menú propio de un juego (`[menu.ID]`, `MUN_MENU_ENTRY`), desde MUN OS v0.1.0-dev.6 | **Disponible**: lo juzga la regla de MUN OS, lo escribe su herramienta de tarjetas en el manifiesto del juego en el orden declarado, se lee de vuelta en la imagen y se simula con la variable puesta para una opción y ausente para Jugar ([más](#la-tarjeta)). Con v0.1.0-dev.5, que no tiene menú, se rechaza un proyecto que lo declara (`E-MENU`) | La fila de opciones en una consola, y una opción elegida allí. Las dos se han visto en la consola virtual de MUN OS |
 | La pantalla frontal (`[front_display]`, `MUN_DISPLAY_SOCKET`), desde MUN OS v0.1.0-dev.6 | **Experimental**, como lo es en MUN OS: un proyecto la declara, `mdk check` juzga la declaración con la regla de MUN OS y `mdk pack` la lleva al paquete ([más](docs/front-display.es.md)). `mdk sim` da al juego un panel simulado, escribe sus imágenes y lo ejecuta con el panel ausente, ocupado, perdido o en reposo (en Linux; `--container` en macOS). Un cliente en C, `client/c/mun_display.h`, `Mun.front_display()` en los adaptadores de Godot 4 y de Godot 3, y cuatro ejemplos, `samples/panel-ramp`, `samples/panel-sonar`, `samples/panel-lock` y `samples/panel-terminal` | Un panel |
 | Ejemplo `samples/hello-mun` (C; SDL2, OpenGL, OpenAL; perfil `linux-arm64-gl-v0`) | **Disponible**: compila, pasa las comprobaciones, se empaqueta y se ejecuta en el simulador, dibujando con el renderizador por software de Mesa | Una pantalla, el sonido, un mando |
 | Godot 3 (`engines/godot3`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Disponible**, con una sola versión del motor, la que nombra `engines/godot3/engine.pin`: FRT, compilado desde sus fuentes fijadas por `engines/godot3/template/build.sh` con un flujo para sockets UNIX, el paquete del juego tomado del contenido de la tarjeta y el endurecimiento del devkit. El ejemplo se compila, pasa `mdk check`, se empaqueta, guarda y restaura, dibuja por software y termina limpiamente al recibir SIGTERM, todo en el simulador ([más](engines/godot3/README.md)) | Esta compilación del motor. Una anterior de la misma versión dibujó, guardó y restauró en una consola ([más](engines/godot3/README.md#on-a-console)) |
-| Godot 4.7.2 (`engines/godot`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Beta**: una sola versión exacta, 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor, todo final acotado (2,5 s; después, estado 70) y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Un juego de Godot 4 necesita un servidor de pantalla, que solo da el perfil beta de abajo: no se hace imagen del juego para él ([más](engines/godot/README.md)) | Todo: todavía sin imagen |
-| Servidor de pantalla y Vulkan 1.3 (perfil `linux-arm64-wayland-v0`, desactivado salvo que un proyecto lo nombre) | **Beta**: MUN OS aún no tiene este perfil, en el que un juego dibuja a través de un servidor de pantalla y puede usar Vulkan 1.3; el devkit tiene su propia lectura temprana de él. Un proyecto que lo nombra puede compilarse y comprobarse contra esa lectura, y `mdk sim --container` da a su sesión un servidor de pantalla propio (Weston, sin pantalla detrás) y un dispositivo Vulkan por software: `samples/hello-vulkan` y el ejemplo de Godot 4 dibujan ahí, y la captura del propio servidor lo muestra. `mdk pack` lo rechaza (`E-PROFILE-BETA`). OpenGL y los perfiles que tiene un MUN OS publicado no cambian | La GPU de una consola, su controlador y su velocidad: de esto no se sabe nada de ellos |
+| Godot 4.7.2 (`engines/godot`): un adaptador en GDScript, la compilación del motor para MUN y un ejemplo | **Beta**: una sola versión exacta, 4.7.2-stable, que `engines/godot/fetch.sh` descarga y verifica y `engines/godot/template/build.sh` compila con el paquete del juego tomado del contenido de la tarjeta, SIGTERM como la salida propia del motor, todo final acotado (2,5 s; después, estado 70) y el endurecimiento del devkit. El ejemplo se compila, guarda, restaura y termina limpiamente en el simulador. Un juego de Godot 4 necesita un servidor de pantalla, que solo da el perfil beta de abajo: no se hace paquete del juego para él ([más](engines/godot/README.md)) | Todo: todavía sin paquete |
+| Servidor de pantalla y Vulkan 1.3 (perfil `linux-arm64-wayland-v0`, desactivado salvo que un proyecto lo nombre) | **Beta**: ningún MUN OS publicado tiene todavía este perfil, en el que un juego dibuja a través de un servidor de pantalla y puede usar Vulkan 1.3. Un proyecto que lo nombra puede compilarse y comprobarse contra el registro que el devkit tiene de él, y `mdk sim --container` da a su sesión un servidor de pantalla propio (Weston, sin pantalla detrás), una caché y un dispositivo Vulkan por software: `samples/hello-vulkan` y el ejemplo de Godot 4 dibujan ahí, y la captura del propio servidor lo muestra. `mdk pack` lo rechaza (`E-PROFILE-BETA`). OpenGL y los perfiles que tiene un MUN OS publicado no cambian | La GPU de una consola, su controlador y su velocidad: de esto no se sabe nada de ellos |
 | Otros motores | Nada todavía | |
 
 Qué cambió, y cuándo, está en el [registro de cambios](CHANGELOG.md). Con
@@ -410,6 +411,7 @@ mdk sim --container --stop-when saved    # detenido cuando la tarjeta ya tiene u
 mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el archivo que nombra su MUN_SIM_READY_FILE
 mdk sim --container --libraries          # lo que el juego carga al ejecutarse, y qué parte no promete el perfil
 mdk sim --container --screenshot build/screen.png --stop-when ready   # un perfil con servidor de pantalla: su propia imagen de la pantalla
+mdk sim --container --no-cache           # un perfil con servidor de pantalla: esta sesión no tiene caché
 mdk sim --container --fresh              # empezar sin partida
 mdk sim --container --menu-entry gallery # arrancado desde esa opción del menú del juego: MUN_MENU_ENTRY=gallery
 ```
@@ -429,6 +431,23 @@ esa variable la pone la consola, como todas las de la sesión (`HOME`,
 `E-SIM-ENV`). `--env` es para las del propio juego. El registro dice desde qué opción arrancó
 la sesión (`menu_entry`, null para Jugar); el registro de lanzamiento de
 una consola no lo lleva.
+
+En un perfil con servidor de pantalla hay más cosas que son de la consola:
+dónde encuentra el juego la pantalla, su controlador gráfico y su caché.
+`--env` no pone ninguna variable de ellas (las que empiezan por
+`WAYLAND_`, `XDG_`, `VK_`, `MESA_`, `GALLIUM_`, `LIBGL_`, `LP_`, `LVP_`,
+`TU_`, `FD_`, `IR3_` o `LD_`; `E-SIM-ENV`). Para probar el juego con otro
+valor está `--lab-env NAME=VALUE`: el registro lo guarda en `laboratory`, y
+el resumen empieza diciendo que esa no fue una sesión como las de una
+consola.
+
+La caché de un juego así (sus shaders compilados) es
+`build/sim-cache/<card id>`, que recibe como `XDG_CACHE_HOME` y se conserva
+entre ejecuciones; `--fresh` renuncia a la partida y no a la caché. Es una
+para el juego, sea cual sea su versión. Un juego tiene que funcionar sin
+ella: `--no-cache` no le da ninguna, y tampoco la hay si la carpeta no se
+puede usar, cosa que dice el resumen. En el registro, `cache` dice si la
+hubo.
 
 Sin `--language` una sesión no le dice al juego ningún idioma, como no lo
 dice la revisión de MUN OS a la que está fijado el devkit. Con
@@ -485,14 +504,21 @@ registro de lanzamientos de una consola (`docs/runtime.md` de MUN OS):
 (terminó). `ready` es cuándo vio el simulador la palabra del propio juego,
 el archivo que nombra `MUN_SIM_READY_FILE` (lo busca cada 20 ms mientras el
 juego se ejecuta), o `null`: lo que dice el juego, no una señal de que
-hubiera algo en pantalla. Nunca se anota una primera imagen:
-`first_image.seen` es falso, y `first_image.why` dice por qué para el
-perfil. En v0.1.0-dev.6, el lanzador de MUN OS distingue la
-primera imagen de un juego donde puede, por el búfer que muestra la tarjeta
-gráfica, y termina un juego que no muestra ninguna (`no_image`); el
-simulador no tiene de dónde distinguirla, y una `--screenshot` es lo que
-tenía el servidor de pantalla cuando el juego dijo que estaba listo.
-`notes` son los códigos con que la consola diría qué fue de los guardados
+hubiera algo en pantalla, como tampoco lo es una `--screenshot`, que es lo
+que tenía el servidor de pantalla en ese momento. `first_image` es la
+primera imagen del juego, y solo se da donde el propio código de MUN OS
+puede distinguirla aquí. En v0.1.0-dev.6 el lanzador la distingue por el
+búfer que muestra la tarjeta gráfica; el simulador no tiene esa tarjeta, así
+que `seen` es falso y `why` dice por qué. En un perfil con servidor de
+pantalla, un MUN OS que tiene su propio compositor trae el módulo que la
+distingue: el simulador compila ese módulo desde la copia de MUN OS en uso y
+lo carga en su propio servidor de pantalla. Entonces el registro tiene el
+tamaño de la imagen y cuándo se presentó (`game_seconds`, desde el arranque
+del juego), un juego que no muestra ninguna en 120 s se termina con
+`stop.reason` `no_image` y estado 4 (`E-SIM-NO-IMAGE`), y `console_reason`
+es la razón que una consola daría del final de esa sesión, aparte de cómo
+terminó el proceso del juego. Ese servidor no tiene pantalla: dice que llegó
+una imagen, no cuánto tarda una consola en mostrarla. `notes` son los códigos con que la consola diría qué fue de los guardados
 (`docs/saves.md` de MUN OS, "What the player is told"), decididos por el
 último guardado que pidió el juego, en el orden en que lo pidió: `saved`,
 `not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,
