@@ -112,7 +112,7 @@ def _pack(project: Project, mun_os: Path, snapshot: Optional[Path]) -> Dict[str,
     if project.profile["stage"] != "accepted":
         raise MdkError("E-PROFILE-BETA", f"No image of the game can be made for the profile {project.profile['profile']}: "
                        f"{project.profile['status']}.",
-                       "Build, check and simulate against it meanwhile; the image comes once MUN OS has the profile.")
+                       "Build, check and simulate against it meanwhile; the image comes once a released MUN OS has the profile.")
     target = checks.output_file(project, mun_os)
     record_path = project.output / f"{project.name}.card.json"
     work = Path(tempfile.mkdtemp(prefix=".mdk-pack-", dir=str(project.output_folder())))

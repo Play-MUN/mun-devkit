@@ -113,10 +113,11 @@ def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str
     lists = Path(mun_os).resolve() / LAUNCHER_LISTS
     if lists.is_dir():
         command += ["-v", f"{lists}:/opt/mun-os/{LAUNCHER_LISTS}:ro"]
-    # The launcher, whose table of languages says which a session may tell (osrepo.game_languages).
-    launcher = Path(mun_os).resolve() / osrepo.LAUNCHER
-    if launcher.is_file():
-        command += ["-v", f"{launcher}:/opt/mun-os/{osrepo.LAUNCHER}:ro"]
+    # The launcher's files with the table of languages that says which a session may tell (osrepo.game_languages).
+    for source in (osrepo.LAUNCHER, osrepo.LAUNCHER_PROFILES):
+        launcher = Path(mun_os).resolve() / source
+        if launcher.is_file():
+            command += ["-v", f"{launcher}:/opt/mun-os/{source}:ro"]
     for name, value in (env or {}).items():
         command += ["-e", f"{name}={value}"]
     command += [image_tag(), *argv]

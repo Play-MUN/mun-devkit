@@ -13,6 +13,7 @@
   "base_packages": ["libc6", "libgcc-s1"],
   "libraries": {},
   "packages": [],
+  "simulator_packages": [],
   "graphics": {},
   "limits": {"memory": "512 MiB", "tasks": 32, "shm": "128 MiB"},
   "content": false,

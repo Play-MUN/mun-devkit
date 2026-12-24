@@ -296,8 +296,10 @@ def content_bounds(root: Path) -> Optional[Callable[..., None]]:
 
 
 # The launcher that tells a game the console's language, and the table of the languages it has: each
-# code with the locale it gives the game as LANG (MUN OS's docs/runtime.md).
+# code with the locale it gives the game as LANG (MUN OS's docs/runtime.md). Later revisions keep what
+# a game is told, that table with it, in a module of its own beside the launcher.
 LAUNCHER = "services/mun-launchd/launchd.py"
+LAUNCHER_PROFILES = "services/mun-launchd/runtime_profiles.py"
 LANGUAGES_NAME = "GAME_LANGUAGES"
 
 
@@ -312,11 +314,21 @@ def game_languages(root: Path) -> Optional[Dict[str, str]]:
     that is there and cannot be read, or a table that is not a literal of
     codes and locales, is refused: it would be a guess to say which
     languages that MUN OS has."""
-    unreadable = MdkError("E-OS-TOOLS", f"The MUN OS at {root} has a launcher ({LAUNCHER}) whose table of the "
+    for source in (LAUNCHER_PROFILES, LAUNCHER):
+        table = _languages_in(root, source)
+        if table is not None:
+            return table
+    return None
+
+
+def _languages_in(root: Path, source: str) -> Optional[Dict[str, str]]:
+    """The table of languages in `source`, a file of the launcher's at
+    `root`, or None when that file has none or is not there."""
+    unreadable = MdkError("E-OS-TOOLS", f"The MUN OS at {root} has a launcher ({source}) whose table of the "
                           f"languages it tells games ({LANGUAGES_NAME}) mdk cannot read.",
                           "Run `mdk doctor` to see which MUN OS is in use; if it is a released one, please report it.")
     try:
-        tree = ast.parse((root / LAUNCHER).read_text(encoding="utf-8"))
+        tree = ast.parse((root / source).read_text(encoding="utf-8"))
     except FileNotFoundError:
         return None
     except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:

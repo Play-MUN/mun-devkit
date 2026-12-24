@@ -476,7 +476,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
     if not card["title"].strip() or len(card["title"]) > validate.TITLE_MAX_CHARS:
         errors.append(MdkError("E-CARD-TITLE", "card.title is empty or longer than "
                                f"{validate.TITLE_MAX_CHARS} characters."))
-    # A beta profile is one MUN OS does not have yet: that is said once, as a remark (below).
+    # A beta profile is one no released MUN OS has yet: that is said once, as a remark (below).
     if card["profile"] not in validate.PROFILES and project.profile["stage"] == "accepted":
         errors.append(MdkError("E-PROFILE", f"This MUN OS revision's validator does not know the profile "
                                f"{card['profile']!r}.", "It knows: " + ", ".join(validate.PROFILES) + "."))
@@ -484,7 +484,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
         warnings.append(MdkError(
             "W-PROFILE-BETA", f"The profile {project.profile['profile']} is a beta: {project.profile['status']}.",
             "Use it to try a build early. What it promises may change, and no image of the game can be made for it "
-            "until MUN OS has it."))
+            "until a released MUN OS has it."))
     errors += check_package_name(project, mun_os)
     errors += check_saves(project, mun_os)
     menu_errors, options = check_menu(project, mun_os)

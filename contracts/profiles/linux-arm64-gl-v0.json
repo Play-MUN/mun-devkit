@@ -24,6 +24,7 @@
     "libstdc++.so.6": "libstdc++6"
   },
   "packages": ["libgl1-mesa-dri"],
+  "simulator_packages": [],
   "graphics": {},
   "limits": {"memory": "2 GiB", "tasks": 64, "shm": "512 MiB"},
   "content": true,

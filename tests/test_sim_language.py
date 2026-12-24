@@ -24,7 +24,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import MUN_OS, PATIENCE, ROOT, Scratch, needs
+from support import MUN_OS, PATIENCE, ROOT, Scratch
 
 from mdk import new, osrepo, sim
 from mdk.errors import MdkError
@@ -38,16 +38,6 @@ TABLE = ('# The console\'s language, as the shell sends it with the launch.\n'
          '    return language if isinstance(language, str) and language in GAME_LANGUAGES else None\n')
 TOLD = {"en": "en_US.UTF-8", "es": "es_ES.UTF-8"}
 WITHOUT = '"""A launcher with no languages."""\n\nPROFILES = {"linux-arm64-v0": {}}\n'
-
-
-def launcher_pinned() -> str:
-    """Why the MUN OS in use cannot show what the pinned launcher says, or ""."""
-    lock = osrepo.lock()["files_sha256"].get(osrepo.LAUNCHER)
-    try:
-        have = hashlib.sha256((MUN_OS / osrepo.LAUNCHER).read_bytes()).hexdigest()
-    except OSError:
-        have = None
-    return "" if lock is not None and have == lock else "the MUN OS in use does not hold the pinned launcher"
 
 
 class Table(Scratch):
@@ -83,9 +73,25 @@ class Table(Scratch):
                 osrepo.game_languages(root)
             self.assertEqual(refused.exception.code, "E-OS-TOOLS")
 
-    @needs(launcher_pinned())
-    def test_the_pinned_mun_os_tells_no_language(self):
-        self.assertIsNone(osrepo.game_languages(MUN_OS))
+    def test_a_later_mun_os_keeps_the_table_beside_its_launcher(self):
+        root = self.launcher(WITHOUT)
+        (root / osrepo.LAUNCHER_PROFILES).write_text(TABLE, encoding="utf-8")
+        self.assertEqual(osrepo.game_languages(root), TOLD)
+        (root / osrepo.LAUNCHER_PROFILES).write_text(WITHOUT, encoding="utf-8")
+        self.assertIsNone(osrepo.game_languages(root))
+        (root / osrepo.LAUNCHER_PROFILES).write_text("GAME_LANGUAGES = {}\n", encoding="utf-8")
+        with self.assertRaises(MdkError) as refused:
+            osrepo.game_languages(root)
+        self.assertIn(osrepo.LAUNCHER_PROFILES, refused.exception.message)
+
+    def test_the_pinned_launcher_has_no_table_and_one_that_has_it_gives_the_documented_locales(self):
+        # The MUN OS the tests run against: the pinned release, or a later one.
+        table = osrepo.game_languages(MUN_OS)
+        pinned = json.loads(osrepo.LOCK_FILE.read_text(encoding="utf-8"))["files_sha256"][osrepo.LAUNCHER]
+        if hashlib.sha256((MUN_OS / osrepo.LAUNCHER).read_bytes()).hexdigest() == pinned:
+            self.assertIsNone(table)
+        elif table is not None:
+            self.assertEqual({code: table.get(code) for code in TOLD}, TOLD)
 
 
 class Asked(unittest.TestCase):
