@@ -386,14 +386,38 @@ mdk sim --container --stop-when ready    # stopped once the game has created the
 mdk sim --container --libraries          # what the game loads while it runs, and what of it the profile does not promise
 mdk sim --container --screenshot build/screen.png --stop-when ready   # a profile with a display server: its own picture of the screen
 mdk sim --container --no-cache           # a profile with a display server: this session has no cache
+mdk sim --container --lose-display       # the same: the server goes once the game is ready; `start`: while it loads
 mdk sim --container --fresh              # start with no save
+mdk sim --container --as-official        # one save for every build of the game
 mdk sim --container --menu-entry gallery # started from that option of the game's menu: MUN_MENU_ENTRY=gallery
 ```
 
-Without `--fresh` the simulated card keeps its save from one session to the
-next: that is the everyday command, and `--fresh` the way to start again. On
-a computer with no sound card (the build environment is one) the session is
-given a silent sound device, and the summary says so.
+Without `--fresh` a build finds the save its last session left: that is the
+everyday command, and `--fresh` the way to start again. On a computer with
+no sound card (the build environment is one) the session is given a silent
+sound device, and the summary says so.
+
+**A build made again starts with no save when anything in it changed**, as
+on a console. A console keeps the save of a game in its library by the
+game's **edition**: MUN OS's name for one exact content of a game, its
+version included, which `mdk pack` prints. The simulator reads the edition
+of the build with MUN OS's own code and keeps one folder for each in
+`build/sim-card/saves/`, `ID@EDITION`. Go back to the earlier build and it
+finds its save again. The summary says which edition ran, and names the
+game's other saves when the session found none; `--fresh` gives up the
+save of the build it runs and no other.
+
+A console shares one save among the editions of an official title. No MUN
+OS release lists official titles yet; `--as-official` keeps the save that
+way here, one for every build, in the folder named with the ID alone. Use
+it to go on with one save while you work, and to see that a new version
+reads the save of the one before. An earlier `mdk` kept every save in that
+folder: whatever it left is as it was, is never given to a build as its
+own, and `--as-official` goes on with it.
+
+When the edition cannot be told, the summary says why and the save is kept
+by the ID alone: the MUN OS in use makes no package for the profile, or its
+tool would refuse this build.
 
 Without `--menu-entry` a session starts as Play does, with no
 `MUN_MENU_ENTRY` at all. An ID the project's menu does not declare is
@@ -414,11 +438,14 @@ variable of theirs (those that begin with `WAYLAND_`, `XDG_`, `VK_`,
 summary begins by saying that this was no session a console gives.
 
 The cache of such a game (its compiled shaders) is
-`build/sim-cache/<card id>`, told as `XDG_CACHE_HOME` and kept between
-runs; `--fresh` gives up the save and not the cache. It is one for the
-game, whatever its version. A game must run without it: `--no-cache` gives
-none, and neither does a folder that cannot be used, which the summary
-says. The record's `cache` says whether there was one.
+`build/sim-cache/ID@EDITION`, told as `XDG_CACHE_HOME` and kept between
+runs of the same build, with `--as-official` too; `--fresh` gives up the
+save and not the cache. A build that changed starts with an empty one. A
+game must run without it: `--no-cache` gives none, and neither does a
+folder that cannot be used, which the summary says. The record's `cache`
+says whether there was one. Every folder in `build/sim-cache/` can be
+removed at any time, the one an earlier `mdk` named with the ID alone
+included.
 
 Without `--language` a session tells the game no language, as the MUN OS
 revision the devkit is pinned to tells none. With `--language CODE` it
@@ -460,8 +487,11 @@ if (mark != NULL)
     fclose(mark);
 ```
 
-The lines a Godot game prints reach the terminal when the session ends,
-not as they are printed; those of the C sample arrive at once.
+Godot keeps the lines a game prints and writes them when it ends, unless
+the project sets `application/run/flush_stdout_on_print`: a game that is
+killed or crashes loses them, and what it said is missing just when it is
+needed. The two Godot samples set it, so their lines arrive as they are
+printed, as those of the C sample do.
 
 The record keeps apart what the simulator saw and what the game said.
 `stages` are the steps the simulator itself takes, in seconds from the
@@ -480,11 +510,15 @@ own brings the module that tells it: the simulator builds that module from
 the checkout in use and loads it in its own display server. The record
 then has the picture's size and when it was presented (`game_seconds`,
 from the game's start), a game that shows none in 120 s is ended with
-`stop.reason` `no_image` and status 4 (`E-SIM-NO-IMAGE`), and
-`console_reason` is the reason a console would give for the end of that
-session, kept apart from how the game's process ended. That display server
-has no screen: it says that a picture came, not how soon a console shows
-one. `notes` are the console's codes for what it would tell of the
+`stop.reason` `no_image` and status 4 (`E-SIM-NO-IMAGE`). That display
+server has no screen: it says that a picture came, not how soon a console
+shows one. `console_reason` is, in every profile, the reason a console
+would give for the end of the session, kept apart from how the game's
+process ended: a game that loses its display and then crashes is
+`display_lost`, with the crash in `result`. It is `null` where a console
+decides by something the simulator does not see: a `linux-arm64-gl-v0` game
+that is stopped was `closed_by_player` if its first picture had come, and
+`cancelled` if not. `notes` are the console's codes for what it would tell of the
 saves (MUN OS's `docs/saves.md`, "What the player is told"), decided by
 the last save the game asked for, in the order it asked: `saved`,
 `not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,

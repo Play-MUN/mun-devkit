@@ -28,7 +28,7 @@ from pathlib import Path
 
 from godot3 import environment
 from pictures import pixel, read_png
-from support import MUN_OS, ROOT, isolate_git, needs
+from support import MUN_OS, ROOT, isolate_git, kept_in, needs
 
 from mdk import osrepo, presentation
 
@@ -200,7 +200,7 @@ class VulkanSample(unittest.TestCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         record = json.loads(done.stdout)
         # What only the stand-in says: a size no display here has, and a time it cannot tell.
-        self.assertEqual(record["first_image"], {"seen": True, "size": "321x123"})
+        self.assertEqual(record["first_image"], {"seen": True, "watched": True, "size": "321x123"})
         self.assertEqual(record["console_reason"], "closed_by_player")
 
     def test_a_module_that_does_not_build_is_an_error_and_the_game_is_not_started(self):
@@ -211,7 +211,7 @@ class VulkanSample(unittest.TestCase):
         self.assertNotIn("hello-vulkan:", done.stderr)
 
     def test_the_game_s_cache_is_kept_between_runs_and_no_cache_leaves_none(self):
-        kept = self.project / "build" / "sim-cache" / "mun.hellovulkan"
+        _, kept = kept_in(self.project)
         record, _ = self.session("--env", "MUN_HELLO_FRAMES=3")
         self.assertEqual(record["cache"], {"given": True})
         held = sorted(path.relative_to(kept) for path in kept.rglob("*"))
@@ -220,6 +220,25 @@ class VulkanSample(unittest.TestCase):
         record, _ = self.session("--env", "MUN_HELLO_FRAMES=3", "--no-cache")
         self.assertFalse(record["cache"]["given"])
         self.assertFalse(kept.exists())
+
+    def test_another_version_of_it_compiles_a_cache_of_its_own(self):
+        settings = self.project / "mun-project.toml"
+        first = settings.read_text(encoding="utf-8")
+        self.addCleanup(settings.write_text, first, encoding="utf-8")
+        record, _ = self.session("--env", "MUN_HELLO_FRAMES=3")
+        _, kept = kept_in(self.project)
+        held = {path: path.stat().st_mtime_ns for path in kept.rglob("*") if path.is_file()}
+        self.assertTrue(held)
+        settings.write_text(first.replace('version = "0.1.0"', 'version = "0.1.1"'), encoding="utf-8")
+        _, other = kept_in(self.project)
+        changed, _ = self.session("--env", "MUN_HELLO_FRAMES=3")
+        if "game-wayland" not in osrepo.mun_card(MUN_OS).image.VARIANTS:  # as the pinned release: it makes no package
+            self.assertEqual((other, record["edition"]["digest"]), (kept, None))  # of this profile, so tells no edition
+            self.assertIn("makes no package for linux-arm64-wayland-v0", record["edition"]["why"])
+            return
+        self.assertNotEqual(changed["edition"]["digest"], record["edition"]["digest"])
+        self.assertTrue([path for path in other.rglob("*") if path.is_file()])
+        self.assertEqual({path: path.stat().st_mtime_ns for path in kept.rglob("*") if path.is_file()}, held)
 
     def test_a_folder_named_as_the_picture_is_refused_before_the_session(self):
         (self.project / "build" / "shots").mkdir(exist_ok=True)
@@ -247,6 +266,26 @@ class VulkanSample(unittest.TestCase):
         self.assertTrue(record["display"]["lost"])
         self.assertIn(done.returncode, (3, 4))  # the game's own end without a display is its own; never 0
         self.assertEqual(done.returncode, 3 if record["result"] != "exited" or record["stop"].get("killed") else 4)
+        self.assertEqual(record["console_reason"], "display_lost")
+
+    def test_its_display_lost_while_it_loads_leaves_it_no_window_and_is_told_from_its_own_failure(self):
+        done = mdk(
+            "sim",
+            "--project",
+            str(self.project),
+            "--container",
+            "--json",
+            "--timeout",
+            "120",
+            "--lose-display",
+            "start",
+        )
+        record = json.loads(done.stdout)
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "start", "triggered": True})
+        self.assertFalse(record["first_image"]["seen"])
+        # main.c ends with a status of its own when it can make no window or no device: the console's reason is another.
+        self.assertEqual((record["result"], record["console_reason"], done.returncode), ("failed", "display_lost", 3))
+        self.assertFalse(record["stop"]["requested"])  # it ended by itself, in the time a console takes to look
 
     def test_no_disk_is_made_for_it_yet(self):
         done = mdk("pack", "--project", str(self.project), timeout=300)

@@ -179,10 +179,10 @@ class Godot3Card(Sessions):
                 envelope = self.on_the_card()
                 self.assertEqual((envelope["format"], envelope["schema"], envelope["payload"]),
                                  ("mun-save/1", 1, {"count": 3, "saves": 1}))
-
-        record, log = self.session("up save wait quit")
-        self.assertIn("restore: ok (count 3, saves 1)", log)
-        self.assertEqual(self.on_the_card()["payload"], {"count": 4, "saves": 2})
+                # Started again it finds that save: another build of the engine would be another edition.
+                record, log = self.session("up save wait quit", build=build)
+                self.assertIn("restore: ok (count 3, saves 1)", log)
+                self.assertEqual(self.on_the_card()["payload"], {"count": 4, "saves": 2})
 
     def test_a_refusal_reaches_the_game_with_the_console_s_code(self):
         record, log = self.session("up save wait quit", "--fail", "no_space")

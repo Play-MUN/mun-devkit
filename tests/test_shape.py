@@ -25,7 +25,7 @@ from unittest import mock
 from support import MUN_OS, ROOT, SAMPLE, Scratch, needs, packed_as
 from test_pack import ENTRY, e2fsprogs
 
-from mdk import checks, osrepo, pack, project
+from mdk import checks, edition, osrepo, pack, project
 from mdk.errors import MdkError
 
 TOOLS = osrepo.mun_card(MUN_OS)
@@ -187,6 +187,8 @@ class Pack(Scratch):
         self.assertEqual((record["shape"], record["shape"]["state"]), (seen["shape"], "ready"))
         self.assertEqual(self.card_tool("shape", "check", str(image)).returncode, 0)     # all of it used
         self.assertIn(f"Shape {seen['shape']['format']}, ready", done.stdout)
+        # And the simulator, which makes no image, reads the same edition of the build.
+        self.assertEqual(edition.of_build(project.load(target, MUN_OS), MUN_OS).digest, record.get("edition"))
         # Without card.shape the card has no package, and the record says nothing of one.
         target = self.project_copy()
         self.assertEqual(self.mdk_pack(target).returncode, 0)

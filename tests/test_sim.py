@@ -168,7 +168,7 @@ class FreshCard(Scratch):
         rename = os.rename
 
         def refuses_the_card(source, target, *rest, **named):
-            if Path(source) == self.card_folder:
+            if Path(source) == card.directory:
                 raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
             return rename(source, target, *rest, **named)
 
@@ -222,7 +222,8 @@ class FreshCard(Scratch):
         status, record, _ = self.sim("--fresh")
         self.assertEqual((status, record["restore"]), (0, {"present": False}))
         self.assertEqual(self.holds(), {})
-        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["star-well"])
+        # The save is gone whole, with its previous copy, and nothing is left set aside.
+        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["sim-card", "star-well"])
 
     def test_a_game_that_fails_after_starting_fresh_has_still_started_fresh(self):
         self.entry.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(7)\n")

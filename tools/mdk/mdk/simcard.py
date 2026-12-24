@@ -12,7 +12,9 @@ import os
 import time
 import uuid
 from pathlib import Path
-from typing import Any, Dict, Optional
+from typing import Any, Dict, List, Optional
+
+from .edition import UNTOLD, Edition
 
 SAVE_MAX_BYTES = 64 * 1024               # a game's payload, measured as compact JSON in UTF-8 (docs/saves.md)
 SAVE_FORMATS = {"earlier": "neptune-save/1", "mun": "mun-save/1"}
@@ -32,38 +34,69 @@ TOO_LARGE = "La partida supera el tamaño permitido"
 
 
 class SimCard:
-    """The save area of a card, as a directory: `<root>/saves/<id>/save.json`
-    and its previous copy, written and read by the console's rules."""
+    """The save area of a console for one game, as a directory:
+    `<root>/saves/<id>@<edition>/save.json` and its previous copy, written
+    and read by the console's rules.
+
+    A console keeps the save of a game that is not official by its edition
+    (MUN OS's docs/library.md): a rebuilt game starts without the save of
+    the build before, and going back to that build finds it again. The save
+    of an official title is one for all its editions, `<root>/saves/<id>/`
+    here: what `official` asks for, and where a game is kept when its
+    edition is not known. That folder is also where the simulator kept every
+    game's save before it knew of editions: whatever it holds is never taken
+    for the save of any one edition."""
 
     def __init__(self, root: Path, card_id: str, version: str, saves_rules, naming: str = "mun",
-                 declared: Optional[Dict[str, Any]] = None):
+                 declared: Optional[Dict[str, Any]] = None, edition: Edition = UNTOLD, official: bool = False):
         """`declared` is the card's declaration of directory saves, as MUN
-        OS's rules name its parts (dirsaves.declared), for a card that has one."""
+        OS's rules name its parts (dirsaves.declared), for a card that has
+        one. `edition` is the build's (edition.of_build)."""
         self.root = Path(root)
         self.info = {"id": card_id, "version": version, **(declared or {})}
         self.format = SAVE_FORMATS[naming]
         self.rules = saves_rules            # mun_card.saves, from the MUN OS checkout
         self.insertion = uuid.uuid4().hex[:16]
-        self.directory = self.root / "saves" / card_id
+        self.edition, self.official = edition, official
+        self.directory = self.root / "saves" / (card_id if official else edition.folder(card_id))
+
+    @property
+    def kept_by(self) -> str:
+        """What the save is kept by: "edition", or "title" for one that every
+        edition of the game shares."""
+        return "title" if self.official or self.edition.digest is None else "edition"
+
+    def others(self) -> List[str]:
+        """The folders of this game's other saves here: other editions', and
+        the one all of them share (what an earlier mdk kept is there too)."""
+        saves, card_id = self.root / "saves", self.info["id"]
+        try:
+            names = sorted(path.name for path in saves.iterdir() if (path / "save.json").exists())
+        except OSError:
+            return []
+        return [name for name in names
+                if name != self.directory.name and (name == card_id or name.startswith(card_id + "@"))]
 
     # -- starting from no save --------------------------------------------
     def set_aside(self, tag: str) -> Optional[Path]:
-        """Leave the card with no save, keeping what it held beside it under
-        a name of this session's; gives that place, or None when the card
-        held nothing. One rename: the card is whole or empty, never half."""
+        """Leave this game with no save, keeping what it had under a name of
+        this session's beside the card's folder; gives that place, or None
+        when it had none. One rename: the save is whole or gone, never half.
+        Nothing else in the card is touched, another edition's save least of
+        all."""
         aside = self.root.with_name(f"{self.root.name}.before-{tag}")
         try:
-            os.rename(self.root, aside)
+            os.rename(self.directory, aside)
         except FileNotFoundError:
             return None
         return aside
 
     def put_back(self, aside: Path) -> None:
         """Undo `set_aside`, for a session that never began: nothing can have
-        saved since, so the card's folder is at most an empty one."""
-        if self.root.exists():
-            self.root.rmdir()
-        os.rename(aside, self.root)
+        saved since, so the save's folder is at most an empty one."""
+        if self.directory.exists():
+            self.directory.rmdir()
+        os.rename(aside, self.directory)
 
     # -- reading ---------------------------------------------------------
     def _read(self, name: str) -> Optional[bytes]:

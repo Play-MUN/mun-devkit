@@ -25,7 +25,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import MUN_OS, ROOT, isolate_git, needs, packed_as
+from support import MUN_OS, ROOT, isolate_git, kept_in, needs, packed_as
 
 from mdk import checks, container, elf, new, osrepo
 from mdk.errors import MdkError
@@ -104,7 +104,7 @@ class Journey(unittest.TestCase):
         self.assertIn("restore: no_save", first)
         self.assertIn("save confirmed", first)
         self.assertIn("game exited (0)", first)
-        save = self.project / "build" / "sim-card" / "saves" / "org.example.star-well" / "save.json"
+        save = kept_in(self.project)[0] / "save.json"
         self.assertEqual(json.loads(save.read_text())["payload"], {"count": 3, "saves": 1})
 
         second = self.step("sim", "--container", "--timeout", "120", "--env", "MUN_HELLO_HEADLESS=1",
@@ -238,7 +238,7 @@ class EngineJourney:
         # The first session starts with no save, counts to two and saves; the next restores it and saves three.
         self.assertIn(f"{self.PREFIX}: restore: no_save (count 0, saves 0)", said)
         self.assertIn(f"{self.PREFIX}: restore: ok (count 2, saves 1)", said)
-        save = self.project / "build" / "sim-card" / "saves" / "game.starwell" / "save.json"
+        save = kept_in(self.project)[0] / "save.json"
         self.assertEqual(json.loads(save.read_text())["payload"], {"count": 3, "saves": 2})
 
     def test_the_project_s_own_page_has_the_same_commands(self):

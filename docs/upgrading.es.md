@@ -132,11 +132,15 @@ makefile que lo toma, `build.sh --verify`, y no ese aviso.
 ```sh
 ../mdk build
 ../mdk check
-../mdk sim --container
+../mdk sim --container --as-official
 ```
 
-Sin `--fresh`, el simulador entrega al juego la partida que la revisión
-anterior dejó en `build/sim-card`, que es lo que hay que ver.
+Lo que cambió en la compilación hace de ella otra edición, y el simulador,
+como una consola, la empieza sin partida. `--as-official` le entrega la que
+comparten todas las compilaciones del juego: la carpeta de
+`build/sim-card/saves` que lleva solo el ID del juego, donde un `mdk`
+anterior a las ediciones guardaba todas las partidas. Que la compilación
+nueva la lea es lo que hay que ver.
 
 - **Un juego en C se vuelve a compilar solo** cuando cambian el cliente o
   las opciones de endurecimiento: su makefile depende de ellos.
@@ -323,8 +327,11 @@ Después, el juego:
 ../mdk pack
 ```
 
-- **La partida simulada** sigue siendo la de la revisión más nueva.
-  Para recuperar la anterior, cierra el simulador. Si tienes ambas
+- **La partida simulada** de la compilación anterior sigue ahí con su
+  propia edición, y al volver se encuentra. La que comparten todas las
+  compilaciones (`--as-official`, y toda partida de un `mdk` anterior a las
+  ediciones) sigue siendo la de la revisión más nueva si jugaste con esa
+  opción. Para recuperar la anterior, cierra el simulador. Si tienes ambas
   carpetas de partidas, este bloque prepara la copia del paso 1 y
   guarda la partida actual en `current` dentro de la ruta que muestra.
 

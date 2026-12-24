@@ -412,15 +412,41 @@ mdk sim --container --stop-when ready    # detenido cuando el juego ha creado el
 mdk sim --container --libraries          # lo que el juego carga al ejecutarse, y qué parte no promete el perfil
 mdk sim --container --screenshot build/screen.png --stop-when ready   # un perfil con servidor de pantalla: su propia imagen de la pantalla
 mdk sim --container --no-cache           # un perfil con servidor de pantalla: esta sesión no tiene caché
+mdk sim --container --lose-display       # igual: el servidor cae cuando el juego está listo; `start`: mientras carga
 mdk sim --container --fresh              # empezar sin partida
+mdk sim --container --as-official        # una sola partida para todas las compilaciones del juego
 mdk sim --container --menu-entry gallery # arrancado desde esa opción del menú del juego: MUN_MENU_ENTRY=gallery
 ```
 
-Sin `--fresh`, la tarjeta simulada conserva su partida de una sesión a la
-siguiente: esa es la orden de cada día, y `--fresh` la manera de empezar de
+Sin `--fresh`, una compilación encuentra la partida que dejó su última
+sesión: esa es la orden de cada día, y `--fresh` la manera de empezar de
 nuevo. En un ordenador sin tarjeta de sonido (el entorno de compilación lo
 es) la sesión recibe un dispositivo de sonido silencioso, y el resumen lo
 dice.
+
+**Una compilación nueva empieza sin partida si algo cambió en ella**, como
+en una consola. Una consola guarda la partida de un juego de su biblioteca
+por la **edición** del juego: el nombre que MUN OS da a un contenido exacto,
+versión incluida, y que muestra `mdk pack`. El simulador lee la edición de
+la compilación con el propio código de MUN OS y tiene una carpeta para cada
+una en `build/sim-card/saves/`, `ID@EDITION`. Si vuelves a la compilación
+anterior, encuentra otra vez su partida. El resumen dice qué edición se
+ejecutó y nombra las otras partidas del juego cuando la sesión no encontró
+ninguna; `--fresh` renuncia a la partida de la compilación que ejecuta y a
+ninguna otra.
+
+Una consola comparte una sola partida entre las ediciones de un título
+oficial. Ninguna versión publicada de MUN OS tiene todavía una lista de
+títulos oficiales; `--as-official` guarda aquí la partida de esa manera, una
+para todas las compilaciones, en la carpeta que lleva solo el ID. Sirve para
+seguir con una misma partida mientras trabajas y para ver que una versión
+nueva lee la partida de la anterior. Un `mdk` anterior guardaba todas las
+partidas en esa carpeta: lo que dejó sigue como estaba, nunca se da a una
+compilación como suyo, y `--as-official` continúa con ello.
+
+Cuando no se puede saber la edición, el resumen dice por qué y la partida se
+guarda solo por el ID: el MUN OS en uso no hace paquetes para ese perfil, o
+su herramienta rechazaría esta compilación.
 
 Sin `--menu-entry` una sesión arranca como lo hace Jugar, sin
 `MUN_MENU_ENTRY` en absoluto. Un ID que el menú del proyecto no declara se
@@ -442,12 +468,14 @@ el resumen empieza diciendo que esa no fue una sesión como las de una
 consola.
 
 La caché de un juego así (sus shaders compilados) es
-`build/sim-cache/<card id>`, que recibe como `XDG_CACHE_HOME` y se conserva
-entre ejecuciones; `--fresh` renuncia a la partida y no a la caché. Es una
-para el juego, sea cual sea su versión. Un juego tiene que funcionar sin
-ella: `--no-cache` no le da ninguna, y tampoco la hay si la carpeta no se
-puede usar, cosa que dice el resumen. En el registro, `cache` dice si la
-hubo.
+`build/sim-cache/ID@EDITION`, que recibe como `XDG_CACHE_HOME` y se conserva
+entre ejecuciones de la misma compilación, también con `--as-official`;
+`--fresh` renuncia a la partida y no a la caché. Una compilación que cambió
+empieza con una vacía. Un juego tiene que funcionar sin ella: `--no-cache`
+no le da ninguna, y tampoco la hay si la carpeta no se puede usar, cosa que
+dice el resumen. En el registro, `cache` dice si la hubo. Cualquier carpeta
+de `build/sim-cache/` se puede borrar en todo momento, incluida la que un
+`mdk` anterior nombraba solo con el ID.
 
 Sin `--language` una sesión no le dice al juego ningún idioma, como no lo
 dice la revisión de MUN OS a la que está fijado el devkit. Con
@@ -492,9 +520,11 @@ if (mark != NULL)
     fclose(mark);
 ```
 
-Las líneas que imprime un juego de Godot llegan a la terminal cuando la
-sesión termina, no cuando se imprimen; las del ejemplo en C llegan al
-momento.
+Godot guarda las líneas que imprime un juego y las escribe cuando termina,
+salvo que el proyecto active `application/run/flush_stdout_on_print`: un
+juego al que se fuerza a cerrar, o que falla, las pierde, y lo que dijo
+falta justo cuando hace falta. Los dos ejemplos de Godot lo activan, así que
+sus líneas llegan según se imprimen, como las del ejemplo en C.
 
 El registro separa lo que vio el simulador de lo que dijo el juego.
 `stages` son los pasos que da el propio simulador, en segundos desde el
@@ -515,10 +545,15 @@ distingue: el simulador compila ese módulo desde la copia de MUN OS en uso y
 lo carga en su propio servidor de pantalla. Entonces el registro tiene el
 tamaño de la imagen y cuándo se presentó (`game_seconds`, desde el arranque
 del juego), un juego que no muestra ninguna en 120 s se termina con
-`stop.reason` `no_image` y estado 4 (`E-SIM-NO-IMAGE`), y `console_reason`
-es la razón que una consola daría del final de esa sesión, aparte de cómo
-terminó el proceso del juego. Ese servidor no tiene pantalla: dice que llegó
-una imagen, no cuánto tarda una consola en mostrarla. `notes` son los códigos con que la consola diría qué fue de los guardados
+`stop.reason` `no_image` y estado 4 (`E-SIM-NO-IMAGE`). Ese servidor no
+tiene pantalla: dice que llegó una imagen, no cuánto tarda una consola en
+mostrarla. `console_reason` es, en todos los perfiles, la razón que una
+consola daría del final de la sesión, aparte de cómo terminó el proceso del
+juego: uno que pierde la pantalla y después falla es `display_lost`, con el
+fallo en `result`. Es `null` cuando una consola lo decide por algo que el
+simulador no ve: un juego de `linux-arm64-gl-v0` al que se detiene es
+`closed_by_player` si su primera imagen ya había salido, y `cancelled` si
+no. `notes` son los códigos con que la consola diría qué fue de los guardados
 (`docs/saves.md` de MUN OS, "What the player is told"), decididos por el
 último guardado que pidió el juego, en el orden en que lo pidió: `saved`,
 `not_saved`, `save_unconfirmed`, `saved_earlier`, `no_save_asked`,

@@ -30,7 +30,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import __version__, checks, container, dirsaves, engines, frontdisplay, frontpanel, interrupt, menu, new, osrepo, pack, project, sim
+from . import __version__, checks, container, dirsaves, edition, engines, frontdisplay, frontpanel, interrupt, menu, new, osrepo, pack, project, sim
 from .errors import MdkError
 
 
@@ -210,7 +210,7 @@ def _sim_arguments(args) -> List[str]:
     """The simulator's own options, to repeat inside the environment."""
     passed: List[str] = []
     for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot", "menu_entry",
-                 "front_display", "front_display_state", "language"):
+                 "front_display", "front_display_state", "language", "lose_display"):
         value = getattr(args, name)
         if value is not None:
             passed += ["--" + name.replace("_", "-"), str(value)]
@@ -220,7 +220,7 @@ def _sim_arguments(args) -> List[str]:
         passed += ["--env", value]
     for value in args.lab_env or []:
         passed += ["--lab-env", value]
-    for flag in ("console_env", "json", "fresh", "hold_saves", "libraries", "lose_display", "no_cache"):
+    for flag in ("console_env", "json", "fresh", "hold_saves", "libraries", "no_cache", "as_official"):
         if getattr(args, flag):
             passed.append("--" + flag.replace("_", "-"))
     return passed
@@ -258,8 +258,11 @@ def cmd_sim(args) -> int:
     mun_card = osrepo.mun_card(mun_os)
     # A declaration of directory saves chooses the kind of session by itself; one a console would not
     # accept is refused here, before anything of the card is read.
+    declared = dirsaves.declared(found.saves, mun_card)
+    # A console keeps a game's save and its cache by the edition of what it opens: so does the simulator.
+    build = edition.of_build(found, mun_os)
     card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], mun_card.saves,
-                       declared=dirsaves.declared(found.saves, mun_card))
+                       declared=declared, edition=build, official=args.as_official)
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
     shown = sim.Display(mode=args.display, lose=args.lose_display,
                         screenshot=(found.directory / args.screenshot) if args.screenshot else None)
@@ -273,7 +276,7 @@ def cmd_sim(args) -> int:
                         panel_pictures=(found.directory / args.front_display) if args.front_display else None,
                         panel_within=found.directory, mun_os=mun_os, language=language,
                         # Beside the card's folder, never in it: --fresh gives up the saves, not the cache.
-                        cache=None if args.no_cache else found.output / "sim-cache" / found.card["id"])
+                        cache=None if args.no_cache else found.output / "sim-cache" / build.folder(found.card["id"]))
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     # --fresh is the simulator's to carry out, once nothing else can refuse the session.
@@ -372,22 +375,30 @@ def parser() -> argparse.ArgumentParser:
                    help="for a profile with a display server: write the server's own picture of the screen to FILE "
                         "(a PNG, in the project's folder) once the game says it is ready; a picture not taken leaves "
                         "FILE as it was and ends the run with status 4")
-    p.add_argument("--lose-display", action="store_true",
-                   help="for a profile with a display server: stop the server once the game says it is ready, to see "
+    p.add_argument("--lose-display", nargs="?", const="ready", choices=sim.LOSE_WHEN, metavar="WHEN",
+                   help="for a profile with a display server: stop the server once the game says it is ready (ready, "
+                        "without a WHEN), or as soon as the game has started, while it loads (start), to see "
                         "what the game does. Never status 0: 3 if the game then fails or must be killed, 4 if it "
                         "ends well, including when the game or display server ended before the test ran")
     p.add_argument("--libraries", action="store_true",
                    help="list what the game loads while it runs, and say which of it the profile does not promise")
     p.add_argument("--no-cache", action="store_true",
                    help="for a profile with a display server: give the game no cache this time, as a console that has "
-                        "none to give; without it the game's cache is build/sim-cache/<card id>, kept between runs")
+                        "none to give; without it the game's cache is build/sim-cache/<card id>@<edition>, kept between runs "
+                        "of the same build")
     p.add_argument("--lab-env", action="append", metavar="NAME=VALUE",
                    help="for a trial that is not a console's session: set a variable of the display server, the "
                         "graphics driver, the loader or the cache, which --env refuses; the record and what is told "
                         "of it say so")
     p.add_argument("--console-env", action="store_true",
                    help="also set the profile's device hints as a console does (KMS, ALSA)")
-    p.add_argument("--fresh", action="store_true", help="start from a card with no save; the earlier save is given up once the game has started")
+    p.add_argument("--fresh", action="store_true",
+                   help="start with no save; the one this session would have found is given up once the game has started, "
+                        "and no other build's")
+    p.add_argument("--as-official", action="store_true",
+                   help="keep the save as a console keeps an official title's: one for every edition of the game, so that "
+                        "a rebuilt game goes on with it. Without it the save is the build's own, as a console keeps that "
+                        "of any other game: a rebuilt game starts with none, and the earlier build's stays with it")
     p.add_argument("--json", action="store_true", help="print the session record as JSON: the one value on standard output")
     return top
 

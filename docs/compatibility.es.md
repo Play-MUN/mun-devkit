@@ -59,7 +59,7 @@ aquí puede mostrar.
 | Contrato | Igual | En parte | Hace falta una consola |
 | --- | --- | --- | --- |
 | El paquete `NAME.mun`: su formato y su validación | Todo: lo hace, lo relee y lo juzga la herramienta de MUN OS | — | — |
-| Identidad, edición y versión | El ID, la regla de la versión y la edición, que es la que da una consola | El simulador guarda las partidas por ID; la biblioteca de una consola, por edición | — |
+| Identidad, edición y versión | El ID, la regla de la versión y la edición, que es la que da una consola. El simulador guarda las partidas y las cachés por edición, como la biblioteca de una consola | La partida única de un título oficial para todas sus ediciones, solo cuando se pide (`--as-official`) | — |
 | Tamaño y límites del contenido | El tamaño automático; la profundidad, las entradas y las rutas del contenido | Una sesión no rechaza una escritura en el contenido | — |
 | Guardados a través de la sesión | La petición, sus límites, las respuestas y sus códigos, el archivo escrito | Una tarjeta lenta, llena o ausente solo si se pide (`--save-delay`, `--fail`). `--fail save_timeout` responde enseguida y siempre deja la partida en la tarjeta; una consola responde a los 20 s, y la partida puede estar o no | Un corte de corriente, un almacenamiento retirado |
 | Guardados por directorio | La declaración, qué archivos se toman o se dejan fuera y por qué, el tamaño, la restauración | Una sola captura, al final; una consola las hace también durante la partida | Lo mismo |

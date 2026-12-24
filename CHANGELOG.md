@@ -408,8 +408,33 @@ with its first release.
 - A profile with a display server gets one (Weston, with no screen), and
   `--screenshot FILE` writes the server's own picture once the game says it
   is ready.
-- A game of a profile with a display server has a cache of its own,
-  `build/sim-cache/<card id>` in `XDG_CACHE_HOME`, kept from one run to the
+- **A save and a cache for each edition, as on a console.** The simulator
+  kept one save and one cache for a game, whatever its build, and a console
+  keeps them by edition: a rebuilt game went on with the earlier build's
+  save here and started with none there. The simulator now reads the
+  edition of the build with MUN OS's own code, before there is any package,
+  and keeps `ID@EDITION` folders in `build/sim-card/saves` and
+  `build/sim-cache`. Another build starts with no save and no cache, and
+  going back finds each again. The record has the edition (`edition`), and
+  the summary names the saves a session did not use. `--fresh` gives up
+  the save of the build it runs and no other. **What an earlier `mdk` kept
+  under the ID alone is left as it was**: `--as-official`, new, goes on with
+  it, one save for every build, as a console keeps an official title's.
+- `console_reason`, the reason a console would give for the end of a
+  session, is in the record of every profile, and `null` where it depends
+  on a picture the simulator does not see. A game that ends by itself after
+  its display was lost is `display_lost`, as on a console, whatever signal
+  it ended by.
+- `--lose-display start` takes the display server away while the game loads.
+  With either form a game has 2 s to end in its own way before it is
+  stopped, as long as a console may take to notice.
+- The Godot samples set `application/run/flush_stdout_on_print`: what a game
+  prints is no longer lost when it is killed or crashes. Their packs, and so
+  their editions, are others.
+- `E-SIZE` gives both sizes in bytes as well: one byte over the limit read
+  the same in MiB as the limit itself.
+- A game of a profile with a display server has a cache of its own in
+  `XDG_CACHE_HOME`, kept from one run to the
   next and through `--fresh`, which gives up the save only. Until now each
   session had one that went with it. `--no-cache` gives none, and neither
   does a folder that cannot be used: the driver is then kept from writing

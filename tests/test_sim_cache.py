@@ -3,7 +3,7 @@
 
 """The cache the simulator gives a game whose profile has a display server
 (mdk/sim.py): `XDG_CACHE_HOME`, kept between the game's sessions when the
-run names one (`mdk sim` names `build/sim-cache/<card id>`, unless --no-cache
+run names one (`mdk sim` names `build/sim-cache/ID@EDITION`, unless --no-cache
 asks for none), and never part of the card's saves. Without one the session
 is that of a console that has none to give: no cache is told, and the
 graphics driver is told to keep nothing. The game is a stand-in shell script, and so is the

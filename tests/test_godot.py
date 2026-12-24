@@ -26,7 +26,7 @@ from unittest import mock
 
 from godot3 import fingerprint
 from pictures import pixel, read_png
-from support import (HAS_MENU, LANGUAGE_KEPT, MUN_OS, ROOT, isolate_git, language_probe, language_wanted, needs,
+from support import (HAS_MENU, LANGUAGE_KEPT, MUN_OS, ROOT, isolate_git, kept_in, language_probe, language_wanted, needs,
                      refused_for_its_menu)
 
 from mdk import checks, container, new, presentation, sim
@@ -73,7 +73,7 @@ class GodotProbe(unittest.TestCase):
         (self.project / "mun-project.toml").write_text(PROJECT)
         (self.project / "run.sh").write_text(RUN)
         (self.project / "run.sh").chmod(0o755)
-        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+        self.save, self.cache = kept_in(self.project)
 
     def session(self, script, *options):
         command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
@@ -346,7 +346,7 @@ class GodotCard(unittest.TestCase):
 
     def setUp(self):
         isolate_git(self)
-        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+        self.save, self.cache = kept_in(self.project)
         shutil.rmtree(self.save, True)
 
     def session(self, script, *options):
@@ -544,7 +544,7 @@ class GodotWayland(unittest.TestCase):
 
     def setUp(self):
         isolate_git(self)
-        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+        self.save, self.cache = kept_in(self.project)
 
     def session(self, script, *options):
         command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
@@ -613,9 +613,36 @@ class GodotWayland(unittest.TestCase):
             command, capture_output=True, text=True, timeout=900)
         record = json.loads(done.stdout)
         self.assertTrue(record["display"]["lost"])
-        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": True})
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "ready", "triggered": True})
         # What the engine does without its display is its own (it may end by a signal): never a success.
         self.assertEqual(done.returncode, 3 if record["result"] != "exited" or record["stop"].get("killed") else 4)
+        self.assertEqual(record["console_reason"], "display_lost")
+
+    def test_its_display_lost_while_it_loads_ends_it_by_itself_and_the_save_stays(self):
+        self.session("up up save wait quit", "--fresh")
+        held = (self.save / "save.json").read_bytes()
+        record, _ = self.session("up idle:100000", "--lose-display", "start")
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "start", "triggered": True})
+        self.assertFalse(record["first_image"]["seen"])
+        # The signal is the engine's own (README.md, "Telling the ends apart"); the reason is the console's.
+        self.assertEqual((record["result"], record["signal"], record["console_reason"]),
+                         ("crashed", "SIGSEGV", "display_lost"))
+        self.assertFalse(record["stop"]["requested"])
+        self.assertEqual((self.save / "save.json").read_bytes(), held)
+        record, log = self.session("idle:5 quit")
+        self.assertIn("restore: ok (count 2, saves 1)", log)
+
+    def test_what_it_printed_is_not_lost_when_it_is_killed(self):
+        """`application/run/flush_stdout_on_print`: the engine otherwise keeps
+        what a game prints until it ends, and a kill leaves nothing of it."""
+        run = ("cd /tmp; MUN_SIM_READY_FILE=/tmp/ready MUN_HELLO_SCRIPT='ready idle:100000' /work/build/mun-godot4"
+               " --headless --main-pack /work/build/content/game.pck > said 2>&1 & game=$!; looks=0;"
+               " until [ -e /tmp/ready ] || [ $looks -ge 600 ]; do sleep 0.1; looks=$((looks + 1)); done;"
+               " kill -KILL $game; wait $game; echo \"ended $?\"; cat /tmp/said")
+        done = container.run(["sh", "-c", run], self.project, MUN_OS, capture=True)
+        self.assertIn("ended 137", done.stdout)                     # 128 + SIGKILL, once it had said it was ready
+        self.assertIn("hello-mun-godot: not in a MUN session", done.stdout)
+        self.assertIn("hello-mun-godot: restore:", done.stdout)
 
     def test_a_loss_asked_for_that_it_quits_before_fails_the_run_and_the_same_quit_alone_does_not(self):
         # The game quits by itself before it says it is ready: nothing was taken from it.
@@ -629,7 +656,7 @@ class GodotWayland(unittest.TestCase):
                 self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))  # the game's own, kept
                 self.assertEqual((record["stop"]["requested"], record["display"]["lost"]), (False, False))
                 self.assertEqual(record["display"].get("loss"),
-                                 {"requested": True, "triggered": False} if options else None)
+                                 {"requested": True, "when": "ready", "triggered": False} if options else None)
                 self.assertEqual(done.returncode, status)
 
     def test_it_saves_and_restores_while_it_draws(self):
@@ -654,7 +681,7 @@ class GodotWayland(unittest.TestCase):
                 for path in files}
 
     def test_the_shaders_it_compiles_are_kept_in_the_game_s_cache_and_loaded_at_the_next_start(self):
-        cache = self.project / "build" / "sim-cache" / "mun.hellogodot"     # the simulator's, for this card
+        cache = self.cache
         shutil.rmtree(cache, ignore_errors=True)
         script = ("up up idle:20 ready idle:100000", "--stop-when", "ready")
         record, log = self.session(*script)

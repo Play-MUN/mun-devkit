@@ -92,7 +92,7 @@ class OnLinux(unittest.TestCase):
     def test_a_display_lost_on_request_still_ends_what_the_game_left(self):
         seen = self.case("display lost")
         self.assertEqual((seen["display"]["loss"], seen["stop"]["reason"], seen["ended"], seen["helper"]),
-                         ({"requested": True, "triggered": True}, "display_lost", GONE, None))
+                         ({"requested": True, "when": "ready", "triggered": True}, "display_lost", GONE, None))
 
 
 class Elsewhere(Scratch):

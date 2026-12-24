@@ -312,7 +312,7 @@ class Sessions(Standing):
         self.assertEqual((record["console_reason"], record["result"], record["exit_code"]), ("failed", "failed", 5))
         self.assertTrue(record["first_image"]["seen"])  # one shown just before the end was shown
         body = "signal.signal(signal.SIGTERM, lambda *_: sys.exit(9))\npicture()\nsay_ready()\nwait_for_ever()\n"
-        record = self.play(body, display=sim.Display(lose=True))
+        record = self.play(body, display=sim.Display(lose="ready"))
         self.assertEqual(
             (record["console_reason"], record["result"], record["exit_code"]), ("display_lost", "failed", 9)
         )
@@ -326,8 +326,10 @@ class Sessions(Standing):
             (self.scratch / "weston").write_text(SERVER.format(python=sys.executable, socket=display.SOCKET))
             _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", sim.StopPolicy(when="ready"))
         record = outcome["record"]
-        self.assertEqual(record["first_image"], {"seen": False, "why": why})
-        self.assertNotIn("console_reason", record)
+        self.assertEqual(record["first_image"], {"seen": False, "watched": False, "why": why})
+        # Closed or cancelled is a matter of a picture no one looked for: not guessed, and said.
+        self.assertIsNone(record["console_reason"])
+        self.assertIn("closed_by_player, or cancelled", sim.describe(record))
         self.assertEqual((record["stop"]["reason"], sim.status(record)), ("stop", 0))
         self.assertIn(f"first picture: not observed: {why}", sim.describe(record))
 

@@ -78,10 +78,17 @@ class Godot3Probe(Sessions):
     """The stock build of the engine, started on the probe's folder: a
     development stand-in for a packed game."""
 
-    def session(self, script, *options, build="debug", menu=""):
+    def setUp(self):
+        super().setUp()
+        self.describe("debug", "")
+
+    def describe(self, build, menu):
         (self.project / "mun-project.toml").write_text(PROJECT + 'entry = "run.sh"\n' + menu)
         (self.project / "run.sh").write_text(RUN.format(release=PIN["frt"], file=ENGINES[build].name))
         (self.project / "run.sh").chmod(0o755)
+
+    def session(self, script, *options, build="debug", menu=""):
+        self.describe(build, menu)
         return self.simulate("--env", f"MUN_HELLO_SCRIPT={script}", *options)
 
     def test_the_engine_build_is_the_pinned_one_and_the_session_s_facts_reach_gdscript(self):

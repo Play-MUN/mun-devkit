@@ -69,6 +69,12 @@ __all__ = [
 ]
 
 STOP_GRACE = ended.STOP_GRACE            # seconds between SIGTERM and SIGKILL (docs/runtime.md)
+# How often a console's launcher looks at the display server of a running game, in seconds (its session_display.py).
+# A game that loses its display has up to that long to end in its own way before it is asked to: here it is always
+# given all of it, so that a run shows what the game does by itself.
+DISPLAY_LOOK = 2.0
+# When --lose-display takes the display server away: once the game says it is ready, or as soon as it has started.
+LOSE_WHEN = ("ready", "start")
 
 
 # What a session can be stopped at (`mdk sim --stop-when`): a state of its
@@ -172,7 +178,7 @@ class Display:
     """What a run asks of the game's display."""
     mode: Optional[str] = "1920x1080"   # MUN_DISPLAY_MODE, and the size of the display server's one output
     screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
-    lose: bool = False                  # stop the display server once the game says it is ready: what does it do?
+    lose: Optional[str] = None          # stop the display server at that moment (LOSE_WHEN): what does the game do?
 
 
 @dataclass(frozen=True)
@@ -264,6 +270,14 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     return session.record
 
 
+def _edition_of(card: SimCard) -> Dict[str, Any]:
+    """What the record says of the build's edition, and of the saves this
+    game has here under others."""
+    told = card.edition
+    return {"digest": told.digest, **({"why": told.why} if told.digest is None else {}),
+            "save_kept_by": card.kept_by, "other_saves": card.others()}
+
+
 @dataclass(frozen=True)
 class _Plan:
     """What a session may be, found by _judge before anything is touched."""
@@ -291,6 +305,9 @@ def _judge(card: SimCard, launch: Launch, policy: StopPolicy, faults: SaveFaults
         raise MdkError("E-ENTRY", f"The entry {entry} does not exist.", "Build the project first (`mdk build`).")
     if session_of["display"] == "wayland":
         refuse_display_variables(launch.extra_env or {})
+    if launch.display.lose not in (None, *LOSE_WHEN):
+        raise MdkError("E-ARGUMENT", f"Unknown moment to lose the display at: {launch.display.lose!r}.",
+                       "Known: " + ", ".join(LOSE_WHEN) + ".")
     if launch.display.lose and session_of["display"] != "wayland":
         raise MdkError("E-SIM-DISPLAY", f"The profile {profile} has no display server to lose.",
                        "--lose-display is for a profile whose games draw through one.")
@@ -321,7 +338,7 @@ class _Session:
         self.work.mkdir(mode=0o700)                 # as a console's: the game's alone
         self.ready = self.dest / "ready"
         self.record: Dict[str, Any] = {"session": self.name, "profile": launch.profile, "card": card.info["id"],
-                                       "menu_entry": launch.menu_entry,
+                                       "edition": _edition_of(card), "menu_entry": launch.menu_entry,
                                        "language": launch.language.code if launch.language else None}
         if launch.lab_env:
             self.record["laboratory"] = {"environment": dict(launch.lab_env)}
@@ -331,12 +348,14 @@ class _Session:
         self.started = self.begun                   # the game's start, once run() has started it
         self.stages: Dict[str, float] = {}
         self.record.update(stages=self.stages, ready=None,
-                           first_image={"seen": False, "why": FIRST_IMAGE_UNSEEN.get(self.session_of["display"], "")})
+                           first_image={"seen": False, "watched": False,
+                                        "why": FIRST_IMAGE_UNSEEN.get(self.session_of["display"], "")})
         self.gate: Optional[SaveGate] = None
         self.panel: Optional[frontpanel.Panel] = None
         self.compositor: Optional["display_server.Compositor"] = None
         self.told = False                                       # the console's module is in it: a first picture is told
         self.picture: Optional[presentation.FirstImage] = None  # and is waited for, once the game has started
+        self.lost_at: Optional[float] = None                    # when the display server was found gone, the game running
         self.process: Optional["subprocess.Popen[bytes]"] = None
         self.earlier: Optional[Path] = None                     # what the card held, while it can still be given back
         self.kept: Optional[dirsaves.DirectorySaves] = None     # the directory saves of a card that declares them
@@ -364,7 +383,7 @@ class _Session:
             try:
                 self.earlier = self.card.set_aside(self.name)
             except OSError as exc:
-                raise MdkError("E-SIM-FRESH", f"The save in {self.card.root} could not be set aside to start from "
+                raise MdkError("E-SIM-FRESH", f"The save in {self.card.directory} could not be set aside to start from "
                                f"none: {exc.strerror or exc}.", "It was left as it was. Check that the folder that "
                                "holds it can be written to, or run without --fresh to go on from that save.")
         environment = self._environment(self._facts())
@@ -550,6 +569,8 @@ class _Session:
         self.reached("running")
         if self.told and self.compositor is not None:
             self.picture = presentation.FirstImage(self.started, self.compositor.first_image)
+        if self.compositor is not None and self.launch.display.lose == "start":
+            self._lose()
         if self.earlier is not None:                # the session has begun: the earlier save is given up
             shutil.rmtree(self.earlier, ignore_errors=True)
         return self._wait(process, policy, self._when_ready())
@@ -562,8 +583,8 @@ class _Session:
         shot: Optional[Callable[[], Any]] = None
         if compositor is not None and launch.display.screenshot is not None:
             shot = functools.partial(_take_picture, compositor, Path(launch.display.screenshot), self.taken)
-        if compositor is not None and launch.display.lose:
-            shot = functools.partial(_then, shot, functools.partial(_lose, compositor, self.taken))
+        if launch.display.lose == "ready":
+            shot = functools.partial(_then, shot, self._lose)
 
         def when_ready() -> None:
             self.record["ready"] = round(time.monotonic() - self.begun, 3)
@@ -572,6 +593,14 @@ class _Session:
             if self.panel is not None and self.panel.state == "lost":
                 self.panel.lose()
         return when_ready
+
+    def _lose(self) -> None:
+        """Stop the display server under the running game because the run
+        asked for it, and note it: `triggered` in the record only when the
+        server was still there to stop."""
+        if self.compositor is not None:
+            self.taken["lost_on_request"] = self.compositor.stop()
+            self.lost_at = time.monotonic()
 
     def _wait(self, process: "subprocess.Popen[bytes]", policy: StopPolicy,
               when_ready: Optional[Callable[[], Any]]) -> Dict[str, Any]:
@@ -582,9 +611,11 @@ class _Session:
         comes without what the word asks for, whenever in a round it came.
 
         A session's display server is watched while the game runs. If it is
-        lost, the session is over whatever the game goes on doing: the game is
-        ended as on any stop, with the reason "display_lost", and never waited
-        for longer than the grace period. Where a first picture is told, a
+        lost, the session is over whatever the game goes on doing: one that
+        does not end by itself in the time a console takes to look
+        (DISPLAY_LOOK) is ended as on any stop, with the reason
+        "display_lost", and never waited for longer than the grace period.
+        Where a first picture is told, a
         game that shows none within the console's bound is ended with the
         reason "no_image".
 
@@ -631,8 +662,10 @@ class _Session:
         did not come in its time, then the run's own time limit."""
         if self.asked:
             return "interrupted"
-        if self.compositor is not None and not self.compositor.alive():
-            return "display_lost"
+        if self.compositor is not None and self.lost_at is None and not self.compositor.alive():
+            self.lost_at = now
+        if self.lost_at is not None:            # the session is over: nothing else ends it, only the look that finds it so
+            return "display_lost" if now >= self.lost_at + DISPLAY_LOOK else None
         if (policy.after is not None and now >= self.started + policy.after) or self.reached_state:
             return "stop"
         if self.picture is not None and self.picture.check(now) == "absent":
@@ -655,7 +688,8 @@ class _Session:
             self.gate.end_session()
         record.update(result_of(cast("subprocess.Popen[bytes]", self.process).returncode))
         if self.picture is not None:
-            self._account_picture(self.picture, stop)
+            self._account_picture(self.picture)
+        record["console_reason"] = self._console_reason(stop)
         self.reached("result")
         record["seconds"] = round(time.monotonic() - self.started, 3)
         record["stop"] = stop
@@ -676,18 +710,14 @@ class _Session:
         if launch.libraries:
             record["libraries"] = loaded.judge(loaded.read(self.dest), self.plan.record_of)
         if self.compositor is not None:
-            record["display"] = self._display(self.compositor, stop)
+            record["display"] = self._display(self.compositor)
 
-    def _account_picture(self, picture: presentation.FirstImage, stop: Dict[str, Any]) -> None:
+    def _account_picture(self, picture: presentation.FirstImage) -> None:
         """The game's first picture, looked for once more now that the game is
-        gone (one shown just before the end was shown), and the reason a
-        console would give for the end of this session. That reason is kept
-        beside how the game's process ended, and neither is made from the
-        other: a game stopped before its first picture is `cancelled` whatever
-        its process did then, and one that failed by itself is `failed`."""
+        gone: one shown just before the end was shown."""
         picture.check(time.monotonic())
         report, seen = picture.report, picture.state == "shown"
-        told: Dict[str, Any] = {"seen": seen}
+        told: Dict[str, Any] = {"seen": seen, "watched": True}
         if report is not None and report.at is not None:
             told.update(game_seconds=round(report.at - picture.since, 3), error=report.error)
         if seen and report is not None:
@@ -699,24 +729,42 @@ class _Session:
         else:
             told["why"] = "the game ended before it showed one"
         self.record["first_image"] = told
+
+    def _console_reason(self, stop: Dict[str, Any]) -> Optional[str]:
+        """The reason a console would give for the end of this session
+        (docs/runtime.md, "Session results"), for every profile. It is kept
+        beside how the game's process ended, and neither is made from the
+        other: a game stopped before its first picture is `cancelled` whatever
+        its process did then, one that failed by itself is `failed`, and one
+        whose display server fell under it lost its display (`display_lost`),
+        however it took it, by a signal of its own too.
+
+        None when a console would tell it from something this session did not
+        see: a stop is `closed_by_player` once the first picture has been
+        shown and `cancelled` before, and only the console sees the picture
+        of a game that has the display card to itself. Never `gpu_lost`: a
+        console says that from its kernel's own report."""
         reason = stop.get("reason")
         if reason in ("display_lost", "no_image"):
-            self.record["console_reason"] = reason
-        elif stop["requested"]:                         # by the run, which stands here for the player
-            self.record["console_reason"] = "closed_by_player" if picture.shown_by(self.asked_at) else "cancelled"
-        else:
-            self.record["console_reason"] = self.record["result"]
+            return reason
+        if not stop["requested"]:
+            return "display_lost" if self.lost_at is not None else self.record["result"]
+        # A stop by the run, which stands here for the player.
+        if self.picture is not None:
+            return "closed_by_player" if self.picture.shown_by(self.asked_at) else "cancelled"
+        # A framebuffer game's first picture is told by nothing, on a console either: stopping it is closing it.
+        return "closed_by_player" if self.session_of["display"] == "framebuffer" else None
 
-    def _display(self, compositor: "display_server.Compositor", stop: Dict[str, Any]) -> Dict[str, Any]:
+    def _display(self, compositor: "display_server.Compositor") -> Dict[str, Any]:
         """The display server's part of the record."""
         asked = self.launch.display
         # Lost: gone while the game ran (the session was then ended), or found gone at its end.
         shown: Dict[str, Any] = {"server": "weston, headless", "mode": asked.mode or "1920x1080",
-                                 "lost": stop.get("reason") == "display_lost" or not compositor.alive()}
+                                 "lost": self.lost_at is not None or not compositor.alive()}
         if asked.lose:
             # Asked for and done are two things: a game that ends before it
             # says it is ready leaves the loss asked for and never tried.
-            shown["loss"] = {"requested": True, "triggered": bool(self.taken.get("lost_on_request"))}
+            shown["loss"] = {"requested": True, "when": asked.lose, "triggered": bool(self.taken.get("lost_on_request"))}
         if asked.screenshot is not None:
             # Asked for by name: it is there, whole and new, or the record says why it is not.
             failed = self.taken["failed"] if self.taken.get("asked") else "the game ended before it said it was ready"
@@ -871,11 +919,6 @@ def _silent_sound(dest: Path, record: Dict[str, Any]) -> Dict[str, str]:
     runtime.mkdir(mode=0o700)
     record["sound"] = {"device": "silent", "reason": "no sound card on this computer"}
     return {"ALSA_CONFIG_PATH": str(dest / "asound.conf"), "ALSOFT_DRIVERS": "alsa", "XDG_RUNTIME_DIR": str(runtime)}
-
-
-def _lose(server: "display_server.Compositor", taken: Dict[str, Any]) -> None:
-    """Stop the display server because the run asked for it, and say so."""
-    taken["lost_on_request"] = server.stop()
 
 
 def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None:

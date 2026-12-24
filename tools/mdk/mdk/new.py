@@ -46,7 +46,9 @@ the devkit this project builds with (`{devkit}` from here).
 
 Day to day it is `build`, `check` and `sim` without `--fresh`: the simulated
 save storage in `build/sim-card` keeps the save from one session to the next, and
-`--fresh` empties it to start again.{own}
+`--fresh` starts again. The save is the build's: once the game changes, the next
+build starts with none, as on a console. `--as-official` keeps one save for every
+build.{own}
 """
 
 

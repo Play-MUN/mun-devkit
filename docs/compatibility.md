@@ -58,7 +58,7 @@ console* is what nothing here can show.
 | Contract | The same | In part | Needs a console |
 | --- | --- | --- | --- |
 | The package `NAME.mun`: its format and validation | All of it: MUN OS's tool makes it, reads it back and judges it | — | — |
-| Identity, edition and version | The ID, the version's rule and the edition, which is the one a console gives | The simulator keeps saves by ID, a console's library by edition | — |
+| Identity, edition and version | The ID, the version's rule and the edition, which is the one a console gives. The simulator keeps saves and caches by edition, as a console's library does | An official title's one save for all its editions only when asked for (`--as-official`) | — |
 | Size and content bounds | The automatic size, the content's depth, entries and paths | A session does not refuse a write to the content | — |
 | Saves through the session | The request, its bounds, the answers and their codes, the file written | A slow, full or missing card only when asked for (`--save-delay`, `--fail`). `--fail save_timeout` answers at once and always leaves the save on the card; a console answers after 20 s, and the save may be there or not | A power cut, storage taken out |
 | Directory saves | The declaration, which files are taken or left out and why, the size, the restore | One capture, at the end; a console also takes them during play | The same |

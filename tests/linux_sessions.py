@@ -88,7 +88,7 @@ CASES = {
     "forced": ({"helper": "stubborn", "ignore_term": True, "ready": True}, {"when": "ready"}),
     "display": ({"helper": "late", "display": True}, {"profile": "linux-arm64-wayland-v0"}),
     "display lost": ({"helper": "late", "ready": True},
-                     {"profile": "linux-arm64-wayland-v0", "lose_display": True}),
+                     {"profile": "linux-arm64-wayland-v0", "lose_display": "ready"}),
 }
 
 
@@ -113,7 +113,7 @@ def run(name: str, play: dict, asked: dict, saves) -> dict:
         card = sim.SimCard(root / "card", "mun.test", "1.0.0", saves)
         launch = sim.Launch(game, asked.get("profile", "linux-arm64-v0"), root=root, game_output=subprocess.DEVNULL,
                             extra_env={"PLAY": json.dumps(play), "OUT": str(out), "HELPER": str(helper)},
-                            display=sim.Display(lose=asked.get("lose_display", False)))
+                            display=sim.Display(lose=asked.get("lose_display")))
         record = sim.simulate(card, launch, sim.StopPolicy(when=asked.get("when"), timeout=60.0),
                               sim.SaveFaults(hold=asked.get("hold", False)), log=lambda line: None)
         # Read at once, before anything else can happen: what is there when the simulator has returned.

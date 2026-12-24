@@ -276,6 +276,30 @@ ends, so a status the game then ends with does not replace it (MUN OS's
 the MUN OS revision the devkit is checked against, and not yet seen on a
 console.
 
+A game that loses its display ends by a signal of the engine's own: 5
+(`SIGTRAP`) while it draws, and 11 (`SIGSEGV`) while it loads, when it
+finds no Wayland display and tries X11, which a console does not have.
+`mdk sim --lose-display` shows the first and `--lose-display start` the
+second. `console_reason` is `display_lost` for both, and neither signal
+says anything of the GPU. The last save the game was told of is on the
+card either way.
+
+### What the game prints
+
+Godot keeps what `print()` writes and gives it to the system when the game
+ends. A game that is killed, or that crashes, loses all of it; errors and
+warnings go out at once. Set `application/run/flush_stdout_on_print` in
+`project.godot`, as the sample does:
+
+```ini
+[application]
+
+run/flush_stdout_on_print=true
+```
+
+An export leaves it off. Every `print()` then goes out as it is made,
+which is a cost only for a game that prints in every frame.
+
 ## The front display
 
 A game that declares the console's front display (`[front_display]` in
@@ -361,9 +385,10 @@ The simulator gives the session a display server of its own, as a console
 would, and the second line leaves the server's picture of the screen in
 `build/screen.png`.
 
-It also gives the game a cache of its own, `build/sim-cache/<card id>`,
-kept from one run to the next: the second run loads the shaders the first
-compiled. `--fresh` gives up the save and keeps the cache; remove the
+It also gives the game a cache of its own, `build/sim-cache/ID@EDITION`,
+kept from one run of a build to the next: the second run loads the shaders
+the first compiled. A build that changed is another edition and compiles
+its own. `--fresh` gives up the save and keeps the cache; remove the
 folder to start with an empty one, or run with `--no-cache` to give the game
 none, as a console may. If that folder cannot be used (a file in its place
 or in the place of a folder above it, or a folder you cannot write to), the

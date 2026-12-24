@@ -110,13 +110,32 @@ def _whose_end(record: Dict[str, Any]) -> str:
     return ": that status came after the stop it was asked for, not by itself"
 
 
-def _first_image(record: Dict[str, Any]) -> List[str]:
-    """What is told of the first picture of a game that draws through a
-    display server, of the reason a console would give for the end of its
-    session, and of a cache it did not have."""
-    if "display" not in record:
+def _edition(record: Dict[str, Any], by_itself: bool) -> List[str]:
+    """What is told of the build's edition, by which its save is kept, and,
+    when the session found no save (`by_itself`), of the ones this game has
+    under others: a build made again starts without them."""
+    told = record.get("edition")
+    if told is None:
         return []
-    told, lines = record["first_image"], []
+    named = f"edition {told['digest']}" if told["digest"] else f"edition: not known here ({told['why']})"
+    if told["save_kept_by"] == "edition":
+        lines = [f"  {named}: its save is its own, and another build is another edition"]
+    else:
+        lines = [f"  {named}: the save is kept by the game's ID, one for all its builds"]
+    if by_itself and told["other_saves"]:
+        lines.append(f"  this game has a save here that this session did not use: {', '.join(told['other_saves'])} "
+                     "(build/sim-card/saves). A console starts a rebuilt game without the earlier build's save, unless "
+                     "both are official; --as-official keeps one for all, in the folder with the ID alone")
+    return lines
+
+
+def _first_image(record: Dict[str, Any]) -> List[str]:
+    """What is told of the game's first picture, of the reason a console
+    would give for the end of its session, and of a cache it did not have."""
+    told = record.get("first_image")
+    lines: List[str] = []
+    if told is None:
+        return lines
     if told["seen"]:
         when = (f"{told['game_seconds']} s after the game started" if "game_seconds" in told
                 else "at a time the display server could not tell")
@@ -126,10 +145,11 @@ def _first_image(record: Dict[str, Any]) -> List[str]:
         lines.append(f"  E-SIM-NO-IMAGE the game showed no picture: {told['why']}, and the session was ended as a console "
                      "ends it")
     else:
-        lines.append(f"  first picture: {'none' if 'console_reason' in record else 'not observed'}: {told['why']}")
-    if "console_reason" in record:
-        lines.append(f"  the reason a console would give for this end: {record['console_reason']}")
-    if not record["cache"]["given"]:
+        lines.append(f"  first picture: {'none' if told['watched'] else 'not observed'}: {told['why']}")
+    lines.append("  the reason a console would give for this end: "
+                 + (record["console_reason"] or "closed_by_player, or cancelled had its first picture not come yet, which "
+                    "was not observed here"))
+    if not record.get("cache", {"given": True})["given"]:
         lines.append(f"  cache: none this session ({record['cache']['why']}); what the game compiled is not kept")
     return lines
 
@@ -161,8 +181,9 @@ def describe(record: Dict[str, Any]) -> str:
     good = sum(1 for save in saves if save["ok"])
     silent = sum(1 for save in saves if save.get("code") == SAVE_TIMEOUT)
     refused = [save["code"] for save in saves if not save["ok"] and save["code"] != SAVE_TIMEOUT]
+    nothing = by_directory["restore"]["state"] == "none" if by_directory else not restore.get("present")
     lines = [f"session {record['session']}: {restored}",
-             f"  game {ending} after {record['seconds']} s{_whose_end(record)}"]
+             f"  game {ending} after {record['seconds']} s{_whose_end(record)}", *_edition(record, nothing)]
     if record.get("laboratory"):
         set_by_hand = ", ".join(f"{name}={value}" for name, value in record["laboratory"]["environment"].items())
         lines.insert(0, f"LABORATORY session, not one a console gives (--lab-env): {set_by_hand}")
@@ -197,8 +218,9 @@ def describe(record: Dict[str, Any]) -> str:
     shown = record.get("display")
     asked = (shown or {}).get("loss")
     if asked and asked["triggered"]:
-        lines.append("  display server: stopped once the game was ready, as asked (--lose-display); what the game did "
-                     "then is above")
+        lines.append("  display server: stopped " + ("once the game was ready" if asked["when"] == "ready" else
+                                                     "as soon as the game had started")
+                     + ", as asked (--lose-display); what the game did then is above")
     elif shown and shown["lost"]:
         lines.append("  E-SIM-DISPLAY-LOST the session's display server was lost while the game ran, and the session "
                      "was ended: this run says nothing good about the game, whatever its own exit")

@@ -18,13 +18,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import HAS_MENU, ROOT, SAMPLE, isolate_git, needs, refused_for_its_menu
+from support import HAS_MENU, MUN_OS, ROOT, SAMPLE, isolate_git, kept_in, needs, refused_for_its_menu
 
-from mdk import container
+from mdk import container, osrepo
 from mdk.errors import MdkError
 
 ENTRY = SAMPLE / "build" / "hello-mun"
-SAVE = SAMPLE / "build" / "sim-card" / "saves" / "mun.hello"
+SAVE, _ = kept_in(SAMPLE)
 
 
 def environment_ready() -> str:
@@ -76,15 +76,40 @@ class Sample(unittest.TestCase):
         self.assertEqual(json.loads((SAVE / "save.json").read_text())["payload"], {"count": 4, "saves": 2})
         self.assertEqual(json.loads((SAVE / "save.json.prev").read_text())["payload"], {"count": 3, "saves": 1})
 
-    def test_it_is_told_which_option_of_its_menu_started_it(self):
-        # The sample's own file offers no option (its [menu.*] is commented out); a copy of it offers one, in the
-        # devkit's folder, which the environment reaches.
-        project = Path(tempfile.mkdtemp(prefix="menu-", dir=str(ROOT / ".local")))
+    def copied(self, prefix) -> Path:
+        """The sample's description and build in a folder the environment reaches, to be changed."""
+        project = Path(tempfile.mkdtemp(prefix=prefix, dir=str(ROOT / ".local")))
         self.addCleanup(shutil.rmtree, project, True)
         shutil.copy(SAMPLE / "mun-project.toml", project)
         (project / "build").mkdir()
         shutil.copy(ENTRY, project / "build")
         shutil.copytree(SAMPLE / "build" / "content", project / "build" / "content")
+        return project
+
+    def test_another_version_starts_with_no_save_and_the_first_one_finds_its_own_again(self):
+        """As on a console, where a game's save is its edition's: through the
+        whole command, in the environment, where the edition is read again."""
+        project = self.copied("edition-")
+        settings = project / "mun-project.toml"
+        first = settings.read_text(encoding="utf-8")
+        if not osrepo.tells_editions(MUN_OS):
+            self.assertEqual(kept_in(project)[0].name, "mun.hello")         # by its ID alone, as that MUN OS names it
+            return
+        self.session("up up up save wait quit", project=project)
+        settings.write_text(first.replace('version = "0.1.0"', 'version = "0.1.1"'), encoding="utf-8")
+        record, log = self.session("up save wait quit", project=project)
+        self.assertIn("version 0.1.1", log)
+        self.assertIn("restore: no_save", log)
+        self.assertEqual((record["edition"]["save_kept_by"], len(record["edition"]["other_saves"])), ("edition", 1))
+        settings.write_text(first, encoding="utf-8")
+        record, log = self.session("quit", project=project)
+        self.assertIn("restore: ok (count 3, saves 1)", log)
+        self.assertEqual(kept_in(project)[0].name, f"mun.hello@{record['edition']['digest']}")
+
+    def test_it_is_told_which_option_of_its_menu_started_it(self):
+        # The sample's own file offers no option (its [menu.*] is commented out); a copy of it offers one, in the
+        # devkit's folder, which the environment reaches.
+        project = self.copied("menu-")
         with (project / "mun-project.toml").open("a", encoding="utf-8") as settings:
             settings.write('\n[menu.gallery]\nlabel = "Gallery"\nicon = "gallery"\n')
         if not HAS_MENU:

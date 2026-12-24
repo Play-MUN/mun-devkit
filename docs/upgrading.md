@@ -130,11 +130,14 @@ makefile's step that takes it, `build.sh --verify`, not by that warning.
 ```sh
 ../mdk build
 ../mdk check
-../mdk sim --container
+../mdk sim --container --as-official
 ```
 
-Without `--fresh` the simulator hands the game the save the earlier
-revision left in `build/sim-card`, which is the thing to see.
+What changed in the build makes it another edition, and the simulator, as a
+console, starts it with no save. `--as-official` hands it the save all the
+game's builds share, the folder of `build/sim-card/saves` named with the
+game's ID alone, where an `mdk` from before editions kept every save. That
+the new build reads it is the thing to see.
 
 - **A C game is compiled again by itself** when the client or the
   hardening options changed: its makefile depends on them.
@@ -316,7 +319,10 @@ Then the game:
 ../mdk pack
 ```
 
-- **The simulated save** still belongs to the newer revision. To
+- **The simulated save** of the earlier build is still there under its own
+  edition, and going back finds it. The one all builds share
+  (`--as-official`, and every save of an `mdk` from before editions) still
+  belongs to the newer revision if you played it with that option. To
   restore the earlier one, stop the simulator. If both save folders
   exist, this block prepares the copy from step 1 and keeps the
   current save in `current` under the path it prints.
