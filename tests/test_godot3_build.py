@@ -168,7 +168,7 @@ class Godot3Card(Sessions):
     def test_it_starts_the_pack_in_the_content_and_saves_from_gdscript(self):
         for build in ("debug", "release"):
             with self.subTest(build=build):
-                shutil.rmtree(self.save, True)
+                shutil.rmtree(self.project / "build" / "sim-card", True)
                 record, log = self.session("up up up save wait quit", build=build)
                 self.assertIn(f"engine {PIN['godot']} (mun)", log)
                 self.assertIn("in a MUN session; card mun.hellogodotthree, version 0.1.0, profile linux-arm64-gl-v0", log)
@@ -283,7 +283,9 @@ class Godot3Card(Sessions):
         content = self.project / "build" / "content"
         (content / "game.pck").rename(content / "real.pck")
         (content / "game.pck").symlink_to("real.pck")
-        record, log = self.session("quit", build="release")
+        # MUN OS's card tool makes no package of a content with a link, so this build has no edition to keep a
+        # save by, and is run with the one by the ID: what is under test is the engine, should it meet one.
+        record, log = self.session("quit", "--as-official", build="release")
         self.assertIn("mun: no readable game.pck in the card's content (", log)
         self.assertNotIn("hello-mun-godot3", log)
 

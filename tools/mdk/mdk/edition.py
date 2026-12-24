@@ -22,21 +22,40 @@ from pathlib import Path
 from typing import NamedTuple, Optional
 
 from . import dirsaves, frontdisplay, menu, osrepo
+from .errors import MdkError
 from .project import Project
 
 
 class Edition(NamedTuple):
     """A build's edition, 64 hexadecimal digits, or None and why it has
-    none here."""
+    none here.
+
+    None is said of two different things. The MUN OS in use may give this
+    build no edition: its saves are kept by the ID, as that MUN OS keeps
+    them. Or it gives one that could not be read (`failed`): what is kept by
+    the ID alone is then another build's or an official title's, and never
+    stands in for this one's."""
     digest: Optional[str]
     why: str = ""
+    failed: bool = False
 
     def folder(self, card_id: str) -> str:
         """The name of the folder a game's save and its cache are kept in:
-        `ID@EDITION`, as a console names a cache; the ID alone when the
-        edition is not known. An ID holds no `@`, so no game's folder is
-        another's."""
+        `ID@EDITION`, as a console names a cache; the ID alone with a MUN OS
+        that gives no edition. An ID holds no `@`, so no game's folder is
+        another's. An edition that could not be read names none: MdkError."""
+        if self.failed:
+            raise self.refusal()
         return card_id if self.digest is None else f"{card_id}@{self.digest}"
+
+    def refusal(self) -> MdkError:
+        """What is said in place of a session whose save cannot be told from
+        the others."""
+        return MdkError("E-SIM-EDITION", "The edition of this build, by which its save and its cache are kept, could "
+                        "not be read.",
+                        "No session was run, and every save and cache is as it was. Put that right (`mdk check` "
+                        "inspects the build) and run it again. `--as-official` runs it with the save kept by the "
+                        "game's ID, one for all its builds, and no cache.", self.why)
 
 
 UNTOLD = Edition(None, "none was given")
@@ -44,9 +63,11 @@ UNTOLD = Edition(None, "none was given")
 
 def of_build(project: Project, mun_os: Path) -> Edition:
     """The edition a console would give the build as it is now. None, and
-    why, for a build MUN OS's card tool would not make a package of: that is
-    for `mdk check` and `mdk pack` to refuse, and a session can still be
-    simulated. A declaration that no console accepts raises, as everywhere."""
+    why, when the MUN OS in use gives it none; None, why and `failed` when it
+    gives one and this could not read it: MUN OS's card tool makes no package
+    of the build, or the copy it is read from could not be made or taken away
+    (no space, no permission). A declaration that no console accepts raises,
+    as everywhere."""
     if not osrepo.tells_editions(mun_os):
         return Edition(None, "the MUN OS in use gives a game no edition")
     tools = osrepo.mun_card(mun_os)
@@ -61,9 +82,9 @@ def of_build(project: Project, mun_os: Path) -> Edition:
         accent=card.get("accent"), background=card.get("background"),
         menu=tuple((option["id"], option["label"], option["icon"]) for option in menu.declared(project.menu, mun_os)),
         front_display=frontdisplay.declared(project.front_display, mun_os))
-    with tempfile.TemporaryDirectory(prefix="mdk-edition-") as private:
-        staging = Path(private)
-        try:
+    try:
+        with tempfile.TemporaryDirectory(prefix="mdk-edition-") as private:
+            staging = Path(private)
             tools.image.stage_card(
                 staging, tools.image.CardSpec(variant=variant, title=card["title"], card_id=card["id"], version=card["version"]),
                 tools.image.GameFiles(binary=project.entry, directory=project.content), art,
@@ -71,12 +92,15 @@ def of_build(project: Project, mun_os: Path) -> Edition:
             if project.shape is not None:
                 _stage_shape(tools, project, staging)
             seen = tools.validate.validate_card(tools.source.DirectorySource(staging))
-            return Edition(names.of_mount(staging, tools.validate.MANIFEST_NAMES[seen.naming], seen.root, seen.entry, seen.cover))
-        except tools.errors.CardError as refused:
-            said = refused.to_dict()
-            return Edition(None, f"MUN OS's card tool makes no package of this build: [{said.get('code')}] {said.get('message')}")
-        except OSError as exc:
-            return Edition(None, f"the build could not be read whole: {exc.strerror or exc}")
+            digest = names.of_mount(staging, tools.validate.MANIFEST_NAMES[seen.naming], seen.root, seen.entry, seen.cover)
+    except tools.errors.CardError as refused:
+        said = refused.to_dict()
+        return Edition(None, f"MUN OS's card tool makes no package of this build: [{said.get('code')}] "
+                       f"{said.get('message')}", failed=True)
+    except OSError as exc:              # the temporary folder's too, to its removal: a full disk is said, not left behind
+        return Edition(None, "the copy of the build it is read from, in this computer's temporary folder, could not be "
+                       f"made or taken away: {exc}", failed=True)
+    return Edition(digest)
 
 
 def _stage_shape(tools, project: Project, staging: Path) -> None:

@@ -444,9 +444,15 @@ nueva lee la partida de la anterior. Un `mdk` anterior guardaba todas las
 partidas en esa carpeta: lo que dejó sigue como estaba, nunca se da a una
 compilación como suyo, y `--as-official` continúa con ello.
 
-Cuando no se puede saber la edición, el resumen dice por qué y la partida se
-guarda solo por el ID: el MUN OS en uso no hace paquetes para ese perfil, o
-su herramienta rechazaría esta compilación.
+Cuando el MUN OS en uso no da edición a la compilación (no la da a ningún
+juego, o no hace paquetes para ese perfil), la partida se guarda solo por el
+ID y el resumen dice por qué. Cuando sí la da y no se puede leer, `mdk sim`
+no ejecuta ninguna sesión (`E-SIM-EDITION`): la herramienta de MUN OS
+rechazaría esta compilación, o no se pudo hacer una copia de ella en la
+carpeta temporal, por falta de espacio por ejemplo. El mensaje dice cuál de
+las dos. Todas las partidas y cachés quedan como estaban, también con
+`--fresh`: la partida guardada solo por el ID nunca se toma por la de la
+compilación. `--as-official`, que pide justo esa, sí la ejecuta, sin caché.
 
 Sin `--menu-entry` una sesión arranca como lo hace Jugar, sin
 `MUN_MENU_ENTRY` en absoluto. Un ID que el menú del proyecto no declara se

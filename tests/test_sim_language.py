@@ -125,7 +125,7 @@ class Session(Scratch):
         self.project = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
         self.told = self.scratch / "told"
         entry = self.project / "build" / "star-well"
-        entry.parent.mkdir()
+        (entry.parent / "content").mkdir(parents=True)
         entry.write_text(f"#!{sys.executable}\nimport json, os\njson.dump(dict(os.environ), open({str(self.told)!r}, 'w'))\n")
         entry.chmod(0o755)
 

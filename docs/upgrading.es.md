@@ -263,9 +263,11 @@ a publicar una versión nueva, y no entre dos copias de una misma entrega.
 
 ## 7. Las partidas
 
-- **En el simulador**, la partida va por `card.id`, no por edición: se
-  recupera después del cambio y después de volver atrás. Cambiar `card.id`
-  empieza otra; la anterior se queda con su propio nombre.
+- **En el simulador**, la partida va por edición, como en una consola: la
+  compilación nueva empieza sin la de la anterior, y al volver atrás se
+  encuentra otra vez. Con `--as-official` va solo por `card.id`, una para
+  todas las compilaciones. Cambiar `card.id` empieza otra; la anterior se
+  queda con su propio nombre.
 - **En una consola, un juego de la biblioteca** tiene sus partidas por
   edición: un paquete de otra edición empieza sin ellas, y las de la
   edición anterior se quedan con ella: al volver a poner el paquete

@@ -316,6 +316,9 @@ def _judge(card: SimCard, launch: Launch, policy: StopPolicy, faults: SaveFaults
             raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
                            "--screenshot is for a profile whose games draw through one.")
         display_server.screenshot_target(Path(launch.display.screenshot))
+    if card.edition.failed and not card.official:
+        # Last, so that a project that is not built, or an option that cannot be met, is told as that.
+        raise card.edition.refusal()
     return _Plan(by_directory, tracked, no_panel, record_of)
 
 
@@ -476,7 +479,8 @@ class _Session:
         left as it was."""
         named = self.launch.cache
         if named is None:
-            return None, "the run gives it none"
+            return None, ("the edition it is kept by could not be read" if self.card.edition.failed else
+                          "the run gives it none")
         try:
             named.mkdir(mode=0o700, parents=True, exist_ok=True)
             if os.access(named, os.W_OK | os.X_OK):

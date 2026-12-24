@@ -12,11 +12,16 @@ there are made up, two different names, since what is under test is what is
 kept under each. The edition itself is tested with the sample's build
 against the package MUN OS's own tool makes of it."""
 
+import contextlib
+import errno
+import io
 import json
+import os
 import re
 import shutil
 import subprocess  # nosec B404: packs a copy of the sample, as a developer would
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -24,7 +29,8 @@ from unittest import mock
 from support import MUN_OS, PATIENCE, ROOT, SAMPLE, SAVES, Scratch, kept_in, needs
 from test_pack import ENTRY, e2fsprogs
 
-from mdk import edition, osrepo, project, sim
+from mdk import cli, edition, osrepo, project, sim
+from mdk.errors import MdkError
 
 A, B = edition.Edition("a" * 64), edition.Edition("b" * 64)
 
@@ -144,6 +150,24 @@ class Kept(Scratch):
         card.put_back(aside)
         self.assertEqual({path.name: self.holds(path) for path in self.saves.iterdir()}, before)
 
+    def test_a_build_whose_edition_could_not_be_read_is_given_none_of_it(self):
+        self.earlier()
+        for build in (A, B):
+            self.session(build, play=True)
+        before = {str(path): path.read_bytes() for path in self.scratch.rglob("*")
+                  if path.is_file() and {"sim-card", "sim-cache"} & set(path.parts)}
+        self.assertEqual(len(before), 6)
+        unread = edition.Edition(None, "it was not read", failed=True)
+        for fresh in (False, True):
+            with self.subTest(fresh=fresh), self.assertRaises(MdkError) as refused:
+                self.session(unread, play=True, fresh=fresh, cache=False)
+            self.assertEqual(refused.exception.code, "E-SIM-EDITION")
+            self.assertFalse((self.scratch / "told").exists())
+        record, found = self.session(unread, official=True, cache=False)
+        self.assertEqual(found, {"count": 7, "warm": None})
+        self.assertEqual(record["cache"], {"given": False, "why": "the edition it is kept by could not be read"})
+        self.assertEqual({name: Path(name).read_bytes() for name in before}, before)
+
     def test_a_game_whose_id_begins_like_another_s_has_no_part_in_it(self):
         for card_id in ("game.moon2", "game.moon-b", "game"):
             self.card(A, card_id=card_id).write("sother", 1, {"count": 1})
@@ -163,7 +187,8 @@ def description(directory: Path, **changes) -> Path:
 
 
 class Untold(Scratch):
-    """A build whose edition cannot be told still runs, and why is said."""
+    """What is said of a build with no edition: whether the MUN OS in use
+    gives it none, or gives one that could not be read (`failed`)."""
 
     def of(self, directory):
         return edition.of_build(project.load(directory, MUN_OS), MUN_OS)
@@ -172,14 +197,14 @@ class Untold(Scratch):
         directory = description(self.scratch / "hello")
         with mock.patch.object(osrepo, "tells_editions", return_value=False):
             told = self.of(directory)
-        self.assertEqual((told.digest, told.folder("mun.hello")), (None, "mun.hello"))
+        self.assertEqual((told.digest, told.failed, told.folder("mun.hello")), (None, False, "mun.hello"))
         self.assertIn("gives a game no edition", told.why)
 
     def test_a_profile_the_mun_os_in_use_makes_no_package_for(self):
         found = project.load(description(self.scratch / "hello"), MUN_OS)
         found.profile = {**found.profile, "profile": "linux-arm64-next-v0", "card_variant": "game-next"}
         told = edition.of_build(found, MUN_OS)
-        self.assertIsNone(told.digest)
+        self.assertEqual((told.digest, told.failed, told.folder("mun.hello")), (None, False, "mun.hello"))
         self.assertIn("makes no package for linux-arm64-next-v0", told.why)
 
     def test_a_build_its_tool_would_refuse_names_the_tool_s_own_code(self):
@@ -188,8 +213,186 @@ class Untold(Scratch):
         (directory / "build" / "hello-mun").write_text("no program\n")
         (directory / "build" / "content").mkdir()
         (directory / "build" / "content" / "link").symlink_to("nowhere")
-        self.assertIn("[content_symlink]", self.of(directory).why)
-        self.assertIsNone(self.of(directory).digest)
+        told = self.of(directory)
+        self.assertIn("[content_symlink]", told.why)
+        self.assertEqual((told.digest, told.failed), (None, True))
+
+
+class Unread(Scratch):
+    """A build that has an edition for a console, which could not be read
+    here: `mdk sim` runs no session and leaves every save and cache as it
+    was, with `--fresh` too. The save by the ID alone is another build's or
+    an official title's, and only `--as-official` asks for it."""
+
+    ID = "mun.hello"
+
+    def setUp(self):
+        super().setUp()
+        self.project = description(self.scratch / "hello")
+        self.build = self.project / "build"
+        self.content = self.build / "content"
+        self.content.mkdir()
+        entry = self.build / "hello-mun"
+        entry.write_text(f"#!{sys.executable}\n{GAME}")
+        entry.chmod(0o755)
+        self.told = self.scratch / "told"
+        own = kept_in(self.project)[0].name
+        self.assertRegex(own, f"^{self.ID}@[0-9a-f]{{64}}$")
+        # What a session of this build, one of another and an mdk from before editions would have left.
+        for name, count in ((own, 2), (f"{self.ID}@{'b' * 64}", 4), (self.ID, 6)):
+            self.keep(name, count)
+        self.held = self.holds()
+        self.assertEqual(sum(name.endswith("save.json.prev") for name in self.held), 3)
+
+    def keep(self, name, count):
+        """A save, its previous copy and a cache in the folders called `name`."""
+        whose = edition.Edition(name.partition("@")[2] or None)
+        card = sim.SimCard(self.build / "sim-card", self.ID, "0.1.0", SAVES, edition=whose)
+        self.assertEqual(card.directory.name, name)
+        for value in (count, count + 1):
+            self.assertTrue(card.write("searlier", 1, {"count": value})["ok"])
+        cache = self.build / "sim-cache" / name
+        cache.mkdir(parents=True)
+        (cache / "compiled").write_text(name)
+
+    def holds(self):
+        """Every file under build/ but the build's own: the saves, their copies, the caches and anything new."""
+        return {str(path.relative_to(self.build)): path.read_bytes() for path in self.build.rglob("*")
+                if path.is_file() and self.content not in path.parents and path.name != "hello-mun"}
+
+    def sim(self, *options, play=False):
+        """`mdk sim --json` in this process, so that a test can make a call of the system's fail under it: its
+        status, its record if it gave one, what the game found if it ran, and what was said."""
+        self.told.unlink(missing_ok=True)
+        out, said = io.StringIO(), self.scratch / "said"
+        given = ["sim", "--project", str(self.project), "--mun-os", str(MUN_OS), "--json", "--timeout", str(PATIENCE),
+                 "--env", f"TOLD={self.told}", *(["--env", "PLAY=1"] if play else []), *options]
+        with said.open("w", encoding="utf-8") as errors, contextlib.redirect_stdout(out), contextlib.redirect_stderr(errors):
+            status = cli.main(given)
+        found = json.loads(self.told.read_text()) if self.told.exists() else None
+        return status, (json.loads(out.getvalue()) if out.getvalue() else None), found, said.read_text(encoding="utf-8")
+
+    def too_deep(self):
+        """A build the card tool refuses: a folder more than the levels an edition is read within."""
+        self.assertIsNotNone(osrepo.content_bounds(MUN_OS))
+        (self.content / "/".join(["f"] * 65)).mkdir(parents=True)
+        return contextlib.nullcontext()
+
+    def no_space(self):
+        """No room for the build's copy in the temporary folder, as the system says it to the tool that makes it."""
+        full = OSError(errno.ENOSPC, os.strerror(errno.ENOSPC))
+        return mock.patch.object(osrepo.mun_card(MUN_OS).image, "stage_card", side_effect=full)
+
+    def no_folder(self):
+        """No temporary folder for that copy."""
+        return self.refused_folder(making=True)
+
+    def left_behind(self):
+        """The copy, read whole and not removed: what would be left there is said, not passed over."""
+        return self.refused_folder(making=False)
+
+    @contextlib.contextmanager
+    def refused_folder(self, making):
+        real, denied = tempfile.TemporaryDirectory, PermissionError(errno.EACCES, os.strerror(errno.EACCES))
+
+        class Refused(real):
+            def __init__(self, *args, **named):
+                if making:
+                    raise denied
+                super().__init__(*args, **named)
+
+            def __exit__(self, *raised):
+                super().__exit__(*raised)
+                raise denied
+
+        with mock.patch.object(edition.tempfile, "TemporaryDirectory", Refused):
+            yield
+
+    CAUSES = {"too_deep": "[edition_too_large]", "no_space": os.strerror(errno.ENOSPC),
+              "no_folder": os.strerror(errno.EACCES), "left_behind": os.strerror(errno.EACCES)}
+
+    def test_no_session_is_run_and_every_save_and_cache_stays(self):
+        for cause, words in self.CAUSES.items():
+            with getattr(self, cause)():
+                for options in ((), ("--fresh",), ("--no-cache",), ("--fresh", "--no-cache")):
+                    with self.subTest(cause=cause, options=options):
+                        status, record, found, said = self.sim(*options, play=True)
+                        self.assertEqual((status, record, found), (1, None, None), said)
+                        self.assertIn("E-SIM-EDITION", said)
+                        self.assertIn(words, said)
+                        self.assertIn("--as-official", said)
+                        self.assertEqual(self.holds(), self.held)
+            shutil.rmtree(self.content / "f", ignore_errors=True)
+        # Once it can be read again, the build finds its own: nothing was lost, and nothing given to it.
+        self.assertEqual(self.sim()[2], {"count": 3, "warm": None})
+
+    def test_as_an_official_title_it_still_runs_with_the_save_by_id_and_no_cache(self):
+        for cause in self.CAUSES:
+            with self.subTest(cause=cause), getattr(self, cause)(), \
+                    mock.patch.object(sim, "simulate", wraps=sim.simulate) as run:
+                before = self.holds()
+                status, record, found, said = self.sim("--as-official")
+                self.assertEqual((status, found["count"]), (0, 7), said)
+                self.assertIsNone(run.call_args.args[1].cache)
+                self.assertEqual((record["edition"]["digest"], record["edition"]["save_kept_by"]), (None, "title"))
+                self.assertIn(self.CAUSES[cause], record["edition"]["why"])
+                self.assertEqual(self.holds(), before)
+            shutil.rmtree(self.content / "f", ignore_errors=True)
+        # And it is the run's to give up, as before: that save and no other, and no cache.
+        with self.no_space():
+            status, record, found, said = self.sim("--as-official", "--fresh")
+        self.assertEqual((status, found["count"]), (0, 0), said)
+        given_up = {f"sim-card/saves/{self.ID}/{name}" for name in ("save.json", "save.json.prev")}
+        self.assertEqual(self.holds(), {name: data for name, data in self.held.items() if name not in given_up})
+
+    def test_what_was_already_refused_for_a_reason_of_its_own_still_says_that_one(self):
+        with self.no_space():
+            for code, options in (("E-ARGUMENT", ("--env", "NOTHING")), ("E-FAULT", ("--fail", "not-a-code")),
+                                  ("E-SIM-ENV", ("--env", "HOME=/tmp"))):
+                with self.subTest(code=code):
+                    self.assertIn(code, self.sim(*options)[3])
+        (self.build / "hello-mun").unlink()
+        status, record, _, said = self.sim("--fresh")
+        self.assertEqual((status, record), (1, None))
+        self.assertIn("E-ENTRY", said)
+        self.assertNotIn("E-SIM-EDITION", said)
+        self.assertEqual(self.holds(), self.held)
+
+    def test_with_a_mun_os_that_gives_no_edition_the_save_is_the_one_by_id_as_ever(self):
+        with mock.patch.object(osrepo, "tells_editions", return_value=False):
+            status, record, found, said = self.sim(play=True)
+            self.assertEqual((status, found["count"]), (0, 7), said)
+            self.assertIn("gives a game no edition", record["edition"]["why"])
+            self.assertEqual(self.sim()[2]["count"], 8)
+            self.assertEqual(self.sim("--fresh")[2]["count"], 0)
+        after = self.holds()
+        self.assertEqual({name: after[name] for name in after if "@" in name},
+                         {name: data for name, data in self.held.items() if "@" in name})
+
+    def test_a_game_with_directory_saves_keeps_them_too(self):
+        with (self.project / "mun-project.toml").open("a", encoding="utf-8") as settings:
+            settings.write('\n[saves]\ndirectory = ".hello/save"\nunits = ["*.sav"]\nchecks = ["any"]\nmax_bytes = 4096\n')
+        with mock.patch.object(sim, "_ends_tracked", return_value=True):         # else refused here for not being Linux
+            for cause in self.CAUSES:
+                with getattr(self, cause)():
+                    for options in ((), ("--fresh",)):
+                        with self.subTest(cause=cause, options=options):
+                            status, record, found, said = self.sim(*options)
+                            self.assertEqual((status, record, found), (1, None, None), said)
+                            self.assertIn("E-SIM-EDITION", said)
+                            self.assertEqual(self.holds(), self.held)
+                shutil.rmtree(self.content / "f", ignore_errors=True)
+
+    def test_an_edition_that_could_not_be_read_names_no_folder(self):
+        unread = edition.Edition(None, "it was not read", failed=True)
+        with self.assertRaises(MdkError) as refused:
+            unread.folder(self.ID)
+        self.assertEqual(refused.exception.code, "E-SIM-EDITION")
+        self.assertIn("it was not read", refused.exception.render())
+        with self.assertRaises(MdkError):
+            _ = sim.SimCard(self.build / "sim-card", self.ID, "0.1.0", SAVES, edition=unread).directory
+        shared = sim.SimCard(self.build / "sim-card", self.ID, "0.1.0", SAVES, edition=unread, official=True)
+        self.assertEqual(shared.directory.name, self.ID)
 
 
 @needs("" if ENTRY.is_file() else f"{ENTRY.relative_to(ROOT)} is not built (run `make sample`)")

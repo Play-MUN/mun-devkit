@@ -259,7 +259,8 @@ def cmd_sim(args) -> int:
     # A declaration of directory saves chooses the kind of session by itself; one a console would not
     # accept is refused here, before anything of the card is read.
     declared = dirsaves.declared(found.saves, mun_card)
-    # A console keeps a game's save and its cache by the edition of what it opens: so does the simulator.
+    # A console keeps a game's save and its cache by the edition of what it opens: so does the simulator, which
+    # runs no session of a build whose edition could not be read (sim._judge), unless --as-official asks for it.
     build = edition.of_build(found, mun_os)
     card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], mun_card.saves,
                        declared=declared, edition=build, official=args.as_official)
@@ -275,8 +276,10 @@ def cmd_sim(args) -> int:
                         panel_state=args.front_display_state,
                         panel_pictures=(found.directory / args.front_display) if args.front_display else None,
                         panel_within=found.directory, mun_os=mun_os, language=language,
-                        # Beside the card's folder, never in it: --fresh gives up the saves, not the cache.
-                        cache=None if args.no_cache else found.output / "sim-cache" / build.folder(found.card["id"]))
+                        # Beside the card's folder, never in it: --fresh gives up the saves, not the cache. By the
+                        # edition always: one that could not be read has none, whoever's the save is.
+                        cache=(None if args.no_cache or build.failed else
+                               found.output / "sim-cache" / build.folder(found.card["id"])))
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     # --fresh is the simulator's to carry out, once nothing else can refuse the session.
@@ -398,7 +401,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--as-official", action="store_true",
                    help="keep the save as a console keeps an official title's: one for every edition of the game, so that "
                         "a rebuilt game goes on with it. Without it the save is the build's own, as a console keeps that "
-                        "of any other game: a rebuilt game starts with none, and the earlier build's stays with it")
+                        "of any other game: a rebuilt game starts with none, and the earlier build's stays with it. A "
+                        "build whose edition cannot be read runs only with this option, and with no cache")
     p.add_argument("--json", action="store_true", help="print the session record as JSON: the one value on standard output")
     return top
 

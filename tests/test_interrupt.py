@@ -78,7 +78,7 @@ class Project(Scratch):
         super().setUp()
         self.project = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
         entry = self.project / "build" / "star-well"
-        entry.parent.mkdir()
+        (entry.parent / "content").mkdir(parents=True)
         entry.write_text(f"#!{self.interpreter()}\n{GAME}")
         entry.chmod(0o755)
         self.signals = self.project / "signals"

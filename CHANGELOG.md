@@ -420,6 +420,10 @@ with its first release.
   the save of the build it runs and no other. **What an earlier `mdk` kept
   under the ID alone is left as it was**: `--as-official`, new, goes on with
   it, one save for every build, as a console keeps an official title's.
+  When the MUN OS in use gives a build an edition and it cannot be read (its
+  tool refuses the build, no space for the copy it is read from), no session
+  is run (`E-SIM-EDITION`) and no save or cache is touched, unless
+  `--as-official` asks for the one by the ID.
 - `console_reason`, the reason a console would give for the end of a
   session, is in the record of every profile, and `null` where it depends
   on a picture the simulator does not see. A game that ends by itself after

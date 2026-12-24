@@ -11,6 +11,7 @@ import itertools
 import json
 import os
 import re
+import shutil
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 import threading
@@ -20,7 +21,7 @@ from unittest import mock
 
 from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, attended, connect, console_frames, save_line
 
-from mdk import new, savegate, sim
+from mdk import edition, new, project, savegate, sim
 from mdk.errors import MdkError
 
 
@@ -54,17 +55,28 @@ class FreshCard(Scratch):
         super().setUp()
         self.project = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
         self.entry = self.project / "build" / "star-well"
-        self.entry.parent.mkdir()
-        self.entry.write_text(f"#!{sys.executable}\n{self.GAME}")
-        self.entry.chmod(0o755)
+        (self.entry.parent / "content").mkdir(parents=True)
         self.card_folder = self.project / "build" / "sim-card"
-        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        self.built(f"#!{sys.executable}\n{self.GAME}".encode())
+
+    def built(self, game):
+        """Make `game` the project's build, and the card one that holds a
+        save of it with its previous copy, and nothing else."""
+        self.entry.write_bytes(game)
+        self.entry.chmod(0o755)
+        shutil.rmtree(self.card_folder, ignore_errors=True)
+        card = self.its_card()
         gate = sim.SaveGate(self.scratch / "save.sock", card, "searlier")
         for count in (2, 3):
             self.assertTrue(ask(gate.path, save_line({"count": count}))["ok"])
         gate.close()
         self.held = self.holds()
-        self.assertEqual(sorted(Path(name).name for name in self.held), ["save.json", "save.json.prev"])
+        self.assertEqual(sorted(self.held), [f"saves/{card.directory.name}/{name}" for name in ("save.json", "save.json.prev")])
+
+    def its_card(self):
+        """The simulated card as `mdk sim` has it for the build as it is now."""
+        build = edition.of_build(project.load(self.project, MUN_OS), MUN_OS)
+        return sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES, edition=build)
 
     def holds(self):
         return {str(path.relative_to(self.card_folder)): path.read_bytes()
@@ -90,7 +102,7 @@ class FreshCard(Scratch):
                     self.assertIn(code, errors)
                     self.assertEqual(self.holds(), self.held)
                     self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()),
-                                     ["sim-card", "star-well"])
+                                     ["content", "sim-card", "star-well"])
 
     def of_the_session(self):
         """The variables a console sets for a game, as MUN OS's own page lists them."""
@@ -108,7 +120,7 @@ class FreshCard(Scratch):
         with --env, each ends the run before the save is touched (--fresh
         would have given it up) and before any game starts."""
         started = self.scratch / "started"
-        self.entry.write_text(f"#!{sys.executable}\nopen({str(started)!r}, 'w').close()\n")
+        self.built(f"#!{sys.executable}\nopen({str(started)!r}, 'w').close()\n".encode())
         # MUN_LANGUAGE, LANG and LANGUAGE: the console's language, told by MUN OS only after this devkit's pin.
         for name in sorted(self.of_the_session() | {"MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", "LANG", "LANGUAGE",
                                                     sim.READY_VARIABLE}):
@@ -121,7 +133,7 @@ class FreshCard(Scratch):
                     self.assertIn(name, errors)
                     self.assertFalse(started.exists())
                     self.assertEqual(self.holds(), self.held)
-        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        card = self.its_card()
         for name in ("HOME", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", "LANG"):   # asked of the simulator directly
             launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch, extra_env={name: "x"})
             with self.subTest(direct=name), self.assertRaises(MdkError) as failed:
@@ -137,8 +149,8 @@ class FreshCard(Scratch):
         told = self.scratch / "told"
         own = {"MUN_HELLO_SCRIPT": "up quit", "MUN_HELLO_HEADLESS": "1", "MUN_CARD_IDS": "two", "HOMEWORK": "",
                "SDL_VIDEODRIVER": "offscreen"}
-        self.entry.write_text(f"#!{sys.executable}\nimport json, os\n"
-                              f"json.dump(dict(os.environ), open({str(told)!r}, 'w'))\n")
+        self.built(f"#!{sys.executable}\nimport json, os\n"
+                   f"json.dump(dict(os.environ), open({str(told)!r}, 'w'))\n".encode())
         status, record, errors = self.sim(*(part for name, value in own.items() for part in ("--env", f"{name}={value}")))
         self.assertEqual((status, record["result"]), (0, "exited"), errors)
         seen = json.loads(told.read_text())
@@ -156,15 +168,15 @@ class FreshCard(Scratch):
         self.assertEqual(self.holds(), self.held)
 
     def test_a_game_that_cannot_be_started_keeps_the_save(self):
-        self.entry.write_bytes(b"\x00not a program this computer runs\n")
+        self.built(b"\x00not a program this computer runs\n")
         status, record, errors = self.sim("--fresh")
         self.assertEqual((status, record), (1, None))
         self.assertIn("E-HOST-ARCH", errors)
         self.assertEqual(self.holds(), self.held)
-        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["sim-card", "star-well"])
+        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["content", "sim-card", "star-well"])
 
     def test_a_save_that_cannot_be_set_aside_is_an_error_of_mdk_and_stays(self):
-        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        card = self.its_card()
         rename = os.rename
 
         def refuses_the_card(source, target, *rest, **named):
@@ -207,7 +219,7 @@ class FreshCard(Scratch):
         """A refusal by the system (no permission here) names its cause and
         asks for a folder where a socket may be made: a shorter path would
         change nothing. The save stays as it was."""
-        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        card = self.its_card()
         launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch)
         refused = PermissionError(errno.EPERM, os.strerror(errno.EPERM))
         with mock.patch.object(sim, "SaveGate", side_effect=refused), self.assertRaises(MdkError) as failed:
@@ -223,10 +235,10 @@ class FreshCard(Scratch):
         self.assertEqual((status, record["restore"]), (0, {"present": False}))
         self.assertEqual(self.holds(), {})
         # The save is gone whole, with its previous copy, and nothing is left set aside.
-        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["sim-card", "star-well"])
+        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["content", "sim-card", "star-well"])
 
     def test_a_game_that_fails_after_starting_fresh_has_still_started_fresh(self):
-        self.entry.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(7)\n")
+        self.built(f"#!{sys.executable}\nimport sys\nsys.exit(7)\n".encode())
         status, record, _ = self.sim("--fresh")
         self.assertEqual((status, record["result"], record["restore"]), (3, "failed", {"present": False}))
         self.assertEqual(self.holds(), {})

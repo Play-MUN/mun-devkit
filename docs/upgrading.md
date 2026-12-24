@@ -258,9 +258,11 @@ a new version to publish, and not between two copies of one release.
 
 ## 7. Saves
 
-- **In the simulator** the save goes by `card.id`, not by edition: it is
-  restored after the move and after going back. Changing `card.id` starts
-  another one; the earlier stays under its own name.
+- **In the simulator** the save goes by edition, as on a console: the new
+  build starts without the earlier one's, and going back finds it again.
+  With `--as-official` it goes by `card.id` alone, one for every build.
+  Changing `card.id` starts another one; the earlier stays under its own
+  name.
 - **On a console, a game of the library** has its saves by edition: a
   package of another edition starts without them, and the earlier
   edition's stay with it: putting the earlier package back finds them

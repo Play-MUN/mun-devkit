@@ -415,9 +415,15 @@ reads the save of the one before. An earlier `mdk` kept every save in that
 folder: whatever it left is as it was, is never given to a build as its
 own, and `--as-official` goes on with it.
 
-When the edition cannot be told, the summary says why and the save is kept
-by the ID alone: the MUN OS in use makes no package for the profile, or its
-tool would refuse this build.
+When the MUN OS in use gives the build no edition (it gives none to any
+game, or makes no package for the profile), the save is kept by the ID alone
+and the summary says why. When it gives one that cannot be read, `mdk sim`
+runs no session (`E-SIM-EDITION`): MUN OS's tool would refuse this build, or
+a copy of it could not be made in the temporary folder, for lack of space
+for instance. The message says which. Every save and cache stays as it was,
+with `--fresh` too: the save kept by the ID alone is never taken for the
+build's own. `--as-official`, which asks for that one, still runs the build,
+with no cache.
 
 Without `--menu-entry` a session starts as Play does, with no
 `MUN_MENU_ENTRY` at all. An ID the project's menu does not declare is

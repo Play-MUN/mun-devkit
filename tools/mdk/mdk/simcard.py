@@ -42,10 +42,11 @@ class SimCard:
     (MUN OS's docs/library.md): a rebuilt game starts without the save of
     the build before, and going back to that build finds it again. The save
     of an official title is one for all its editions, `<root>/saves/<id>/`
-    here: what `official` asks for, and where a game is kept when its
-    edition is not known. That folder is also where the simulator kept every
-    game's save before it knew of editions: whatever it holds is never taken
-    for the save of any one edition."""
+    here: what `official` asks for, and where a game is kept with a MUN OS
+    that gives it no edition. That folder is also where the simulator kept
+    every game's save before it knew of editions: whatever it holds is never
+    taken for the save of any one edition, nor for that of a build whose
+    edition could not be read."""
 
     def __init__(self, root: Path, card_id: str, version: str, saves_rules, naming: str = "mun",
                  declared: Optional[Dict[str, Any]] = None, edition: Edition = UNTOLD, official: bool = False):
@@ -58,7 +59,14 @@ class SimCard:
         self.rules = saves_rules            # mun_card.saves, from the MUN OS checkout
         self.insertion = uuid.uuid4().hex[:16]
         self.edition, self.official = edition, official
-        self.directory = self.root / "saves" / (card_id if official else edition.folder(card_id))
+
+    @property
+    def directory(self) -> Path:
+        """The folder this game's save is in. For a build whose edition could
+        not be read there is none (MdkError, E-SIM-EDITION), unless it goes
+        as an official title's."""
+        card_id = self.info["id"]
+        return self.root / "saves" / (card_id if self.official else self.edition.folder(card_id))
 
     @property
     def kept_by(self) -> str:
