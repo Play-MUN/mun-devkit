@@ -196,6 +196,10 @@ the next build. The order is:
    written.
 4. After a change to the game, export again and build again.
 
+Keep `application/run/flush_stdout_on_print` on in `project.godot`, as the
+sample has it. Without it the engine keeps what `print()` writes until the
+game ends, and a game that is killed or crashes loses all of it.
+
 The same export from a terminal, from the project's folder:
 
 ```sh
