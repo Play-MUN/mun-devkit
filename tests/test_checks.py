@@ -74,6 +74,21 @@ class EntryChecks(Scratch):
         errors, _, _ = checks.check_entry(self.entry(elf_header(183)), small)
         self.assertEqual(codes(errors), ["E-SIZE"])
 
+    def test_the_limit_itself_is_taken_and_one_byte_more_is_not(self):
+        # As MUN OS's card service compares them, for the limit each profile states.
+        for name in sorted(path.stem for path in (ROOT / "contracts" / "profiles").glob("*.json")):
+            profile = project.profile_record(name)
+            limit = profile["entry_max_bytes"]
+            entry = self.entry(elf_header(183))
+            for size, expected in ((limit, []), (limit + 1, ["E-SIZE"])):
+                with self.subTest(profile=name, size=size):
+                    os.truncate(entry, size)
+                    errors, _, facts = checks.check_entry(entry, profile)
+                    self.assertEqual((codes(errors), facts["size"]), (expected, size))
+                    for error in errors:                     # both in bytes: in MiB they read the same
+                        self.assertIn(f"({limit + 1} bytes)", error.message)
+                        self.assertIn(f"({limit} bytes)", error.message)
+
     def test_a_truncated_elf_file_is_reported_not_trusted(self):
         header = bytearray(elf_header(183))
         struct.pack_into("<Q", header, 32, 1 << 40)      # program headers far beyond the file

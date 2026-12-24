@@ -64,8 +64,9 @@ def check_entry(path: Path, profile: Dict[str, Any]) -> Tuple[List[MdkError], Li
     limit = profile["entry_max_bytes"]
     if info["size"] > limit:
         errors.append(MdkError(
-            "E-SIZE", f"{name} is {info['size'] / MIB:.1f} MiB; the console copies an entry of at most "
-            f"{limit // MIB} MiB into memory.",
+            # In bytes too: one byte over reads the same in MiB as the limit itself.
+            "E-SIZE", f"{name} is {info['size'] / MIB:.1f} MiB ({info['size']} bytes); the console copies an entry of "
+            f"at most {limit // MIB} MiB ({limit} bytes) into memory.",
             "Strip debugging symbols, build with size options, or move data out of the executable into the content."))
     if not info["static"]:
         if info["interpreter"] != profile["interpreter"]:
