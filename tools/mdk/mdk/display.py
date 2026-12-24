@@ -12,8 +12,9 @@ in a folder of the session's own, and stopped after it.
 
 Weston is part of the SDK environment, so such a session runs there
 (`mdk sim --container`, or a Linux ARM64 host that has it). It stands for a
-console's compositor in what a game can ask of it, not in speed, and not in
-what the console's own will be once MUN OS has chosen it."""
+console's compositor in what a game can ask of it, not in speed. With a MUN
+OS that has one, the console's own module is loaded in it and tells the
+game's first picture (presentation.py)."""
 
 import os
 import shutil
@@ -25,6 +26,7 @@ import zlib
 from pathlib import Path
 from typing import Callable, Dict, List, Optional
 
+from . import presentation
 from .errors import MdkError
 
 SOCKET = "mun-display"
@@ -95,9 +97,10 @@ def screenshot_target(target: Path) -> Path:
 STOP_GRACE = 3.0
 
 
-def command(mode: str) -> List[str]:
-    """Weston with no screen, one output of `mode` ("WIDTHxHEIGHT") and the
-    shell that gives its whole output to one client."""
+def command(mode: str, module: Optional[Path] = None) -> List[str]:
+    """Weston with no screen, one output of `mode` ("WIDTHxHEIGHT"), the
+    shell that gives its whole output to one client, and the console's
+    `module`, if the session has one."""
     width, _, height = mode.partition("x")
     if not (width.isdigit() and height.isdigit()):
         raise MdkError("E-ARGUMENT", f"--display needs WIDTHxHEIGHT, not {mode!r}.")
@@ -113,20 +116,28 @@ def command(mode: str) -> List[str]:
         "--no-config",
         "--idle-time=0",
         "--debug",
+        *([] if module is None else [f"--modules={module}"]),
     ]
 
 
 class Compositor:
     """A running display server and the folder its socket is in. The folder
-    is the session's own: nothing else connects to this server."""
+    is the server's own, as on a console: a game is told the socket by its
+    absolute path and never has that folder for its XDG_RUNTIME_DIR.
+    `session` is the one its reports are of (presentation.py)."""
 
-    def __init__(self, process: "subprocess.Popen[bytes]", runtime: Path):
+    def __init__(self, process: "subprocess.Popen[bytes]", runtime: Path, session: str = ""):
         self.process = process
         self.runtime = runtime
+        self.session = session
 
     def environment(self) -> Dict[str, str]:
         """What a client needs to find this server."""
-        return {"XDG_RUNTIME_DIR": str(self.runtime), "WAYLAND_DISPLAY": SOCKET}
+        return {"WAYLAND_DISPLAY": str(self.runtime / SOCKET)}
+
+    def first_image(self) -> Optional[presentation.Report]:
+        """The report of the game's first picture, once there is one."""
+        return presentation.read_report(self.runtime, presentation.FIRST_IMAGE, self.session)
 
     def alive(self) -> bool:
         return self.process.poll() is None
@@ -160,7 +171,11 @@ class Compositor:
             done = subprocess.run(  # nosec B603: Weston's own tool by the full path which() found, no shell, no arguments
                 [tool],
                 cwd=str(shots),
-                env={**self.environment(), "PATH": "/usr/local/bin:/usr/bin:/bin"},
+                env={
+                    **self.environment(),
+                    "XDG_RUNTIME_DIR": str(self.runtime),
+                    "PATH": "/usr/local/bin:/usr/bin:/bin",
+                },
                 stdin=subprocess.DEVNULL,
                 capture_output=True,
                 timeout=SCREENSHOT_PATIENCE,
@@ -204,9 +219,18 @@ class Compositor:
         return True
 
 
-def start(runtime: Path, mode: str, clock: Callable[[], float] = time.monotonic) -> Compositor:
-    """Start the session's display server and return once a client can
-    connect to it. `runtime` is made here, for this user alone."""
+def start(
+    runtime: Path,
+    mode: str,
+    clock: Callable[[], float] = time.monotonic,
+    *,
+    module: Optional[Path] = None,
+    session: str = "",
+) -> Compositor:
+    """Start the display server of `session` and return once a client can
+    connect to it: its socket is there and, with the console's `module`, it
+    has reported that it is ready, as a console waits for before it starts a
+    game. `runtime` is made here, for this user alone."""
     weston = shutil.which("weston")
     if weston is None:
         raise MdkError(
@@ -214,7 +238,7 @@ def start(runtime: Path, mode: str, clock: Callable[[], float] = time.monotonic)
             "This game's profile gives it a display server, and there is none to start here.",
             "Run the session in the SDK environment, which has one: `mdk sim --container`.",
         )
-    arguments = command(mode)
+    arguments = command(mode, module)
     runtime.mkdir(mode=0o700)
     with open(runtime / "weston.log", "wb") as log:
         process = subprocess.Popen(  # nosec B603: Weston by the full path which() found, no shell, arguments made above
@@ -222,14 +246,25 @@ def start(runtime: Path, mode: str, clock: Callable[[], float] = time.monotonic)
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=subprocess.STDOUT,
-            env={"XDG_RUNTIME_DIR": str(runtime), "HOME": str(runtime), "PATH": "/usr/local/bin:/usr/bin:/bin"},
+            env={
+                "XDG_RUNTIME_DIR": str(runtime),
+                "HOME": str(runtime),
+                "PATH": "/usr/local/bin:/usr/bin:/bin",
+                **({} if module is None else {"MUN_SESSION": session}),
+            },
             # As the game: the terminal's Ctrl-C is mdk's to act on, and the display server is stopped
             # once the session is over, not under a game that is still being stopped.
             start_new_session=True,
         )
-    compositor = Compositor(process, runtime)
+    compositor = Compositor(process, runtime, session)
+
+    def serves() -> bool:
+        if not (runtime / SOCKET).is_socket():
+            return False
+        return module is None or presentation.read_report(runtime, presentation.READY, session) is not None
+
     until = clock() + START_PATIENCE
-    while not (runtime / SOCKET).is_socket():
+    while not serves():
         if not compositor.alive() or clock() >= until:
             said = compositor.log().strip().splitlines()[-6:]
             compositor.stop()

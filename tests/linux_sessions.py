@@ -28,7 +28,7 @@ import json, os, pathlib, signal, socket, subprocess, sys
 play = json.loads(os.environ["PLAY"])
 out = pathlib.Path(os.environ["OUT"])
 if play.get("display"):
-    (out / "display").write_text(str((pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]).is_socket()))
+    (out / "display").write_text(str(pathlib.Path(os.environ["WAYLAND_DISPLAY"]).is_socket()))
 if play.get("ignore_term"):
     signal.signal(signal.SIGTERM, signal.SIG_IGN)
 if play.get("helper"):
@@ -113,7 +113,7 @@ def run(name: str, play: dict, asked: dict, saves) -> dict:
         card = sim.SimCard(root / "card", "mun.test", "1.0.0", saves)
         launch = sim.Launch(game, asked.get("profile", "linux-arm64-v0"), root=root, game_output=subprocess.DEVNULL,
                             extra_env={"PLAY": json.dumps(play), "OUT": str(out), "HELPER": str(helper)},
-                            lose_display=asked.get("lose_display", False))
+                            display=sim.Display(lose=asked.get("lose_display", False)))
         record = sim.simulate(card, launch, sim.StopPolicy(when=asked.get("when"), timeout=60.0),
                               sim.SaveFaults(hold=asked.get("hold", False)), log=lambda line: None)
         # Read at once, before anything else can happen: what is there when the simulator has returned.

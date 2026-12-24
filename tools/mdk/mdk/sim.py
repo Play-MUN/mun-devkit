@@ -22,7 +22,7 @@ with every character outside ASCII escaped, and read a shorter line).
 
 What it does not reproduce, and therefore says nothing about: the sandbox
 (user, device rules, read-only system, `noexec` content, memory and task
-limits), the display, sound and input devices, the real card and its
+limits), a screen, sound and input devices, a GPU, the real card and its
 failures, the shell. A game that passes here follows the contracts; whether
 it runs on a console is established on a console.
 
@@ -43,7 +43,7 @@ import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, cast
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, cast
 
 from . import dirsaves
 from . import display as display_server
@@ -52,6 +52,7 @@ from . import frontpanel
 from . import interrupt
 from . import loaded
 from . import osrepo
+from . import presentation
 from .errors import MdkError
 from .project import profile_record
 from .report import describe, result_of, saving_notes, status
@@ -63,7 +64,7 @@ from .simcard import SAVE_MAX_BYTES, SimCard
 # (simcard.py), its save service (savegate.py) and what is told of the record (report.py).
 __all__ = [
     "ANSWERED_FAULTS", "FAULTS", "LAUNCHER_FAULTS", "SAVE_LINE_MAX", "SAVE_MAX_BYTES", "SAVE_REQUEST_TIMEOUT", "SILENCE",
-    "Language", "Launch", "SaveFaults", "SaveGate", "SimCard", "StopPolicy", "console_language", "describe", "parse_fail",
+    "Display", "Language", "Launch", "SaveFaults", "SaveGate", "SimCard", "StopPolicy", "console_language", "describe", "parse_fail",
     "refuse_session_variables", "run_session", "saving_notes", "simulate", "status",
 ]
 
@@ -92,6 +93,13 @@ SESSION_VARIABLES = ("MUN_CARD_ID", "MUN_CONTENT_VERSION", "MUN_SESSION", "MUN_R
 # The option that chooses what the console would set, where the simulator has one.
 SESSION_OPTIONS = {"MUN_DISPLAY_MODE": "--display WIDTHxHEIGHT", "MUN_MENU_ENTRY": "--menu-entry ID",
                    "MUN_LANGUAGE": "--language CODE", "LANG": "--language CODE", "LANGUAGE": "--language CODE"}
+# Where the console gives the session a display server, it also sets where the game finds it, the folder of
+# its own and the cache it keeps its compiled shaders in, and the graphics driver is the console's. All of
+# that is told by variables of these families, which Wayland, the Vulkan loader, Mesa and the dynamic loader
+# read: a run that set one could give the game another display, another driver or another cache and still
+# read as a console's session. --lab-env sets them for a trial, and the record then says so.
+DISPLAY_SESSION_FAMILIES = ("WAYLAND_", "XDG_", "VK_", "MESA_", "GALLIUM_", "LIBGL_", "LP_", "LVP_", "TU_", "FD_", "IR3_",
+                            "LD_")
 
 
 class Language(NamedTuple):
@@ -119,6 +127,18 @@ def console_language(mun_os: Path, asked: Optional[str]) -> Optional[Language]:
     return Language(asked, languages[asked])
 
 
+def refuse_display_variables(extra_env: Dict[str, str]) -> None:
+    """Refuse, for a session with a display server, a variable of the game's
+    own that would change its display, its graphics driver or its cache."""
+    asked = [name for name in extra_env if name.startswith(DISPLAY_SESSION_FAMILIES)]
+    if asked:
+        raise MdkError("E-SIM-ENV", f"--env {', '.join(name + '=...' for name in asked)}: on a console the session's "
+                       "display, its graphics driver and its cache are the console's, and a game that ran with others "
+                       "has shown nothing about one.",
+                       "For a trial that is not taken for a console's session, use --lab-env NAME=VALUE: the record "
+                       "says what it changed. No session was run and the save is as it was.")
+
+
 def refuse_session_variables(extra_env: Dict[str, str]) -> None:
     """Refuse a run that asks for a variable of the session's own."""
     asked = [name for name in extra_env if name in SESSION_VARIABLES]
@@ -138,15 +158,21 @@ STOP_STATES: Dict[Optional[str], Callable[[Optional[SaveGate], Path], bool]] = {
     "ready": lambda gate, ready: ready.is_file() and not ready.is_symlink(),
 }
 # A game's first picture, which MUN OS's launcher notes where it can tell it (`first_image`,
-# docs/runtime.md), is never noted by the simulator: what it sees is the game's own word that it is
-# ready and, when asked, a picture of a display server's output, and neither is a picture on a screen.
-# Why, by how the profile's games draw:
+# docs/runtime.md), is noted here only where the console's own module tells it (presentation.py): the
+# game's word that it is ready, or a picture taken of a display server's output, is not one. Why it is
+# not, by how the profile's games draw; with a display server, presentation.build() says it.
 FIRST_IMAGE_UNSEEN = {
     "kms": "MUN OS tells it from the buffer the display card shows, and the simulator has no display card",
     "framebuffer": "nothing tells it for this profile, on a console either",
-    "wayland": "the session's display server is not watched for it, and MUN OS has no rule for this profile; "
-               "a --screenshot is what that server held when the game said it was ready",
 }
+
+
+@dataclass(frozen=True)
+class Display:
+    """What a run asks of the game's display."""
+    mode: Optional[str] = "1920x1080"   # MUN_DISPLAY_MODE, and the size of the display server's one output
+    screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
+    lose: bool = False                  # stop the display server once the game says it is ready: what does it do?
 
 
 @dataclass(frozen=True)
@@ -154,21 +180,21 @@ class Launch:
     entry: Path
     profile: str
     content: Optional[Path] = None
-    display: Optional[str] = "1920x1080"
+    display: Display = Display()
     extra_env: Optional[Dict[str, str]] = None
+    lab_env: Optional[Dict[str, str]] = None    # set over everything else, for a trial the record tells apart
     console_env: bool = False
     root: Optional[Path] = None
     libraries: bool = False        # ask the loader what the game loads (loaded.py)
     game_output: Optional[Any] = None   # where the game's standard output goes; None: this process's own
-    screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
-    lose_display: bool = False          # stop the display server once the game says it is ready: what does the game do?
     menu_entry: Optional[str] = None    # the option of the game's menu chosen (menu.chosen); None: Play
     panel: Optional[str] = None         # the front display's API the game declares (frontdisplay.declared), or None
     panel_state: Optional[str] = None   # what the panel does this session (frontpanel.STATES) or "absent"; None: present
     panel_pictures: Optional[Path] = None   # the folder to write the game's pictures in (--front-display)
     panel_within: Optional[Path] = None     # the project that folder must be inside
     mun_os: Optional[Path] = None       # the MUN OS whose list says what the profile promises (project.profile_record)
-    cache: Optional[Path] = None        # the game's cache, kept between its sessions; None: one of this session's
+                                        # and whose module tells the game's first picture (presentation.build)
+    cache: Optional[Path] = None        # the game's cache, kept between its sessions; None: none this time
     language: Optional[Language] = None     # the console's language to tell (console_language); None: none told
 
 
@@ -203,7 +229,7 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
     `hold_saves` makes the card keep each save unanswered while the session
     lasts. `timeout` is the simulator's own bound for a run nobody stops,
     after which the game is ended the same way and the record says so."""
-    launch = Launch(entry, profile, content=content, display=display, extra_env=extra_env,
+    launch = Launch(entry, profile, content=content, display=Display(display), extra_env=extra_env,
                     console_env=console_env, root=root)
     return simulate(card, launch, StopPolicy(after=stop_after, timeout=timeout, when=stop_when),
                     SaveFaults(fail=fail, delay=save_delay, hold=hold_saves), log)
@@ -256,21 +282,23 @@ def _judge(card: SimCard, launch: Launch, policy: StopPolicy, faults: SaveFaults
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
     by_directory = bool(card.info.get("saves_directory"))
     tracked = _ends_tracked(by_directory, policy, faults, launch)
-    refuse_session_variables(launch.extra_env or {})
+    refuse_session_variables({**(launch.extra_env or {}), **(launch.lab_env or {})})
     no_panel = _front_display_asked(launch)
     record_of = profile_record(profile, launch.mun_os)
     session_of = record_of["session"]
     entry = Path(launch.entry)
     if not entry.is_file():
         raise MdkError("E-ENTRY", f"The entry {entry} does not exist.", "Build the project first (`mdk build`).")
-    if launch.lose_display and session_of["display"] != "wayland":
+    if session_of["display"] == "wayland":
+        refuse_display_variables(launch.extra_env or {})
+    if launch.display.lose and session_of["display"] != "wayland":
         raise MdkError("E-SIM-DISPLAY", f"The profile {profile} has no display server to lose.",
                        "--lose-display is for a profile whose games draw through one.")
-    if launch.screenshot is not None:
+    if launch.display.screenshot is not None:
         if session_of["display"] != "wayland":
             raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
                            "--screenshot is for a profile whose games draw through one.")
-        display_server.screenshot_target(Path(launch.screenshot))
+        display_server.screenshot_target(Path(launch.display.screenshot))
     return _Plan(by_directory, tracked, no_panel, record_of)
 
 
@@ -289,28 +317,33 @@ class _Session:
         self.name = "s" + uuid.uuid4().hex[:10]
         self.dest = Path(self.holder) / self.name
         self.work = self.dest / "work"
-        self.work.mkdir(parents=True)
+        self.dest.mkdir()
+        self.work.mkdir(mode=0o700)                 # as a console's: the game's alone
         self.ready = self.dest / "ready"
         self.record: Dict[str, Any] = {"session": self.name, "profile": launch.profile, "card": card.info["id"],
                                        "menu_entry": launch.menu_entry,
                                        "language": launch.language.code if launch.language else None}
+        if launch.lab_env:
+            self.record["laboratory"] = {"environment": dict(launch.lab_env)}
         # The steps the simulator takes, in seconds from here, named as the console's launch record names
-        # the same steps (docs/runtime.md). The game's word that it is ready is kept apart, and no first
-        # picture is ever noted (FIRST_IMAGE_UNSEEN).
+        # the same steps (docs/runtime.md). The game's word that it is ready is kept apart.
         self.begun = time.monotonic()
         self.started = self.begun                   # the game's start, once run() has started it
         self.stages: Dict[str, float] = {}
         self.record.update(stages=self.stages, ready=None,
-                           first_image={"seen": False, "why": FIRST_IMAGE_UNSEEN[self.session_of["display"]]})
+                           first_image={"seen": False, "why": FIRST_IMAGE_UNSEEN.get(self.session_of["display"], "")})
         self.gate: Optional[SaveGate] = None
         self.panel: Optional[frontpanel.Panel] = None
         self.compositor: Optional["display_server.Compositor"] = None
+        self.told = False                                       # the console's module is in it: a first picture is told
+        self.picture: Optional[presentation.FirstImage] = None  # and is waited for, once the game has started
         self.process: Optional["subprocess.Popen[bytes]"] = None
         self.earlier: Optional[Path] = None                     # what the card held, while it can still be given back
         self.kept: Optional[dirsaves.DirectorySaves] = None     # the directory saves of a card that declares them
         self.processes: Optional[ended.Session] = None          # and the processes of its game
         self.taken: Dict[str, Any] = {}                         # what was done of the display server, as asked
         self.asked: List[int] = []                              # the signals of a person's stop, as they came
+        self.asked_at = self.begun                              # when the game was asked to stop, if it was
         self.reached_state = False                              # what --stop-when names happened
 
     def said(self, line: str) -> None:
@@ -357,8 +390,8 @@ class _Session:
             facts.update(SAVE_FILE=str(work / "save.json"), SAVE_SOCKET=str(self.dest / "save.sock"))
         if launch.content is not None:
             facts["CONTENT_DIR"] = str(Path(launch.content).resolve())
-        if launch.display and self.session_of["display_mode"]:
-            facts["DISPLAY_MODE"] = launch.display
+        if launch.display.mode and self.session_of["display_mode"]:
+            facts["DISPLAY_MODE"] = launch.display.mode
         if launch.menu_entry is not None:           # Play sets no such variable, not even an empty one
             facts["MENU_ENTRY"] = launch.menu_entry
         if launch.language is not None:             # none told sets none, as a MUN OS that tells no language
@@ -384,38 +417,57 @@ class _Session:
         if launch.libraries:
             environment.update(loaded.environment(self.dest))
         if self.session_of["display"] == "wayland":
-            # The console gives such a game a display server of its own; so does the simulator.
-            self.compositor = display_server.start(self.dest / "runtime", launch.display or "1920x1080")
-            environment.update(self.compositor.environment())
-            environment["XDG_CACHE_HOME"] = str(self._cache())
+            environment.update(self._display_session())
+        environment.update(launch.lab_env or {})
         return environment
 
-    def _cache(self) -> Path:
+    def _display_session(self) -> Dict[str, str]:
+        """The display server of a session whose games draw through one, as a
+        console gives them one, and what the game is told with it: the
+        server's socket by its absolute path, for XDG_RUNTIME_DIR a folder of
+        the game's own (its HOME) and never the server's, and its cache."""
+        module = presentation.build(self.launch.mun_os, self.dest)
+        self.told = module.path is not None
+        self.record["first_image"]["why"] = module.why
+        self.compositor = display_server.start(self.dest / "runtime", self.launch.display.mode or "1920x1080",
+                                               module=module.path, session=self.name)
+        environment = self.compositor.environment()
+        environment["XDG_RUNTIME_DIR"] = str(self.work)
+        cache, why = self._cache()
+        self.record["cache"] = {"given": cache is not None, **({"why": why} if cache is None else {})}
+        if cache is not None:
+            environment["XDG_CACHE_HOME"] = str(cache)
+        else:
+            # As a console that has none to give: Mesa would fall back to HOME, which is the game's memory.
+            environment["MESA_SHADER_CACHE_DISABLE"] = "true"
+        return environment
+
+    def _cache(self) -> Tuple[Optional[Path], str]:
         """The game's cache, for a profile whose games draw through a display
-        server: the one the run names, kept between the game's sessions as the
-        profile's proposal keeps one (its shaders, the graphics driver's), or
-        else one of this session's. Never inside the card's folder: a cache is
-        regenerable and no save, and --fresh gives up the saves, not it. Made
-        before the game starts, as a console gives it.
+        server: the folder the run names, kept between the game's sessions as
+        a console keeps one (the engine's shaders, the graphics driver's); or
+        None, and why the session has none. Never inside the card's folder: a
+        cache is regenerable and no save, and --fresh gives up the saves, not
+        it. Made before the game starts, as a console gives it.
 
         A named cache that cannot be used (a file where it or a folder above
         it should be, or a folder this user cannot write to) costs the game
-        nothing but the time to make it again: the session says so and has one
-        of its own, and whatever is at that path is left as it was."""
-        own = self.work / ".cache"
+        nothing but the time to compile again: the session says so and goes
+        on without one, as a console does, and whatever is at that path is
+        left as it was."""
         named = self.launch.cache
-        if named is not None:
-            try:
-                named.mkdir(mode=0o700, parents=True, exist_ok=True)
-                if os.access(named, os.W_OK | os.X_OK):
-                    return named
-                why = "this user cannot write to it"
-            except OSError as exc:
-                why = exc.strerror or str(exc)
-            self.said(f"the cache {named} cannot be used ({why}); this session has one of its own instead, "
-                      "gone with it, and what is at that path was left as it was")
-        own.mkdir(mode=0o700, exist_ok=True)
-        return own
+        if named is None:
+            return None, "the run gives it none"
+        try:
+            named.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if os.access(named, os.W_OK | os.X_OK):
+                return named, ""
+            why = "this user cannot write to it"
+        except OSError as exc:
+            why = exc.strerror or str(exc)
+        self.said(f"the cache {named} cannot be used ({why}); this session has none, as on a console that cannot "
+                  "give one, and what is at that path was left as it was")
+        return None, f"{named} cannot be used: {why}"
 
     def _services(self, environment: Dict[str, str], faults: SaveFaults) -> None:
         """The save service, the front display and the following of the game's
@@ -496,6 +548,8 @@ class _Session:
             raise MdkError("E-START", f"The game could not be started: {exc}.")
         self.process = process
         self.reached("running")
+        if self.told and self.compositor is not None:
+            self.picture = presentation.FirstImage(self.started, self.compositor.first_image)
         if self.earlier is not None:                # the session has begun: the earlier save is given up
             shutil.rmtree(self.earlier, ignore_errors=True)
         return self._wait(process, policy, self._when_ready())
@@ -506,9 +560,9 @@ class _Session:
         run asked."""
         launch, compositor = self.launch, self.compositor
         shot: Optional[Callable[[], Any]] = None
-        if compositor is not None and launch.screenshot is not None:
-            shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), self.taken)
-        if compositor is not None and launch.lose_display:
+        if compositor is not None and launch.display.screenshot is not None:
+            shot = functools.partial(_take_picture, compositor, Path(launch.display.screenshot), self.taken)
+        if compositor is not None and launch.display.lose:
             shot = functools.partial(_then, shot, functools.partial(_lose, compositor, self.taken))
 
         def when_ready() -> None:
@@ -530,7 +584,9 @@ class _Session:
         A session's display server is watched while the game runs. If it is
         lost, the session is over whatever the game goes on doing: the game is
         ended as on any stop, with the reason "display_lost", and never waited
-        for longer than the grace period.
+        for longer than the grace period. Where a first picture is told, a
+        game that shows none within the console's bound is ended with the
+        reason "no_image".
 
         A person's stop (interrupt.py) comes before any other reason, and
         the game is ended as on any stop. A second one does not cut the
@@ -547,6 +603,7 @@ class _Session:
             if reason is None:
                 time.sleep(0.02)
                 continue
+            self.asked_at = now
             stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
             if reason == "interrupted":
                 stop["interrupt"] = signal.Signals(self.asked[0]).name
@@ -570,13 +627,16 @@ class _Session:
 
     def _why(self, policy: StopPolicy, now: float) -> Optional[str]:
         """Why the game is to be stopped at `now`, if it is: a person's stop,
-        a lost display server, a stop `policy` asks for, then its time limit."""
+        a lost display server, a stop `policy` asks for, a first picture that
+        did not come in its time, then the run's own time limit."""
         if self.asked:
             return "interrupted"
         if self.compositor is not None and not self.compositor.alive():
             return "display_lost"
         if (policy.after is not None and now >= self.started + policy.after) or self.reached_state:
             return "stop"
+        if self.picture is not None and self.picture.check(now) == "absent":
+            return "no_image"
         if policy.timeout is not None and now >= self.started + policy.timeout:
             return "timeout"
         return None
@@ -594,6 +654,8 @@ class _Session:
             # taken goes on, as on a console.
             self.gate.end_session()
         record.update(result_of(cast("subprocess.Popen[bytes]", self.process).returncode))
+        if self.picture is not None:
+            self._account_picture(self.picture, stop)
         self.reached("result")
         record["seconds"] = round(time.monotonic() - self.started, 3)
         record["stop"] = stop
@@ -616,20 +678,49 @@ class _Session:
         if self.compositor is not None:
             record["display"] = self._display(self.compositor, stop)
 
+    def _account_picture(self, picture: presentation.FirstImage, stop: Dict[str, Any]) -> None:
+        """The game's first picture, looked for once more now that the game is
+        gone (one shown just before the end was shown), and the reason a
+        console would give for the end of this session. That reason is kept
+        beside how the game's process ended, and neither is made from the
+        other: a game stopped before its first picture is `cancelled` whatever
+        its process did then, and one that failed by itself is `failed`."""
+        picture.check(time.monotonic())
+        report, seen = picture.report, picture.state == "shown"
+        told: Dict[str, Any] = {"seen": seen}
+        if report is not None and report.at is not None:
+            told.update(game_seconds=round(report.at - picture.since, 3), error=report.error)
+        if seen and report is not None:
+            told["size"] = f"{report.width}x{report.height}"
+            if report.at is not None:
+                self.stages["first_image"] = round(report.at - self.begun, 3)
+        elif picture.state == "absent":
+            told["why"] = f"none in the {presentation.FIRST_IMAGE_TIMEOUT:g} s a console waits for it"
+        else:
+            told["why"] = "the game ended before it showed one"
+        self.record["first_image"] = told
+        reason = stop.get("reason")
+        if reason in ("display_lost", "no_image"):
+            self.record["console_reason"] = reason
+        elif stop["requested"]:                         # by the run, which stands here for the player
+            self.record["console_reason"] = "closed_by_player" if picture.shown_by(self.asked_at) else "cancelled"
+        else:
+            self.record["console_reason"] = self.record["result"]
+
     def _display(self, compositor: "display_server.Compositor", stop: Dict[str, Any]) -> Dict[str, Any]:
         """The display server's part of the record."""
-        launch = self.launch
+        asked = self.launch.display
         # Lost: gone while the game ran (the session was then ended), or found gone at its end.
-        shown: Dict[str, Any] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
+        shown: Dict[str, Any] = {"server": "weston, headless", "mode": asked.mode or "1920x1080",
                                  "lost": stop.get("reason") == "display_lost" or not compositor.alive()}
-        if launch.lose_display:
+        if asked.lose:
             # Asked for and done are two things: a game that ends before it
             # says it is ready leaves the loss asked for and never tried.
             shown["loss"] = {"requested": True, "triggered": bool(self.taken.get("lost_on_request"))}
-        if launch.screenshot is not None:
+        if asked.screenshot is not None:
             # Asked for by name: it is there, whole and new, or the record says why it is not.
             failed = self.taken["failed"] if self.taken.get("asked") else "the game ended before it said it was ready"
-            shown["screenshot"] = {"file": str(launch.screenshot), "taken": failed is None,
+            shown["screenshot"] = {"file": str(asked.screenshot), "taken": failed is None,
                                    **({} if failed is None else {"reason": failed})}
         return shown
 
@@ -768,7 +859,7 @@ def _silent_sound(dest: Path, record: Dict[str, Any]) -> Dict[str, str]:
     sound servers that are not there. And the session gets a runtime folder
     of its own, for it alone: sound libraries look for one before anything
     else and complain of its absence. A session with a display server has
-    that server's folder instead (the caller sets it afterwards)."""
+    its HOME for it instead, as on a console (the caller sets it afterwards)."""
     try:
         cards = SOUND_CARDS.read_text(encoding="utf-8", errors="replace")
     except OSError:

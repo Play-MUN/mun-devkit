@@ -20,7 +20,10 @@
 # with no screen behind it. Mesa's software Vulkan driver lets a Vulkan game
 # run the same way. Both are the simulator's: neither says a console has
 # them, and `mdk sim --libraries` judges what a game loads by the profile's
-# own packages, not by what is installed here.
+# own packages, not by what is installed here. The headers of Weston's library
+# build the module with which a console's compositor tells a game's first
+# picture, from the MUN OS checkout in use (mdk/presentation.py): the
+# simulator's, and nothing a game is built with.
 #
 # The snapshot is fetched over plain HTTP because the base image carries no
 # certificate store; apt verifies every package against the archive's signed
@@ -43,6 +46,7 @@ RUN rm -f /etc/apt/sources.list /etc/apt/sources.list.d/* \
       libsdl2-dev libopenal-dev \
       libgl1 libegl1 libgbm1 libgl1-mesa-dri \
       weston libvulkan-dev libvulkan1 mesa-vulkan-drivers \
+      libweston-14-dev pkg-config \
  && rm -rf /var/lib/apt/lists/*
 
 # What this environment is, for build records.

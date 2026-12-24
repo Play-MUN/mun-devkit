@@ -343,7 +343,7 @@ home = pathlib.Path(os.environ["HOME"]) / ".moon/save"
 play = json.loads(os.environ.get("PLAY", "{}"))
 shown = {}
 if play.get("display"):
-    shown["display"] = (pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]).is_socket()
+    shown["display"] = pathlib.Path(os.environ["WAYLAND_DISPLAY"]).is_socket()
 print("FOUND " + json.dumps({"units": {path.name: path.read_bytes().hex() for path in home.iterdir()},
                              "service": sorted(set(os.environ) & {"MUN_SAVE_FILE", "MUN_SAVE_SOCKET"}), **shown}),
       flush=True)

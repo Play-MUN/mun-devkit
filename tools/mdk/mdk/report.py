@@ -62,7 +62,8 @@ def status(record: Dict[str, Any]) -> int:
     exited with 0 by itself or on a stop, and the simulator's own parts held;
     3 when the game failed, crashed or had to be killed; 4 when the game's
     own result is good and the session is still not one to trust: its display
-    server was lost under it (asked for with --lose-display or not), or
+    server was lost under it (asked for with --lose-display or not), it
+    showed no picture in the time a console gives it for one, or
     something the run asked of the simulator was not done: a picture not
     taken, a loss of the display never tried, a --stop-when whose moment
     never came, the game's processes not all seen to end, the save service
@@ -84,7 +85,8 @@ def status(record: Dict[str, Any]) -> int:
              or not record.get("stop_when", {"reached": True})["reached"])  # a moment waited for that never came
     over = (record.get("ended", {"verified": True})["verified"]
             and record.get("save_service", {"stopped": True})["stopped"])
-    if shown.get("lost") or unmet or not over or not dirsaves.trusted(record.get("directory_saves")):
+    ended_by_console = record["stop"].get("reason") == "no_image"
+    if shown.get("lost") or ended_by_console or unmet or not over or not dirsaves.trusted(record.get("directory_saves")):
         return 4
     if not frontpanel.trusted(record.get("front_display")):     # asked of the panel and not done
         return 4
@@ -106,6 +108,30 @@ def _whose_end(record: Dict[str, Any]) -> str:
     if stop.get("killed"):
         return ""                       # the kill is said in the line already
     return ": that status came after the stop it was asked for, not by itself"
+
+
+def _first_image(record: Dict[str, Any]) -> List[str]:
+    """What is told of the first picture of a game that draws through a
+    display server, of the reason a console would give for the end of its
+    session, and of a cache it did not have."""
+    if "display" not in record:
+        return []
+    told, lines = record["first_image"], []
+    if told["seen"]:
+        when = (f"{told['game_seconds']} s after the game started" if "game_seconds" in told
+                else "at a time the display server could not tell")
+        lines.append(f"  first picture: presented {when}. The display server has no screen: this says that a picture came, "
+                     "not how soon a console shows one")
+    elif record["stop"].get("reason") == "no_image":
+        lines.append(f"  E-SIM-NO-IMAGE the game showed no picture: {told['why']}, and the session was ended as a console "
+                     "ends it")
+    else:
+        lines.append(f"  first picture: {'none' if 'console_reason' in record else 'not observed'}: {told['why']}")
+    if "console_reason" in record:
+        lines.append(f"  the reason a console would give for this end: {record['console_reason']}")
+    if not record["cache"]["given"]:
+        lines.append(f"  cache: none this session ({record['cache']['why']}); what the game compiled is not kept")
+    return lines
 
 
 def describe(record: Dict[str, Any]) -> str:
@@ -137,6 +163,9 @@ def describe(record: Dict[str, Any]) -> str:
     refused = [save["code"] for save in saves if not save["ok"] and save["code"] != SAVE_TIMEOUT]
     lines = [f"session {record['session']}: {restored}",
              f"  game {ending} after {record['seconds']} s{_whose_end(record)}"]
+    if record.get("laboratory"):
+        set_by_hand = ", ".join(f"{name}={value}" for name, value in record["laboratory"]["environment"].items())
+        lines.insert(0, f"LABORATORY session, not one a console gives (--lab-env): {set_by_hand}")
     if record.get("menu_entry"):
         lines.insert(1, f"  started from the menu's option {record['menu_entry']} (MUN_MENU_ENTRY), not Play")
     if record.get("language"):
@@ -176,6 +205,7 @@ def describe(record: Dict[str, Any]) -> str:
     if asked and not asked["triggered"]:
         lines.append("  E-SIM-NOT-DONE the simulator could not trigger the requested display loss before the "
                      "game or its display server stopped")
+    lines += _first_image(record)
     if record.get("sound"):
         lines.append("  sound: no sound card here, so the session had a silent device: nothing was played")
     picture = (shown or {}).get("screenshot")

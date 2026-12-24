@@ -8,7 +8,8 @@ What this establishes, in the SDK environment: the sample builds with the
 console's options; the simulator gives it a display server of the session's
 own; it is given a device that offers Vulkan 1.3 or later and says which;
 it shows an image, which the display server's own screenshot confirms pixel
-for pixel; it ends cleanly when stopped; and it loads nothing the beta
+for pixel; its first picture is told by the module of the MUN OS in use, if
+that one has it; it ends cleanly when stopped; and it loads nothing the beta
 profile's packages do not bring.
 
 The device here is Mesa's software one. Nothing is said about a console's
@@ -27,9 +28,42 @@ from pathlib import Path
 
 from godot3 import environment
 from pictures import pixel, read_png
-from support import ROOT, isolate_git, needs
+from support import MUN_OS, ROOT, isolate_git, needs
+
+from mdk import osrepo, presentation
 
 ACCENT = (227, 154, 99)  # the colour main.c clears to, #E39A63, as it writes it: 227/255, 154/255, 99/255
+
+
+# A stand-in for the console's module: it says at once what that one says when it is so.
+MODULE = """
+#include <stdio.h>
+#include <stdlib.h>
+#include <weston.h>
+
+static void tell(const char *folder, const char *name)
+{
+	char partial[256], path[256];
+	FILE *report;
+
+	snprintf(partial, sizeof partial, "%s/.%s", folder, name);
+	snprintf(path, sizeof path, "%s/%s", folder, name);
+	report = fopen(partial, "w");
+	fprintf(report, "{\\"format\\": 1, \\"session\\": \\"%s\\", \\"clock\\": \\"monotonic\\","
+		" \\"presented_ns\\": null, \\"error_ns\\": null, \\"published_ns\\": 1,"
+		" \\"width\\": 321, \\"height\\": 123}", getenv("MUN_SESSION"));
+	fclose(report);
+	rename(partial, path);
+}
+
+WL_EXPORT int wet_module_init(struct weston_compositor *compositor, int *argc, char *argv[])
+{
+	(void)compositor, (void)argc, (void)argv;
+	tell(getenv("XDG_RUNTIME_DIR"), "ready");
+	tell(getenv("XDG_RUNTIME_DIR"), "first_image");
+	return 0;
+}
+"""
 
 
 def mdk(*arguments, timeout=900):
@@ -115,6 +149,77 @@ class VulkanSample(unittest.TestCase):
         self.assertTrue(account["judged"])
         self.assertIn("libvulkan.so.1", account["loaded"])
         self.assertEqual((account["outside_profile"], account["unplaced"]), ([], []))
+
+        # The software driver is told apart: no console promises it, and no console has it.
+        driver = {found["package"] for found in account["simulator"]}
+        self.assertIn("mesa-vulkan-drivers", driver)
+
+    def test_its_first_picture_is_told_by_the_module_of_the_mun_os_in_use(self):
+        record, _ = self.session("--stop-when", "ready")
+        told = record["first_image"]
+        if not (MUN_OS / presentation.SOURCES).is_dir():  # as the pinned release: it has no such profile either
+            self.assertNotIn("linux-arm64-wayland-v0", osrepo.mun_card(MUN_OS).validate.PROFILES)
+            self.assertFalse(told["seen"])
+            self.assertIn("has no compositor of its own", told["why"])
+            return
+        self.assertTrue(told["seen"], told)
+        self.assertEqual(told["size"], "1920x1080")
+        # Presented after the game started and before the record closed; the sample says it is ready after it
+        # asked for its first image, so the player's stop finds it on the display or on its way there.
+        self.assertGreater(told["game_seconds"], 0)
+        self.assertLess(record["stages"]["first_image"], record["stages"]["result"])
+        self.assertIn(record["console_reason"], ("closed_by_player", "cancelled"))
+
+    def with_module(self, source, *options):
+        """A session with a MUN OS that is a copy of the one in use whose
+        compositor module is `source`: a stand-in for the console's, so that
+        the way to it is covered whichever MUN OS the tests run against."""
+        holder = Path(tempfile.mkdtemp(prefix="module-", dir=str(ROOT / ".local")))
+        self.addCleanup(shutil.rmtree, holder, True)
+        shutil.copytree(MUN_OS / "tools" / "mun-card", holder / "tools" / "mun-card")
+        for name in osrepo.lock()["files_sha256"]:
+            (holder / name).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(MUN_OS / name, holder / name)
+        (holder / presentation.SOURCES).mkdir(parents=True)
+        (holder / presentation.SOURCES / "stand-in.c").write_text(source, encoding="utf-8")
+        return mdk(
+            "sim",
+            "--project",
+            str(self.project),
+            "--container",
+            "--json",
+            "--timeout",
+            "120",
+            "--mun-os",
+            str(holder),
+            *options,
+        )
+
+    def test_a_module_is_built_from_the_mun_os_in_use_loaded_and_believed(self):
+        done = self.with_module(MODULE, "--stop-when", "ready")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        record = json.loads(done.stdout)
+        # What only the stand-in says: a size no display here has, and a time it cannot tell.
+        self.assertEqual(record["first_image"], {"seen": True, "size": "321x123"})
+        self.assertEqual(record["console_reason"], "closed_by_player")
+
+    def test_a_module_that_does_not_build_is_an_error_and_the_game_is_not_started(self):
+        done = self.with_module(MODULE.replace("wet_module_init(struct", "wet_module_init(no_such_type"))
+        self.assertEqual((done.returncode, done.stdout), (1, ""))
+        self.assertIn("E-SIM-DISPLAY", done.stderr)
+        self.assertIn("no_such_type", done.stderr)  # the compiler's own words
+        self.assertNotIn("hello-vulkan:", done.stderr)
+
+    def test_the_game_s_cache_is_kept_between_runs_and_no_cache_leaves_none(self):
+        kept = self.project / "build" / "sim-cache" / "mun.hellovulkan"
+        record, _ = self.session("--env", "MUN_HELLO_FRAMES=3")
+        self.assertEqual(record["cache"], {"given": True})
+        held = sorted(path.relative_to(kept) for path in kept.rglob("*"))
+        self.assertTrue(held)  # the driver's own, in the folder a console gives it
+        shutil.rmtree(kept)
+        record, _ = self.session("--env", "MUN_HELLO_FRAMES=3", "--no-cache")
+        self.assertFalse(record["cache"]["given"])
+        self.assertFalse(kept.exists())
 
     def test_a_folder_named_as_the_picture_is_refused_before_the_session(self):
         (self.project / "build" / "shots").mkdir(exist_ok=True)

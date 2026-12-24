@@ -34,7 +34,7 @@ class SessionOptions(Scratch):
         card = self.card()
         old = sim.run_session(probe, card, profile, self.scratch, "1280x720", {"PROBE": "yes"},
                               False, None, PATIENCE, root=self.scratch)
-        launch = sim.Launch(probe, profile, content=self.scratch, display="1280x720",
+        launch = sim.Launch(probe, profile, content=self.scratch, display=sim.Display("1280x720"),
                             extra_env={"PROBE": "yes"}, root=self.scratch)
         new = sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE))
         for result in (old, new):
@@ -313,12 +313,13 @@ class Sound(Scratch):
         for cards in (self.scratch / "none", self.scratch / "cards"):
             self.assertEqual(self.also(cards, console_env=True)[0], named)
 
-    def test_a_session_with_a_display_server_has_that_server_s_folder(self):
+    def test_a_session_with_a_display_server_has_its_home_for_a_runtime_folder(self):
+        # As a console gives it: the server's own folder is never the game's.
         class Server:
             runtime = self.scratch / "the server's"
 
             def environment(self):
-                return {"XDG_RUNTIME_DIR": str(self.runtime), "WAYLAND_DISPLAY": "wayland-0"}
+                return {"WAYLAND_DISPLAY": str(self.runtime / "wayland-0")}
 
             def alive(self):
                 return True
@@ -328,14 +329,16 @@ class Sound(Scratch):
 
         Server.runtime.mkdir(mode=0o700)
         probe = self.scratch / "probe"
-        probe.write_text(self.ALSO)
+        probe.write_text(self.ALSO + 'printf "%s\\n%s\\n" "$HOME" "$WAYLAND_DISPLAY" >> "$TOLD"\n')
         told = self.scratch / "told"
         with mock.patch.object(sim, "SOUND_CARDS", self.scratch / "none"), \
                 mock.patch.object(sim.display_server, "start", return_value=Server()):
             record = sim.simulate(self.card(), sim.Launch(probe, "linux-arm64-wayland-v0", extra_env={"TOLD": str(told)},
                                                           root=self.scratch), sim.StopPolicy(timeout=PATIENCE))
         self.assertEqual((record["result"], record["sound"]["device"]), ("exited", "silent"))
-        self.assertEqual(told.read_text().splitlines()[1], str(Server.runtime))
+        _, runtime, mode, home, server = told.read_text().splitlines()
+        self.assertEqual((runtime, mode), (home, "drwx------"))
+        self.assertEqual(server, str(Server.runtime / "wayland-0"))
 
 
 class SaveRequests(Scratch):

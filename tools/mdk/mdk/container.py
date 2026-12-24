@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import interrupt, osrepo
+from . import interrupt, osrepo, presentation
 from .errors import MdkError
 
 DOCKERFILE = osrepo.DEVKIT_ROOT / "tools" / "env" / "Dockerfile"
@@ -87,9 +87,10 @@ LAUNCHER_LISTS = "services/mun-launchd/deploy"
 def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str, str]] = None,
         capture: bool = False, tee: bool = False) -> subprocess.CompletedProcess:
     """Run `argv` in the environment with the project at /work (writable),
-    the devkit at /opt/mun-devkit and, at /opt/mun-os, MUN OS's card package,
-    its lists of the profiles' packages and its launcher (all read-only), without
-    network, as the calling user.
+    the devkit at /opt/mun-devkit and, at /opt/mun-os, the parts of MUN OS
+    mdk reads there (its card package, its lists of the profiles' packages, its
+    launcher's tables and its compositor's module, where it has them), all
+    read-only, without network, as the calling user.
 
     With `tee`, what it prints (both streams, as one) is shown as it comes
     and also returned in `stdout`.
@@ -118,6 +119,10 @@ def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str
         launcher = Path(mun_os).resolve() / source
         if launcher.is_file():
             command += ["-v", f"{launcher}:/opt/mun-os/{source}:ro"]
+    # The compositor's module, which a simulated session builds and loads to tell a first picture (presentation.py).
+    module = Path(mun_os).resolve() / presentation.SOURCES
+    if module.is_dir():
+        command += ["-v", f"{module}:/opt/mun-os/{presentation.SOURCES}:ro"]
     for name, value in (env or {}).items():
         command += ["-e", f"{name}={value}"]
     command += [image_tag(), *argv]

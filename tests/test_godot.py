@@ -29,7 +29,7 @@ from pictures import pixel, read_png
 from support import (HAS_MENU, LANGUAGE_KEPT, MUN_OS, ROOT, isolate_git, language_probe, language_wanted, needs,
                      refused_for_its_menu)
 
-from mdk import checks, container, new, sim
+from mdk import checks, container, new, presentation, sim
 from mdk.errors import MdkError
 
 VERSION = "4.7.2-stable"
@@ -562,7 +562,7 @@ class GodotWayland(unittest.TestCase):
 
     def test_it_draws_through_the_session_s_display_server_and_is_shown(self):
         record, log = self.session("up up idle:20 ready idle:100000", "--fresh", "--stop-when", "ready",
-                                   "--screenshot", "build/screen.png")
+                                   "--screenshot", "build/screen.png", "--libraries")
         said = re.search(r"Vulkan (\d+)\.(\d+)\.\d+ - Forward Mobile - Using Device #0: (.+)", log)
         self.assertIsNotNone(said, log)
         self.assertGreaterEqual((int(said.group(1)), int(said.group(2))), (1, 3))
@@ -575,6 +575,17 @@ class GodotWayland(unittest.TestCase):
         self.assertEqual(pixel(rows, 960, 5), (227, 154, 99))           # the accent bar, #E39A63
         self.assertEqual(pixel(rows, 10, 500), (22, 32, 43))            # the background, #16202B
         self.assertGreater(len({pixel(rows, x, y) for y in range(0, height, 37) for x in range(0, width, 41)}), 2)
+        # Its first picture is told where the MUN OS in use has the module that tells one, and only there.
+        self.assertEqual(record["first_image"]["seen"], (MUN_OS / presentation.SOURCES).is_dir(), record["first_image"])
+        # What it loads is the profile's, the simulator's software driver told apart, but for the system's
+        # font finder, which the engine opens where there is one and does without elsewhere, and what that
+        # library brings with it (Debian's libfontconfig1 needs libfreetype6, and that the other three).
+        account = record["libraries"]
+        self.assertTrue(account["judged"], account)
+        self.assertIn("libvulkan.so.1", account["loaded"])
+        self.assertLessEqual({found["package"] for found in account["outside_profile"]},
+                             {"libfontconfig1", "libfreetype6", "libbrotli1", "libbz2-1.0", "libpng16-16t64"})
+        self.assertEqual(account["unplaced"], [])
         # Stopped while drawing under the display server: the engine's own quit, in time.
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
