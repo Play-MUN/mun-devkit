@@ -20,7 +20,7 @@ from unittest import mock
 
 from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, attended, connect, console_frames, save_line
 
-from mdk import new, sim
+from mdk import new, savegate, sim
 from mdk.errors import MdkError
 
 
@@ -532,10 +532,19 @@ class SaveRequests(Scratch):
         game.write_text("#!/bin/sh\nexit 0\n")
         reading = threading.Event()
         self.addCleanup(reading.set)
+        given, join = [], threading.Thread.join
+
+        def joined(thread, timeout=None):
+            if thread.name == "save-gate":
+                given.append(timeout)
+            return join(thread, timeout)
+
         with mock.patch.object(sim.SaveGate, "_serve", lambda gate: reading.wait()), \
-                mock.patch.object(sim, "SAVE_SERVICE_BOUND", 0.0):
+                mock.patch.object(threading.Thread, "join", joined), \
+                mock.patch.object(savegate, "SAVE_SERVICE_BOUND", 0.0):
             record = sim.simulate(self.card(), sim.Launch(game, "linux-arm64-v0", root=self.scratch),
                                   sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
+        self.assertEqual(given, [0.0])              # the bound of this test, and not the simulator's own two seconds
         self.assertEqual((record["result"], record["save_service"]), ("exited", {"stopped": False}))
         self.assertEqual(sim.status(record), 4)
         self.assertEqual(sim.status({**record, "result": "failed", "exit_code": 1}), 3)
@@ -866,7 +875,7 @@ class TheLineLimit(unittest.TestCase):
             for data in (line + b"\n", line):
                 with self.subTest(length=length, finished=data.endswith(b"\n")):
                     console = self.outcome(frames.LineReader(limit=self.LIMIT), data, frames.FrameTooLarge)
-                    simulator = self.outcome(sim._LineReader(self.LIMIT), data, OverflowError)
+                    simulator = self.outcome(savegate._LineReader(self.LIMIT), data, OverflowError)
                     self.assertEqual(simulator, console)
 
 
