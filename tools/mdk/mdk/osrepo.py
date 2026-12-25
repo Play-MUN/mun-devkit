@@ -19,6 +19,7 @@ import sys
 from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
+from . import osbounds
 from .errors import MdkError
 
 DEVKIT_ROOT = Path(__file__).resolve().parents[3]
@@ -69,17 +70,12 @@ def write_reference(root: Path) -> Dict[str, Any]:
     if commit is None:
         raise MdkError("E-OS-REFERENCE", f"{root} is not a Git checkout of MUN OS.",
                        "A development reference is made from a checkout: it records a commit.")
-    trees, files = {}, {}
-    for tree in published["trees"]:
-        if _git(root, "status", "--porcelain", "--", tree):
-            raise MdkError("E-OS-REFERENCE", f"{tree} has uncommitted changes in {root}.",
-                           "Commit them there first: a reference is an exact revision.")
-        trees[tree] = _git(root, "rev-parse", f"HEAD:{tree}")
-    for name in published["files_sha256"]:
+    for name in (*published["trees"], *published["files_sha256"], *osbounds.SOURCES):
         if _git(root, "status", "--porcelain", "--", name):
             raise MdkError("E-OS-REFERENCE", f"{name} has uncommitted changes in {root}.",
                            "Commit them there first: a reference is an exact revision.")
-        files[name] = _sha256(root / name)
+    trees = {tree: _git(root, "rev-parse", f"HEAD:{tree}") for tree in published["trees"]}
+    files = {name: _sha256(root / name) for name in published["files_sha256"]}
     reference = {"_comment": "A development reference of MUN OS for this computer only (mdk os reference). Not the "
                              "published pin, which is mun-os.lock.json.",
                  "repository": published["repository"],
@@ -213,6 +209,11 @@ def identity(root: Path) -> Dict[str, Any]:
                 found["differences"].append(f"{tree} is tree {have}, pinned {wanted}")
             if _git(root, "status", "--porcelain", "--", tree):
                 found["differences"].append(f"{tree} has uncommitted changes")
+        # The bounds mdk reads are a revision's own (osbounds.py): the lock names no hash of them, and a file
+        # changed since the commit is not that revision's.
+        for name in osbounds.SOURCES:
+            if _git(root, "status", "--porcelain", "--", name):
+                found["differences"].append(f"{name} has uncommitted changes")
     for name, wanted in pinned["files_sha256"].items():
         have = _sha256(root / name)
         if have is None and commit is None:

@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import interrupt, osrepo, presentation
+from . import interrupt, osbounds, osrepo, presentation
 from .errors import MdkError
 
 DOCKERFILE = osrepo.DEVKIT_ROOT / "tools" / "env" / "Dockerfile"
@@ -82,15 +82,20 @@ def require_image() -> None:
 
 # Where MUN OS keeps the lists of its runtime profiles' packages.
 LAUNCHER_LISTS = "services/mun-launchd/deploy"
+# What mdk reads of MUN OS besides its card package, each where a MUN OS has it: the lists of the profiles' packages,
+# which say what a profile promises (project.profile_record), with the launch store's mount among them; the launcher's
+# files with the table of languages a session may tell (osrepo.game_languages); the card service, for the largest entry
+# it takes (osbounds.py); and the compositor's module, which a simulated session builds and loads to tell a first
+# picture (presentation.py). Where the checkout has none, none is made for it: what reads one inside then says so.
+PARTS_READ = (LAUNCHER_LISTS, osrepo.LAUNCHER, osrepo.LAUNCHER_PROFILES, osbounds.CARD_SERVICE, presentation.SOURCES)
 
 
 def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str, str]] = None,
         capture: bool = False, tee: bool = False) -> subprocess.CompletedProcess:
     """Run `argv` in the environment with the project at /work (writable),
     the devkit at /opt/mun-devkit and, at /opt/mun-os, the parts of MUN OS
-    mdk reads there (its card package, its lists of the profiles' packages, its
-    launcher's tables and its compositor's module, where it has them), all
-    read-only, without network, as the calling user.
+    mdk reads there (its card package and PARTS_READ), all read-only,
+    without network, as the calling user.
 
     With `tee`, what it prints (both streams, as one) is shown as it comes
     and also returned in `stdout`.
@@ -109,20 +114,9 @@ def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str
                "-v", f"{Path(mun_os).resolve() / 'tools' / 'mun-card'}:/opt/mun-os/tools/mun-card:ro",
                "-e", "MUN_DEVKIT=/opt/mun-devkit", "-e", "MUN_OS_DIR=/opt/mun-os", "-e", "HOME=/tmp",
                "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/work"]
-    # The lists of the profiles' packages, which say what a profile promises (project.profile_record).
-    # Where the checkout has none, none is made for it: what reads one inside then says so.
-    lists = Path(mun_os).resolve() / LAUNCHER_LISTS
-    if lists.is_dir():
-        command += ["-v", f"{lists}:/opt/mun-os/{LAUNCHER_LISTS}:ro"]
-    # The launcher's files with the table of languages that says which a session may tell (osrepo.game_languages).
-    for source in (osrepo.LAUNCHER, osrepo.LAUNCHER_PROFILES):
-        launcher = Path(mun_os).resolve() / source
-        if launcher.is_file():
-            command += ["-v", f"{launcher}:/opt/mun-os/{source}:ro"]
-    # The compositor's module, which a simulated session builds and loads to tell a first picture (presentation.py).
-    module = Path(mun_os).resolve() / presentation.SOURCES
-    if module.is_dir():
-        command += ["-v", f"{module}:/opt/mun-os/{presentation.SOURCES}:ro"]
+    for part in PARTS_READ:
+        if (Path(mun_os).resolve() / part).exists():
+            command += ["-v", f"{Path(mun_os).resolve() / part}:/opt/mun-os/{part}:ro"]
     for name, value in (env or {}).items():
         command += ["-e", f"{name}={value}"]
     command += [image_tag(), *argv]

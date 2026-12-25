@@ -23,7 +23,7 @@ from unittest import mock
 
 from support import MUN_OS, needs
 
-from mdk import cli, osrepo
+from mdk import cli, osbounds, osrepo
 from mdk.errors import MdkError
 
 PUBLISHED = json.loads(osrepo.LOCK_FILE.read_text(encoding="utf-8"))
@@ -127,6 +127,7 @@ class Revision(Scratch):
         self.os = self.scratch / "os"
         for name in (
             list(PUBLISHED["files_sha256"])
+            + list(osbounds.SOURCES)
             + [f"{tree}/{file}" for tree in PUBLISHED["trees"] for file in ("tool.py", "mun_card/__init__.py")]
             + ["launcher.py"]
         ):
@@ -147,6 +148,23 @@ class Revision(Scratch):
             found = osrepo.identity(self.os)
             self.assertEqual((found["pin"], found["exact"]), ("match", True))
             self.assertEqual(osrepo.require(str(self.os), quiet=True), self.os)
+
+    def test_a_bound_changed_since_the_commit_is_not_that_revision_s(self):
+        # mdk reads the largest entry and the launch store from these files; the lock names no hash of them.
+        for source in osbounds.SOURCES:
+            with self.subTest(source=source), self.asking(strict=True):
+                (self.os / source).write_text("changed\n")
+                found = osrepo.identity(self.os)
+                self.assertEqual(
+                    (found["pin"], found["differences"]), ("differs", [f"{source} has uncommitted changes"])
+                )
+                with self.assertRaises(MdkError) as refused:
+                    osrepo.require(str(self.os), quiet=True)
+                self.assertEqual(refused.exception.code, "E-OS-PIN")
+                with self.assertRaises(MdkError) as unmade:
+                    osrepo.write_reference(self.os)
+                self.assertEqual(unmade.exception.code, "E-OS-REFERENCE")
+                git(self.os, "checkout", "-q", "--", source)
 
     def test_another_commit_with_the_same_tools_is_compatible_and_not_exact(self):
         self.launcher_only_commit()

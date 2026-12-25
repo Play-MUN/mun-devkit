@@ -194,6 +194,12 @@ with its first release.
   and `/dev/shm` of a session, which only a console applies. A profile's
   record now has the launch store's size and the session's `/dev/shm`.
   [docs/limits.md](docs/limits.md) lists every bound and who tells of it.
+- The largest entry and the launch store are the ones the MUN OS in use
+  states, read from the files where that revision sets them; the record's
+  figures serve a copy of MUN OS that does not bring those files. A
+  revision with another maximum is followed without a change to the devkit,
+  a figure that cannot be read with certainty is refused (`E-OS-TOOLS`), and
+  one changed since the checkout's commit makes it differ from the pin.
 - A damaged project lock is refused, not taken for a program in C.
 - Every code `mdk` can say is listed in [docs/errors.md](docs/errors.md).
 - A runtime profile is one record in `contracts/profiles/`, which also says

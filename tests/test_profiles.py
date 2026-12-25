@@ -214,15 +214,24 @@ class Records(unittest.TestCase):
 
     def test_the_entry_s_bound_and_the_launch_store_are_the_console_s(self):
         # The card service's bound on what it copies into memory, and the size of the store it copies
-        # into: each read from where MUN OS sets it (docs/runtime.md, "Bounds and their reasons").
+        # into: each read from where MUN OS sets it (docs/runtime.md, "Bounds and their reasons"). Every
+        # profile has them from the MUN OS in use; the record's own, for a copy that does not bring those
+        # files, are the pinned release's.
+        from mdk import osrepo, project
+
         staged = product_of(MUN_OS / "services" / "mun-cardd" / "cardd.py", "STAGE_MAX_BYTES")
         mount = (MUN_OS / "services" / "mun-launchd" / "deploy" / "run-mun-launch.mount").read_text(encoding="utf-8")
         sizes = re.findall(r"^Options=.*\bsize=(\d+)M\b", mount, re.MULTILINE)
         self.assertEqual(len(sizes), 1, mount)
+        theirs = (staged, int(sizes[0]) * 1024 * 1024)
+        self.assertGreater(theirs[1], theirs[0])  # the store holds the largest entry, and room besides
+        pinned = json.loads(osrepo.LOCK_FILE.read_text(encoding="utf-8"))["commit"]
         for name, ours in EVERY.items():
             with self.subTest(profile=name):
-                self.assertEqual(ours["entry_max_bytes"], staged)
-                self.assertEqual(ours["launch_store_bytes"], int(sizes[0]) * 1024 * 1024)
+                used = project.profile_record(name, MUN_OS)
+                self.assertEqual((used["entry_max_bytes"], used["launch_store_bytes"]), theirs)
+                if osrepo._git(MUN_OS, "rev-parse", "HEAD") == pinned:
+                    self.assertEqual((ours["entry_max_bytes"], ours["launch_store_bytes"]), theirs)
 
     def test_no_module_of_mdk_names_a_profile(self):
         # Outside documentation strings: a name there is an example to read.

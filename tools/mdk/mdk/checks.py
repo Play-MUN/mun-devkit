@@ -379,14 +379,16 @@ def check_menu(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[men
 
 
 def limits(profile: Dict[str, Any], entry: Dict[str, Any]) -> Dict[str, Any]:
-    """What a console allows a session of `profile`, as its record has it
-    (contracts/profiles/), and what the entry's copy leaves of the launch
-    store: the one share of it known before the game runs. The store also
-    holds the game's working directory and the saves being written (MUN OS's
-    docs/runtime.md, "Bounds and their reasons"). Memory, tasks and /dev/shm
-    are a console's own: nothing in mdk applies them, and `stage` says whose
-    figures they are (an accepted profile's are MUN OS's, provisional there;
-    a beta profile's are this devkit's reading)."""
+    """What a console allows a session of `profile`: the largest entry and
+    the launch store as the MUN OS in use states them (osbounds.py), the rest
+    as the profile's record has it (contracts/profiles/), and what the
+    entry's copy leaves of the store: the one share of it known before the
+    game runs. The store also holds the game's working directory and the saves
+    being written (MUN OS's docs/runtime.md, "Bounds and their reasons").
+    Memory, tasks and /dev/shm are a console's own: nothing in mdk applies
+    them, and `stage` says whose figures they are (an accepted profile's are
+    MUN OS's, provisional there; a beta profile's are this devkit's
+    reading)."""
     store = profile["launch_store_bytes"]
     said = {"entry_max_bytes": profile["entry_max_bytes"], "launch_store_bytes": store, **profile["limits"],
             "stage": profile["stage"]}
