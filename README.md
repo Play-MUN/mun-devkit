@@ -453,6 +453,12 @@ says whether there was one. Every folder in `build/sim-cache/` can be
 removed at any time, the one an earlier `mdk` named with the ID alone
 included.
 
+A game with SDL 2 in such a profile asks for the controller by itself:
+`SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1")` before SDL's
+start. SDL passes a controller's buttons on only while the window has the
+keyboard, and with no keyboard plugged in the display server gives it to
+no window. `samples/hello-vulkan` does it.
+
 Without `--language` a session tells the game no language, as the MUN OS
 revision the devkit is pinned to tells none. With `--language CODE` it
 tells it as a MUN OS that has languages does: `MUN_LANGUAGE=CODE`, with

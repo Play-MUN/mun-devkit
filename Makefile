@@ -11,7 +11,7 @@ PYTHON_SOURCES = mdk tools tests samples engines
 # Modules held to the formatter. A module joins when it is written or reworked.
 QUALITY_MODULES = tools/mdk/mdk/loaded.py tests/test_profiles.py tests/test_loaded.py tests/test_osrepo_reference.py tests/test_display.py tests/test_vulkan.py \
                   tests/pictures.py tools/mdk/mdk/display.py tools/mdk/mdk/presentation.py tests/test_presentation.py tests/test_sim_options.py \
-                  tools/mdk/mdk/osbounds.py tests/test_osbounds.py
+                  tools/mdk/mdk/osbounds.py tests/test_osbounds.py tests/test_vulkan_picture.py
 
 check:
 	$(PYTHON) -m unittest discover -s tests -p 'test_*.py' -v

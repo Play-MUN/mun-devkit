@@ -76,7 +76,10 @@ with its first release.
   name only once it is whole and checked: an export that fails leaves an
   earlier pack as it was, and ends with a status other than 0.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
-  Vulkan 1.3, with no engine.
+  Vulkan 1.3, with no engine. It writes on the screen what it is and how to
+  leave it, and leaves with the controller's B or with Escape. It asks SDL
+  for the controller's buttons with no keyboard plugged in, which SDL 2
+  otherwise keeps from a window of a display server.
 - **Godot 4, the shaders it compiles kept between sessions**: when the
   console names a cache for the game in `XDG_CACHE_HOME`, the MUN build
   keeps its shader cache in its `godot` folder, so a later start loads

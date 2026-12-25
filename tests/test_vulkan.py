@@ -7,10 +7,11 @@ server: the beta profile's path, with no engine in it.
 What this establishes, in the SDK environment: the sample builds with the
 console's options; the simulator gives it a display server of the session's
 own; it is given a device that offers Vulkan 1.3 or later and says which;
-it shows an image, which the display server's own screenshot confirms pixel
-for pixel; its first picture is told by the module of the MUN OS in use, if
-that one has it; it ends cleanly when stopped; and it loads nothing the beta
-profile's packages do not bring.
+it shows an image, whose colours and words are read in the display server's
+own screenshot; it leaves with the controller's B, as those words say; its
+first picture is told by the module of the MUN OS in use, if that one has it;
+it ends cleanly when stopped; and it loads nothing the beta profile's packages
+do not bring.
 
 The device here is Mesa's software one. Nothing is said about a console's
 GPU, its driver or its speed.
@@ -29,10 +30,37 @@ from pathlib import Path
 from godot3 import environment
 from pictures import pixel, read_png
 from support import MUN_OS, ROOT, isolate_git, kept_in, needs
+from test_vulkan_picture import SAYS, read_writing
 
 from mdk import osrepo, presentation
 
-ACCENT = (227, 154, 99)  # the colour main.c clears to, #E39A63, as it writes it: 227/255, 154/255, 99/255
+# MUN's accent, #E39A63, and the dark ink of the native sample's background, #16202B: the whole screen, and what is
+# written on it.
+ACCENT = (0xE3, 0x9A, 0x63)
+INK = (0x16, 0x20, 0x2B)
+
+# A player at a controller. Linked into a copy of the sample, whose own source is not touched: the first time the
+# sample looks at what happened, SDL is given a controller of its own making (a virtual one, which it treats as any
+# other), and some images later that controller's BUTTON is pressed.
+PLAYER = """
+#include <SDL2/SDL.h>
+
+int __real_SDL_PollEvent(SDL_Event *event);
+int __wrap_SDL_PollEvent(SDL_Event *event);
+
+int __wrap_SDL_PollEvent(SDL_Event *event)
+{
+	static int looks;
+	static SDL_Joystick *pad;
+
+	if (looks++ == 0)
+		pad = SDL_JoystickOpen(SDL_JoystickAttachVirtual(SDL_JOYSTICK_TYPE_GAMECONTROLLER,
+			SDL_CONTROLLER_AXIS_MAX, SDL_CONTROLLER_BUTTON_MAX, 0));
+	if (looks == 20)
+		SDL_Log("player: %s pressed (%d)", "BUTTON", SDL_JoystickSetVirtualButton(pad, BUTTON, SDL_PRESSED));
+	return __real_SDL_PollEvent(event);
+}
+"""
 
 
 # A stand-in for the console's module: it says at once what that one says when it is so.
@@ -116,11 +144,12 @@ class VulkanSample(unittest.TestCase):
                 "screenshot": {"file": "/work/build/screen.png", "taken": True},
             },
         )
-        # The display server's own picture of the screen: the whole of it is the colour the sample draws.
+        # The display server's own picture of the screen: the sample's two colours and no other, and its words.
         width, height, rows = read_png(self.project / "build" / "screen.png")
         self.assertEqual((width, height), (1920, 1080))
-        seen = {pixel(rows, x, y) for y in range(0, height, 45) for x in range(0, width, 64)}
-        self.assertEqual(seen, {ACCENT})
+        screen = [[pixel(rows, x, y) for x in range(width)] for y in range(height)]
+        self.assertEqual({seen for row in screen for seen in row}, {ACCENT, INK})
+        self.assertEqual(read_writing([bytes(seen == INK for seen in row) for row in screen]), SAYS)
         # And it was stopped as a console stops a game, while it was drawing.
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         self.assertEqual(
@@ -133,6 +162,42 @@ class VulkanSample(unittest.TestCase):
         self.assertIn("hello-vulkan: 1280x720,", log)
         self.assertIn("hello-vulkan: exit 0 after 5 images", log)
         self.assertEqual((record["result"], record["stop"]["requested"]), ("exited", False))
+
+    def played(self, button):
+        """A session of a copy of the sample with a player who presses `button`."""
+        holder = Path(tempfile.mkdtemp(prefix="player-", dir=str(ROOT / ".local")))
+        self.addCleanup(shutil.rmtree, holder, True)
+        project = holder / "hello-vulkan"
+        shutil.copytree(ROOT / "samples" / "hello-vulkan", project, ignore=shutil.ignore_patterns("build"))
+        (project / "player.c").write_text(PLAYER.replace("BUTTON,", f"{button},").replace('"BUTTON"', f'"{button}"'))
+        description = project / "mun-project.toml"
+        text = description.read_text(encoding="utf-8")
+        wrapped = "make SDL_LIBS='player.c -Wl,--wrap=SDL_PollEvent -lSDL2' WARNINGS=-std=c11"
+        self.assertEqual(text.count('run = "make"'), 1)
+        description.write_text(text.replace('run = "make"', f'run = "{wrapped}"'), encoding="utf-8")
+        built = mdk("build", "--project", str(project))
+        self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
+        done = mdk(
+            "sim",
+            "--project",
+            str(project),
+            "--container",
+            "--json",
+            "--timeout",
+            "120",
+            "--env",
+            "MUN_HELLO_FRAMES=60",
+        )
+        self.assertIn(f"player: {button} pressed (0)", done.stderr)
+        return json.loads(done.stdout), int(re.findall(r"hello-vulkan: exit 0 after (\d+) images", done.stderr)[0])
+
+    def test_it_leaves_with_the_controller_s_b_and_with_no_other_button(self):
+        record, images = self.played("SDL_CONTROLLER_BUTTON_B")
+        self.assertEqual((record["result"], record["exit_code"], record["stop"]["requested"]), ("exited", 0, False))
+        self.assertLess(images, 60)  # it did not wait for the images it was told to leave after
+        for other in ("SDL_CONTROLLER_BUTTON_A", "SDL_CONTROLLER_BUTTON_START"):
+            with self.subTest(button=other):
+                self.assertEqual(self.played(other)[1], 60)
 
     def test_stopped_again_and_again_while_drawing_it_ends_cleanly_each_time(self):
         for attempt in range(4):

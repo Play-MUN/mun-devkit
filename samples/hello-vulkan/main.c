@@ -3,10 +3,12 @@
  *
  * MUN Hello (Vulkan): the smallest program that draws with Vulkan 1.3 in a
  * MUN session with a display server. No engine: SDL 2 for the window, and
- * Vulkan itself. It says which device it was given, fills the screen with
- * one colour, and leaves when it is asked to. It clears an image and shows
- * it: no shader, no geometry. It tries the device, the surface and the
- * showing of an image, and is not a model of how an engine draws.
+ * Vulkan itself. It says which device it was given, writes on the screen
+ * what it is and how to leave it, and leaves when it is asked to: with the
+ * controller's B, with Escape, or by the console. The letters are parts of
+ * the image cleared to another colour: no shader, no geometry. It tries
+ * the device, the surface and the showing of an image, and is not a model
+ * of how an engine draws.
  *
  * It asks for Vulkan 1.3 and uses one thing 1.3 made part of the core:
  * drawing straight into an image (dynamic rendering). A device that offers
@@ -35,6 +37,7 @@
 #include <vulkan/vulkan.h>
 
 #include "choice.h"
+#include "picture.h"
 
 _Static_assert(HELLO_ALPHA_OPAQUE == VK_COMPOSITE_ALPHA_OPAQUE_BIT_KHR &&
                    HELLO_ALPHA_PRE_MULTIPLIED == VK_COMPOSITE_ALPHA_PRE_MULTIPLIED_BIT_KHR &&
@@ -92,6 +95,39 @@ static void move_image(VkCommandBuffer commands, VkImage image, VkImageLayout fr
     vkCmdPipelineBarrier(commands, before, after, 0, 0, NULL, 0, NULL, 1, &barrier);
 }
 
+/* What is written on the screen (picture.h), as parts of an image to clear. Returns how many there are. */
+static uint32_t written(VkExtent2D extent, VkClearRect *parts)
+{
+    static struct hello_rect rects[HELLO_RECTS_MOST];
+    uint32_t count = hello_picture(rects, (int)extent.width, (int)extent.height);
+    for (uint32_t i = 0; i < count; i++)
+        parts[i] = (VkClearRect){.rect = {{rects[i].x, rects[i].y}, {(uint32_t)rects[i].width, (uint32_t)rects[i].height}},
+                                 .layerCount = 1};
+    return count;
+}
+
+/* Reads what happened since the last image. True once the player, or the
+ * system, asked to leave. A controller is heard from the moment it is
+ * opened, whether it was there at the start or came later; SDL closes them
+ * all at the end. */
+static int asked_to_leave(void)
+{
+    int leaving = 0;
+    SDL_Event event;
+    while (SDL_PollEvent(&event))
+        switch (event.type) {
+        case SDL_QUIT: leaving = 1; break;
+        case SDL_KEYDOWN: leaving |= event.key.keysym.sym == SDLK_ESCAPE; break;
+        case SDL_CONTROLLERBUTTONDOWN: leaving |= event.cbutton.button == SDL_CONTROLLER_BUTTON_B; break;
+        case SDL_CONTROLLERDEVICEADDED: SDL_GameControllerOpen(event.cdevice.which); break;
+        case SDL_CONTROLLERDEVICEREMOVED:
+            SDL_GameControllerClose(SDL_GameControllerFromInstanceID(event.cdevice.which));
+            break;
+        default: break;
+        }
+    return leaving;
+}
+
 int main(void)
 {
     const char *frames_text = getenv("MUN_HELLO_FRAMES");
@@ -104,6 +140,11 @@ int main(void)
         fprintf(stderr, "hello-vulkan: no display: %s\n", SDL_GetError());
         return 2;
     }
+    /* SDL passes a controller's buttons on only while its window has the keyboard, unless it is told otherwise. On a
+     * display server with no keyboard plugged in no window ever has it, and a console is played without one. */
+    SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1");
+    if (SDL_InitSubSystem(SDL_INIT_GAMECONTROLLER) != 0) /* the keyboard and the console can still end it */
+        fprintf(stderr, "hello-vulkan: no controllers: %s\n", SDL_GetError());
     SDL_Window *window = SDL_CreateWindow("MUN Hello (Vulkan)", SDL_WINDOWPOS_UNDEFINED, SDL_WINDOWPOS_UNDEFINED, 1280, 720,
                                           SDL_WINDOW_VULKAN | SDL_WINDOW_FULLSCREEN_DESKTOP);
     if (window == NULL) {
@@ -273,32 +314,37 @@ int main(void)
     TRY(vkCreateSemaphore(device, &semaphore_info, NULL, &image_ready));
     TRY(vkCreateSemaphore(device, &semaphore_info, NULL, &image_drawn));
 
+    static VkClearRect letters[HELLO_RECTS_MOST];
+    uint32_t letter_count = written(extent, letters);
+    /* MUN's accent colour (#E39A63) for the whole image and a dark ink (#16202B) for what is written on it. */
+    const VkClearValue accent = {.color = {.float32 = {227.0f / 255.0f, 154.0f / 255.0f, 99.0f / 255.0f, 1.0f}}};
+    const VkClearAttachment ink = {.aspectMask = VK_IMAGE_ASPECT_COLOR_BIT,
+                                   .clearValue = {.color = {.float32 = {22.0f / 255.0f, 32.0f / 255.0f, 43.0f / 255.0f,
+                                                                        1.0f}}}};
+
     int leaving = 0;
     while (!leaving && !stop_asked) {
-        SDL_Event event;
-        while (SDL_PollEvent(&event))
-            if (event.type == SDL_QUIT || (event.type == SDL_KEYDOWN && event.key.keysym.sym == SDLK_ESCAPE))
-                leaving = 1;
+        leaving = asked_to_leave();
 
         uint32_t index;
         TRY(vkAcquireNextImageKHR(device, swapchain, UINT64_MAX, image_ready, VK_NULL_HANDLE, &index));
         VkCommandBufferBeginInfo begin = {.sType = VK_STRUCTURE_TYPE_COMMAND_BUFFER_BEGIN_INFO};
         TRY(vkBeginCommandBuffer(commands, &begin));
         move_image(commands, images[index], VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        /* MUN's accent colour (#E39A63): the whole image, drawn by clearing it. */
         VkRenderingAttachmentInfo colour = {.sType = VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO,
                                             .imageView = views[index],
                                             .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
                                             .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
                                             .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
-                                            .clearValue = {.color = {.float32 = {227.0f / 255.0f, 154.0f / 255.0f,
-                                                                                 99.0f / 255.0f, 1.0f}}}};
+                                            .clearValue = accent};
         VkRenderingInfo rendering = {.sType = VK_STRUCTURE_TYPE_RENDERING_INFO,
                                      .renderArea = {{0, 0}, extent},
                                      .layerCount = 1,
                                      .colorAttachmentCount = 1,
                                      .pColorAttachments = &colour};
         vkCmdBeginRendering(commands, &rendering);
+        if (letter_count > 0)
+            vkCmdClearAttachments(commands, 1, &ink, letter_count, letters);
         vkCmdEndRendering(commands);
         move_image(commands, images[index], VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_PRESENT_SRC_KHR);
         TRY(vkEndCommandBuffer(commands));

@@ -483,6 +483,12 @@ dice el resumen. En el registro, `cache` dice si la hubo. Cualquier carpeta
 de `build/sim-cache/` se puede borrar en todo momento, incluida la que un
 `mdk` anterior nombraba solo con el ID.
 
+Un juego con SDL 2 en un perfil así pide el mando por su cuenta:
+`SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1")` antes de
+iniciar SDL. SDL solo entrega los botones de un mando mientras la ventana
+tiene el teclado, y sin un teclado conectado el servidor de pantalla no se
+lo da a ninguna. `samples/hello-vulkan` lo hace.
+
 Sin `--language` una sesión no le dice al juego ningún idioma, como no lo
 dice la revisión de MUN OS a la que está fijado el devkit. Con
 `--language CODE` se lo dice como lo hace un MUN OS que tiene idiomas:
