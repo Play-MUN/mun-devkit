@@ -394,7 +394,8 @@ def parser() -> argparse.ArgumentParser:
                         "graphics driver, the loader or the cache, which --env refuses; the record and what is told "
                         "of it say so")
     p.add_argument("--console-env", action="store_true",
-                   help="also set the profile's device hints as a console does (KMS, ALSA)")
+                   help="also set the variables a console gives the profile's games for its devices (display, sound and "
+                        "controllers)")
     p.add_argument("--fresh", action="store_true",
                    help="start with no save; the one this session would have found is given up once the game has started, "
                         "and no other build's")

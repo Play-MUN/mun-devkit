@@ -489,6 +489,12 @@ iniciar SDL. SDL solo entrega los botones de un mando mientras la ventana
 tiene el teclado, y sin un teclado conectado el servidor de pantalla no se
 lo da a ninguna. `samples/hello-vulkan` lo hace.
 
+Un juego de cualquier perfil que busque los mandos por su cuenta, sin SDL ni
+un motor, vigila la carpeta `/dev/input`. udev anuncia un dispositivo nuevo
+por la red del sistema, y un juego no tiene red: un monitor de udev nunca le
+avisa de un mando que se enciende después. `mdk sim --container` no da
+mandos a la sesión, así que esto se prueba en una consola.
+
 Sin `--language` una sesión no le dice al juego ningún idioma, como no lo
 dice la revisión de MUN OS a la que está fijado el devkit. Con
 `--language CODE` se lo dice como lo hace un MUN OS que tiene idiomas:

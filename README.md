@@ -459,6 +459,12 @@ start. SDL passes a controller's buttons on only while the window has the
 keyboard, and with no keyboard plugged in the display server gives it to
 no window. `samples/hello-vulkan` does it.
 
+A game of any profile that finds controllers by itself, without SDL or an
+engine, watches the folder `/dev/input`. udev announces a new device over
+the network of the system, and a game has none: a udev monitor never tells
+it of a controller that is switched on later. `mdk sim --container` gives a
+session no controllers, so this is tried on a console.
+
 Without `--language` a session tells the game no language, as the MUN OS
 revision the devkit is pinned to tells none. With `--language CODE` it
 tells it as a MUN OS that has languages does: `MUN_LANGUAGE=CODE`, with
