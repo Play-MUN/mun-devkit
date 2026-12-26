@@ -65,7 +65,7 @@ aquí puede mostrar.
 | Guardados por directorio | La declaración, qué archivos se toman o se dejan fuera y por qué, el tamaño, la restauración | Una sola captura, al final; una consola las hace también durante la partida | Lo mismo |
 | Una partida dañada | Se devuelve la copia anterior, o ninguna, como en una consola | — | — |
 | Memoria, tareas y almacenamiento | El tamaño del ejecutable y lo que deja del almacén de arranque | — | Los límites aplicados: [límites](limits.es.md) |
-| Las variables de la sesión | Cada nombre y valor que un juego puede leer, y el rechazo a definir uno | Se añaden `PATH`, `XDG_RUNTIME_DIR` y las del propio simulador; no se definen `LANG` ni los ajustes de la consola para SDL y OpenAL. Lo que define `--lab-env` no es de ninguna consola, y el registro lo dice | — |
+| Las variables de la sesión | Cada nombre y valor que un juego puede leer, y el rechazo a definir uno | Se añaden `PATH`, `XDG_RUNTIME_DIR` y las del propio simulador; `LANG` solo se define con `--language`, y los ajustes de la consola para SDL y OpenAL solo con `--console-env`, que necesita los dispositivos que nombran. Lo que define `--lab-env` no es de ninguna consola, y el registro lo dice | — |
 | Cómo termina una sesión | SIGTERM, 3 s, SIGKILL, para todos los procesos del juego (Linux); el estado del propio juego | Los 120 s para la primera imagen no se aplican a un juego de estos perfiles: el simulador no tiene una tarjeta gráfica de la que saberla | El botón del sistema, un almacenamiento retirado durante la partida |
 | El menú propio del juego | Su regla, el orden, `MUN_MENU_ENTRY` | — | El aspecto de las opciones |
 | MUN Shape | El comprobador de la propia consola, y los archivos byte a byte | — | Su aspecto y su movimiento |

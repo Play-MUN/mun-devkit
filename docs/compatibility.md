@@ -64,7 +64,7 @@ console* is what nothing here can show.
 | Directory saves | The declaration, which files are taken or left out and why, the size, the restore | One capture, at the end; a console also takes them during play | The same |
 | A damaged save | The previous copy is given back, or none, as on a console | — | — |
 | Memory, tasks and storage | The entry's size and what it leaves of the launch store | — | The bounds applied: [limits](limits.md) |
-| The session's variables | Every name and value that is the game's to read, and the refusal to set one | `PATH`, `XDG_RUNTIME_DIR` and the simulator's own are added; `LANG` and the console's settings for SDL and OpenAL are not set. What `--lab-env` sets is no console's, and the record says so | — |
+| The session's variables | Every name and value that is the game's to read, and the refusal to set one | `PATH`, `XDG_RUNTIME_DIR` and the simulator's own are added; `LANG` is set only with `--language`, and the console's settings for SDL and OpenAL only with `--console-env`, which needs the devices they name. What `--lab-env` sets is no console's, and the record says so | — |
 | How a session ends | SIGTERM, 3 s, SIGKILL, for every process of the game (Linux); the game's own status | The 120 s for the first picture are not applied to a game of these profiles: the simulator has no display card to tell it from | The system button, storage taken out while playing |
 | The game's own menu | Its rule, the order, `MUN_MENU_ENTRY` | — | How the options look |
 | MUN Shape | The console's own checker, and the files byte for byte | — | How it looks and moves |
