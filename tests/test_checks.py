@@ -14,6 +14,7 @@ import unittest
 from pathlib import Path
 
 from support import MUN_OS, ROOT, SAMPLE, Scratch, needs
+from test_profiles import launch_store
 
 from mdk import checks, elf, osrepo, project
 from mdk.errors import MdkError
@@ -139,7 +140,7 @@ class RealEntry(Scratch):
         report = checks.check_project(project.load(SAMPLE, MUN_OS), MUN_OS)
         self.assertTrue(report["ok"], checks.render(report))
         self.assertEqual(report["content"]["files"], 2)
-        left = PROFILE["launch_store_bytes"] - ENTRY.stat().st_size
+        left = launch_store() - ENTRY.stat().st_size       # the store of the MUN OS in use, read from its mount
         self.assertEqual(report["limits"]["launch_store_left_bytes"], left)
         self.assertIn(f"{left / (1024 * 1024):.2f} MiB left once the entry is copied", checks.render(report))
 

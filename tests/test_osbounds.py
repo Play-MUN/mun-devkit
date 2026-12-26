@@ -83,6 +83,16 @@ class Stated(Scratch):
             {"entry": "64.0 * 1024"},
             {"entry": "'64M'"},
             {"entry": "1\nSTAGE_MAX_BYTES = 2"},
+            {"entry": "2\nSTAGE_MAX_BYTES *= 3"},
+            {"entry": "2\nif BEFORE:\n    STAGE_MAX_BYTES = 1"},
+            {"entry": "2\nfor STAGE_MAX_BYTES in (1, 3):\n    pass"},
+            {"entry": "2\ndel STAGE_MAX_BYTES"},
+            {"entry": "2\nfrom another import STAGE_MAX_BYTES"},
+            {"entry": "2\nimport another as STAGE_MAX_BYTES"},
+            {"entry": "2\ndef STAGE_MAX_BYTES():\n    pass"},
+            {"entry": "2\ndef less():\n    global STAGE_MAX_BYTES\n    STAGE_MAX_BYTES = 1"},
+            {"service": "if True:\n    STAGE_MAX_BYTES = {entry}\n"},
+            {"service": "STAGE_MAX_BYTES, AFTER = {entry}, 2\n"},
             {"service": "ANOTHER_NAME = {entry}\n"},
             {"service": "STAGE_MAX_BYTES = = {entry}\n"},
             {"store": "50%"},
@@ -96,6 +106,32 @@ class Stated(Scratch):
                     osbounds.stated(self.scratch)
                 self.assertEqual(refused.exception.code, "E-OS-TOOLS")
                 self.assertIn(str(self.scratch), refused.exception.message)
+
+    def test_a_service_that_only_reads_its_limit_is_read(self):
+        state(self.scratch, entry="3 * 1024\ndef over(size):\n    return size > STAGE_MAX_BYTES")
+        self.assertEqual(osbounds.stated(self.scratch)["entry_max_bytes"], 3 * 1024)
+
+    def test_one_bound_without_the_other_is_refused_not_completed_from_the_record(self):
+        for missing, there in (osbounds.SOURCES, reversed(osbounds.SOURCES)):
+            with self.subTest(missing=missing):
+                state(self.scratch, entry="192 * 1024 * 1024", store="256M")
+                (self.scratch / missing).unlink()
+                with self.assertRaises(MdkError) as refused:
+                    project.profile_record("linux-arm64-v0", self.scratch)
+                self.assertEqual(refused.exception.code, "E-OS-TOOLS")
+                self.assertIn(f"has {there} and not {missing}", refused.exception.message)
+
+    def test_a_store_with_no_room_beside_the_largest_entry_is_refused(self):
+        for entry, store, taken in ((8191, 8192, True), (8192, 8192, False), (8193, 8192, False)):
+            with self.subTest(entry=entry, store=store):
+                state(self.scratch, entry=str(entry), store=str(store))
+                if taken:
+                    self.assertEqual(osbounds.stated(self.scratch)["entry_max_bytes"], entry)
+                    continue
+                with self.assertRaises(MdkError) as refused:
+                    osbounds.stated(self.scratch)
+                self.assertEqual(refused.exception.code, "E-OS-TOOLS")
+                self.assertIn(f"{entry} bytes", refused.exception.message)
 
 
 class Checked(Scratch):

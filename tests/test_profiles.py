@@ -97,6 +97,15 @@ def product_of(source: Path, name: str) -> int:
     return value(found[0])
 
 
+def launch_store() -> int:
+    """The bytes of the store the console copies the entry to, as its mount's options give them."""
+    mount = (MUN_OS / "services" / "mun-launchd" / "deploy" / "run-mun-launch.mount").read_text(encoding="utf-8")
+    sizes = re.findall(r"^Options=.*\bsize=(\d+)M\b", mount, re.MULTILINE)
+    if len(sizes) != 1:
+        raise AssertionError(f"the launch store's mount gives {len(sizes)} sizes in MiB; this test reads one:\n{mount}")
+    return int(sizes[0]) * 1024 * 1024
+
+
 def amount(text: str) -> str:
     """The launcher's "512M" as a record writes it: "512 MiB"."""
     return f"{text[:-1]} {UNITS[text[-1]]}"
@@ -220,10 +229,7 @@ class Records(unittest.TestCase):
         from mdk import osrepo, project
 
         staged = product_of(MUN_OS / "services" / "mun-cardd" / "cardd.py", "STAGE_MAX_BYTES")
-        mount = (MUN_OS / "services" / "mun-launchd" / "deploy" / "run-mun-launch.mount").read_text(encoding="utf-8")
-        sizes = re.findall(r"^Options=.*\bsize=(\d+)M\b", mount, re.MULTILINE)
-        self.assertEqual(len(sizes), 1, mount)
-        theirs = (staged, int(sizes[0]) * 1024 * 1024)
+        theirs = (staged, launch_store())
         self.assertGreater(theirs[1], theirs[0])  # the store holds the largest entry, and room besides
         pinned = json.loads(osrepo.LOCK_FILE.read_text(encoding="utf-8"))["commit"]
         for name, ours in EVERY.items():

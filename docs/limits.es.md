@@ -16,6 +16,13 @@ guarda en `contracts/profiles/` las demás cifras que necesita una
 comprobación, y sus pruebas las comparan con el MUN OS contra el que se
 prueba.
 
+Esas dos se leen juntas, del texto de los archivos que las fijan, y no se
+ejecuta nada de MUN OS. Una revisión que declara una sin la otra, que fija
+una más de una vez o que no deja sitio en el almacén junto a su ejecutable
+más grande se rechaza (`E-OS-TOOLS`). Una copia de MUN OS que no trae
+ninguno de los dos archivos se comprueba con las cifras propias del devkit,
+las de v0.1.0-dev.6.
+
 `mdk check` termina con lo que la consola permite al perfil del juego y lo
 que el proyecto ocupa de ello:
 

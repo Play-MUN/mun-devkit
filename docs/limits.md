@@ -15,6 +15,12 @@ never on the computer or the memory it has free. The devkit keeps the
 other figures a check needs in `contracts/profiles/`, and its tests compare
 them with the MUN OS it is tested against.
 
+Those two are read together, from the text of the files that set them, and
+nothing of MUN OS is run. A revision that states one without the other, sets
+one more than once, or leaves the store no room beside its largest entry is
+refused (`E-OS-TOOLS`). A copy of MUN OS that brings neither file is checked
+with the devkit's own figures, v0.1.0-dev.6's.
+
 `mdk check` ends with what the console allows the game's profile and what
 the project takes of it:
 
