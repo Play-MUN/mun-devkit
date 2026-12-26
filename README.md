@@ -472,7 +472,8 @@ tells it as a MUN OS that has languages does: `MUN_LANGUAGE=CODE`, with
 the MUN OS in use; one that tells games no language refuses the option
 (`E-SIM-LANGUAGE`), and `--env` sets none of the three. The record names
 the language told (`language`, null for none). The Godot adapters give it
-as `Mun.language`.
+as `Mun.language`. A console may have languages the game does not: for a
+code it does not know, the game starts in one of its own, as with none.
 
 When the game's own process ends, whatever it left running is ended as a
 console ends it (SIGTERM, then SIGKILL after 3 s), and only then is the run

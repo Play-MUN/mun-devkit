@@ -502,7 +502,9 @@ dice la revisión de MUN OS a la que está fijado el devkit. Con
 de los idiomas del MUN OS en uso; uno que no dice idioma a los juegos
 rechaza la opción (`E-SIM-LANGUAGE`), y `--env` no pone ninguna de las
 tres. El registro dice el idioma indicado (`language`, null si ninguno).
-Los adaptadores de Godot lo dan como `Mun.language`.
+Los adaptadores de Godot lo dan como `Mun.language`. Una consola puede tener
+idiomas que el juego no tiene: con un código que no conoce, el juego empieza
+en uno de los suyos, como cuando no recibe ninguno.
 
 Cuando termina el propio proceso del juego, lo que dejó en marcha se
 termina como lo hace una consola (SIGTERM y, 3 s después, SIGKILL), y solo
