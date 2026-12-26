@@ -6,6 +6,7 @@ docs/saves.md): what a request must be, what each refusal says, what the
 card holds afterwards, and what a session is handed back."""
 
 import errno
+import functools
 import importlib
 import itertools
 import json
@@ -762,7 +763,7 @@ class Restore(Scratch):
     def test_every_pair_of_saves_is_offered_as_the_console_s_card_service_does(self):
         """What a session is handed for each pair of a current save and a
         previous copy, by MUN OS's card service and by the simulator: the
-        same outcome and the same bytes."""
+        same outcome and the same file for the game, or none."""
         service = MUN_OS / "services" / "mun-cardd"
         if not (service / "card_saves.py").is_file():
             return self.assertTrue((service / "cardd.py").is_file())    # v0.1.0-dev.5: one file, with no such part of its own
@@ -791,9 +792,13 @@ class Restore(Scratch):
                 (path.parent / what).write_bytes(good)
                 path.symlink_to(what)
 
-        def said(outcome, data):
+        def handed(give, side):
+            """What `give` says of the save, and the file it leaves in the game's folder."""
+            target = self.scratch / f"{side}-{number}" / "save.json"
+            target.parent.mkdir()
+            outcome = give(target)
             error = outcome.get("error")
-            return {**outcome, "error": error and error["code"]}, data
+            return {**outcome, "error": error and error["code"]}, target.read_bytes() if target.is_file() else None
 
         seen = set()
         for number, (current, previous) in enumerate(itertools.product(kinds, repeat=2)):
@@ -803,8 +808,10 @@ class Restore(Scratch):
                 put(card.directory / "save.json", current)
                 put(card.directory / "save.json.prev", previous)
                 # The simulator keeps the game's generation apart from the rest of what it knows of it.
-                theirs = said(*card_saves._offered_save(card.root, {**card.info, "naming": "mun"})[:2])
-                self.assertEqual(said(*card.offered()[:2]), theirs)
+                info = {**card.info, "naming": "mun"}
+                console = functools.partial(card_saves._copy_save_out, card.root, info, log=lambda line: None)
+                theirs = handed(console, "theirs")
+                self.assertEqual(handed(card.restore, "ours"), theirs)
                 seen.add((theirs[0]["present"], theirs[0].get("recovered"), theirs[0]["error"]))
         # The pairs reach a save handed out, one recovered, none at all, and a refusal.
         self.assertTrue({(True, False, None), (True, True, None), (False, None, None)} < seen, seen)
