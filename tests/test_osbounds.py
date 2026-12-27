@@ -107,6 +107,45 @@ class Stated(Scratch):
                 self.assertEqual(refused.exception.code, "E-OS-TOOLS")
                 self.assertIn(str(self.scratch), refused.exception.message)
 
+    def test_a_mount_that_sets_its_options_more_than_once_is_refused_whatever_the_last_say(self):
+        # To systemd the last ones replace the whole list, with a size or without one.
+        for more in (
+            "Options=mode=0711,size=128M",
+            "Options = mode=0711,size=128M",
+            "   Options=mode=0711,size=128M",
+            "\tOptions\t=size=256M",
+            "Options=nosuid,nodev",
+            "Options=",
+            "[Install]\nWantedBy=multi-user.target\n[Mount]\nOptions=size=128M",
+        ):
+            with self.subTest(more=more):
+                state(self.scratch, entry="192 * 1024 * 1024", store="256M", mount=MOUNT + more + "\n")
+                with self.assertRaises(MdkError) as refused:
+                    osbounds.stated(self.scratch)
+                self.assertEqual(refused.exception.code, "E-OS-TOOLS")
+                self.assertIn(osbounds.LAUNCH_STORE, refused.exception.message)
+
+    def test_a_mount_with_a_line_that_goes_on_in_the_next_is_refused(self):
+        for mount in (
+            "[Mount]\nOptions=size={store},\\\nnosuid\n",
+            "[Unit]\nDescription=Games \\\n[Mount]\nOptions=size={store}\n",  # systemd reads no [Mount] here
+        ):
+            with self.subTest(mount=mount):
+                state(self.scratch, mount=mount)
+                with self.assertRaises(MdkError) as refused:
+                    osbounds.stated(self.scratch)
+                self.assertEqual(refused.exception.code, "E-OS-TOOLS")
+
+    def test_a_mount_s_options_are_found_as_systemd_finds_them(self):
+        for mount in (
+            MOUNT.replace("Options=", " \t Options = "),
+            MOUNT + "# Options=size=1M\n  ; Options=size=2M\\\n",
+            "[Unit]\nOptions=size=1M\n" + MOUNT + "[Install]\nOptions=size=2M\n",
+        ):
+            with self.subTest(mount=mount):
+                state(self.scratch, store="256M", mount=mount)
+                self.assertEqual(osbounds.stated(self.scratch)["launch_store_bytes"], 256 * MIB)
+
     def test_a_service_that_only_reads_its_limit_is_read(self):
         state(self.scratch, entry="3 * 1024\ndef over(size):\n    return size > STAGE_MAX_BYTES")
         self.assertEqual(osbounds.stated(self.scratch)["entry_max_bytes"], 3 * 1024)

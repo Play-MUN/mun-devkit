@@ -19,7 +19,7 @@ module, or a name put together) would be read as it was written."""
 import ast
 import re
 from pathlib import Path
-from typing import Dict, Optional
+from typing import Dict, List, Optional
 
 from .errors import MdkError
 
@@ -115,19 +115,35 @@ def _entry(root: Path) -> Optional[int]:
     return size
 
 
+def _mount_options(text: str) -> Optional[str]:
+    """The `Options` of a mount unit's [Mount], when one line sets them.
+    systemd takes the name with spaces around it, and the last such line
+    replaces the whole list of the ones before, whether it has a size or not.
+    So a unit that sets them twice gives None, like one with a line that goes
+    on in the next (a backslash at its end), which is not put together here."""
+    section = ""
+    found: List[str] = []
+    for line in (raw.strip(" \t") for raw in text.split("\n")):
+        if line.startswith(("#", ";")):
+            continue
+        if line.endswith("\\"):
+            return None
+        if line.startswith("["):
+            section = line
+        name, _, value = line.partition("=")
+        if section == "[Mount]" and name.rstrip(" \t") == "Options":
+            found.append(value)
+    return found[0] if len(found) == 1 else None
+
+
 def _store(root: Path) -> Optional[int]:
     """The size of the launch store, as its mount's options give it."""
-    what = "the launch store's size (size= in Options)"
+    what = "the launch store's size (size= in its only Options)"
     text = _text(root, LAUNCH_STORE, what)
     if text is None:
         return None
-    sizes = [
-        option.partition("=")[2]
-        for line in text.splitlines()
-        if line.startswith("Options=")
-        for option in line.partition("=")[2].split(",")
-        if option.strip().startswith("size=")
-    ]
+    options = _mount_options(text) or ""
+    sizes = [option.partition("=")[2] for option in options.split(",") if option.strip().startswith("size=")]
     amount = re.fullmatch(r"([1-9][0-9]*)([kmg]?)", sizes[0].strip().lower()) if len(sizes) == 1 else None
     if amount is None:
         raise _unreadable(root, LAUNCH_STORE, what)
