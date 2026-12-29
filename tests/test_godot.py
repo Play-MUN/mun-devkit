@@ -283,6 +283,38 @@ class ReproduciblePack(unittest.TestCase):
         self.assertEqual((len(first), hashlib.sha256(first).hexdigest()),
                          (len(second), hashlib.sha256(second).hexdigest()))
 
+    def test_an_incomplete_listing_cannot_replace_an_earlier_pack(self):
+        game = self.holder / "game"
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", game, ignore=shutil.ignore_patterns(".godot"))
+        (game / "data").mkdir()
+        (game / "data" / "one.txt").write_text("one\n", encoding="utf-8")
+        preset = game / "export_presets.cfg"
+        preset.write_text(preset.read_text(encoding="utf-8").replace('include_filter=""', 'include_filter="data/*"'),
+                          encoding="utf-8")
+        # Each step that puts the files in order fails on its own, and only there: not while the project is
+        # checked or its models are looked for.
+        steps = (("the list of folders", "find", '[ "$1" = . ]'),
+                 ("the order of the folders", "sort", 'grep -azqx "\\./data" "$input"'),
+                 ("the list of a folder's files", "find", '[ "$1" = ./data ]'),
+                 ("the order of a folder's files", "sort", 'grep -azq "^\\./data/" "$input"'),
+                 ("the links to them", "ln", '[ "$1" = ./data/one.txt ]'))
+        previous = self.holder / "game.pck"
+        for step, name, condition in steps:
+            with self.subTest(step=step):
+                tool = self.holder / name
+                read, feed = ('input=$(mktemp)\ncat > "$input"\n', ' < "$input"') if name == "sort" else ("", "")
+                tool.write_text(f'#!/bin/sh\n{read}if {condition}; then echo listing-failed >&2; exit 1; fi\n'
+                                f'exec /usr/bin/{name} "$@"{feed}\n', encoding="utf-8")
+                tool.chmod(0o755)
+                previous.write_bytes(b"earlier pack")
+                done = container.run(["sh", "-c", 'PATH="/work:$PATH" sh /opt/mun-devkit/engines/godot/template/'
+                                      'export-pack.sh game game.pck'], self.holder, MUN_OS, capture=True)
+                tool.unlink()
+                self.assertIn("listing-failed", done.stdout + done.stderr)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(previous.read_bytes(), b"earlier pack")
+                self.assertFalse(list(self.holder.glob(".export-pack.*")))
+
     def test_a_preset_s_filters_give_the_same_pack_whatever_order_a_folder_lists_its_files_in(self):
         # The editor applies them in the order the system lists each folder. The two copies are made in the
         # environment, one with its files made in the order of their names and the other in the opposite one:

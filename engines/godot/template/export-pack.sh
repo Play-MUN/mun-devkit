@@ -173,12 +173,21 @@ mv "$game" "$work/listed"
 mkdir "$game"
 (
     cd "$work/listed"
-    find . -type d -print0 | LC_ALL=C sort -z | xargs -0 sh -euc '
+    # A pipeline could report success after find or sort failed, leaving
+    # the editor to export a partial copy over a good pack. Check each
+    # command before using its output. The outer xargs runs serially.
+    find . -type d -print0 > "$work/folders"
+    LC_ALL=C sort -z < "$work/folders" > "$work/ordered"
+    # shellcheck disable=SC2016  # the shell xargs starts expands them
+    xargs -0 sh -euc '
+        work=$1
+        shift
         for folder do
             mkdir -p "$0/$folder"
-            find "$folder" -maxdepth 1 ! -type d -print0 | LC_ALL=C sort -z |
-                xargs -0 sh -euc "if [ \$# != 0 ]; then ln \"\$@\" \"\$0\"; fi" "$0/$folder"
-        done' "$game"
+            find "$folder" -maxdepth 1 ! -type d -print0 > "$work/files"
+            LC_ALL=C sort -z < "$work/files" > "$work/names"
+            xargs -0 sh -euc "if [ \$# != 0 ]; then ln \"\$@\" \"\$0\"; fi" "$0/$folder" < "$work/names"
+        done' "$game" "$work" < "$work/ordered"
 )
 # The editor says a great deal while it imports; its words are kept for a failure.
 "$editor" --headless --path "$game" --export-pack "$preset" "$pack" > "$work/export.log" 2>&1 ||
