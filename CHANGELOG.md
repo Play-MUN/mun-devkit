@@ -523,6 +523,11 @@ with its first release.
 - `mdk os reference` records a revision of MUN OS that is not released, on
   one computer, and `MDK_OS_REFERENCE=development` checks against it as
   strictly as against the published pin.
+- A MUN OS checkout with a change not committed in anything `mdk` reads (its
+  card tool, the profiles' lists, the launcher's files, the bounds of an
+  entry, the compositor's sources) is not taken for the revision of its
+  commit: strict mode refuses it (`E-OS-PIN`), `mdk os reference` does not
+  record it (`E-OS-REFERENCE`), and elsewhere it is a warning.
 - The devkit is checked against MUN OS v0.1.0-dev.6, a development
   preview MUN OS released (`911d927e8f4a`, `mun-os.lock.json`). Its card
   tool writes game packages, fits a package's size to the content with

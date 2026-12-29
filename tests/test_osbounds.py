@@ -47,7 +47,8 @@ def state(root: Path, entry="64 * 1024 * 1024", store="128M", service=SERVICE, m
 def stand_in(root: Path, **figures) -> Path:
     """What mdk uses of the MUN OS in use, copied to `root`, with bounds of its own."""
     shutil.copytree(MUN_OS / "tools" / "mun-card", root / "tools" / "mun-card")
-    shutil.copytree(MUN_OS / container.LAUNCHER_LISTS, root / container.LAUNCHER_LISTS)
+    lists = Path(osbounds.LAUNCH_STORE).parent
+    shutil.copytree(MUN_OS / lists, root / lists)
     for name in osrepo.lock()["files_sha256"]:
         (root / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(MUN_OS / name, root / name)

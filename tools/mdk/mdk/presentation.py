@@ -32,10 +32,10 @@ from pathlib import Path
 from typing import Callable, List, NamedTuple, Optional
 
 from .errors import MdkError
-from .osrepo import DEVKIT_ROOT
+from .osrepo import COMPOSITOR_SOURCES, DEVKIT_ROOT
 
 # The module's sources in a MUN OS checkout.
-SOURCES = "services/mun-compositor/src"
+SOURCES = COMPOSITOR_SOURCES
 READY, FIRST_IMAGE = "ready", "first_image"
 
 # How long a game may run without showing a picture before the console ends its session, and how long

@@ -26,9 +26,9 @@ has statuses of its own, [below](#how-mdk-sim-ends).
 | `E-ENV-BUILD` | Building that environment failed; the reason is printed above the report |
 | `E-OS-TOOLS` | No MUN OS checkout was found, or the one named lacks what `mdk` reads of it (`tools/mun-card`, the list of a profile's packages): `mdk os fetch`. Also when the largest entry it takes and its launch store cannot be read from the text of its files as one number each, one is there without the other, or the store has no room beside that entry ([more](limits.md)) |
 | `E-OS-FETCH` | Git failed while fetching MUN OS |
-| `E-OS-PIN` | With `MDK_STRICT_PIN=1`: the MUN OS found is not the very commit the lock names, whether its tools differ or only the commit does. Also after a fetch that did not bring what the lock describes |
+| `E-OS-PIN` | With `MDK_STRICT_PIN=1`: the MUN OS found is not the very commit the lock names, whether its tools differ or only the commit does, or something `mdk` reads there has changed since the commit. Also after a fetch that did not bring what the lock describes |
 | `E-TOOL` | A tool `mdk` runs (Git, the container runtime) ended with an error it did not expect; its own message follows |
-| `E-OS-REFERENCE` | A development reference of MUN OS was asked for (`MDK_OS_REFERENCE=development`) and there is none here, or it could not be made from the checkout named |
+| `E-OS-REFERENCE` | A development reference of MUN OS was asked for (`MDK_OS_REFERENCE=development`) and there is none here, or it could not be made from the checkout named: it is not a Git checkout, or something `mdk` reads there has changed since its commit |
 | `E-HOST-ARCH` | The game cannot run on this computer: it is an AArch64 Linux program. Use `mdk sim --container` |
 
 ## The project

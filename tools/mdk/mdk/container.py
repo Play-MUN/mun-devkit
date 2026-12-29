@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 from typing import Dict, List, Optional
 
-from . import interrupt, osbounds, osrepo, presentation
+from . import interrupt, osrepo
 from .errors import MdkError
 
 DOCKERFILE = osrepo.DEVKIT_ROOT / "tools" / "env" / "Dockerfile"
@@ -80,22 +80,14 @@ def require_image() -> None:
                        "Run `mdk env build` once (needs the network; later builds do not).")
 
 
-# Where MUN OS keeps the lists of its runtime profiles' packages.
-LAUNCHER_LISTS = "services/mun-launchd/deploy"
-# What mdk reads of MUN OS besides its card package, each where a MUN OS has it: the lists of the profiles' packages,
-# which say what a profile promises (project.profile_record), with the launch store's mount among them; the launcher's
-# files with the table of languages a session may tell (osrepo.game_languages); the card service, for the largest entry
-# it takes (osbounds.py); and the compositor's module, which a simulated session builds and loads to tell a first
-# picture (presentation.py). Where the checkout has none, none is made for it: what reads one inside then says so.
-PARTS_READ = (LAUNCHER_LISTS, osrepo.LAUNCHER, osrepo.LAUNCHER_PROFILES, osbounds.CARD_SERVICE, presentation.SOURCES)
-
-
 def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str, str]] = None,
         capture: bool = False, tee: bool = False) -> subprocess.CompletedProcess:
     """Run `argv` in the environment with the project at /work (writable),
     the devkit at /opt/mun-devkit and, at /opt/mun-os, the parts of MUN OS
-    mdk reads there (its card package and PARTS_READ), all read-only,
-    without network, as the calling user.
+    mdk reads there (its card package and osrepo.parts_read), all
+    read-only, without network, as the calling user. Where the checkout
+    lacks one of them, none is made for it: what reads it inside then says
+    so.
 
     With `tee`, what it prints (both streams, as one) is shown as it comes
     and also returned in `stdout`.
@@ -114,7 +106,7 @@ def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str
                "-v", f"{Path(mun_os).resolve() / 'tools' / 'mun-card'}:/opt/mun-os/tools/mun-card:ro",
                "-e", "MUN_DEVKIT=/opt/mun-devkit", "-e", "MUN_OS_DIR=/opt/mun-os", "-e", "HOME=/tmp",
                "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/work"]
-    for part in PARTS_READ:
+    for part in osrepo.parts_read():
         if (Path(mun_os).resolve() / part).exists():
             command += ["-v", f"{Path(mun_os).resolve() / part}:/opt/mun-os/{part}:ro"]
     for name, value in (env or {}).items():

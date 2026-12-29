@@ -17,7 +17,7 @@ import os
 import subprocess  # nosec B404: asks Git about the MUN OS checkout and fetches it; each call is reviewed on its line
 import sys
 from pathlib import Path
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, Iterable, List, Optional, Tuple
 
 from . import osbounds
 from .errors import MdkError
@@ -60,20 +60,65 @@ def lock() -> Dict[str, Any]:
                        f"{REFERENCE_VARIABLE} to use the published pin.", str(exc))
 
 
+# The launcher that tells a game the console's language, and the table of the languages it has: each
+# code with the locale it gives the game as LANG (MUN OS's docs/runtime.md). Later revisions keep what
+# a game is told, that table with it, in a module of its own beside the launcher.
+LAUNCHER = "services/mun-launchd/launchd.py"
+LAUNCHER_PROFILES = "services/mun-launchd/runtime_profiles.py"
+LANGUAGES_NAME = "GAME_LANGUAGES"
+# The sources of the compositor's module, which a simulated session builds and loads to tell a first
+# picture (presentation.py).
+COMPOSITOR_SOURCES = "services/mun-compositor/src"
+
+
+def parts_read() -> Tuple[str, ...]:
+    """What mdk reads of a MUN OS besides its card package, by the path each
+    file or folder has there: the lists of the profiles' packages, which say
+    what a profile promises (project.profile_record); the launcher's files
+    with the table of languages; the card service and the launch store's
+    mount, for the largest entry (osbounds.py); and the compositor's
+    sources. A MUN OS may have only some of them.
+
+    One list for the two that need it, so that neither falls behind: these
+    are the parts whose state decides whether a checkout is the revision it
+    says (identity, write_reference), and the parts the build environment is
+    given (container.run). What is not here is not seen there."""
+    records = sorted((DEVKIT_ROOT / "contracts" / "profiles").glob("*.json"))
+    lists = (json.loads(record.read_text(encoding="utf-8"))["source"] for record in records)
+    return (*filter(None, lists), LAUNCHER, LAUNCHER_PROFILES, *osbounds.SOURCES, COMPOSITOR_SOURCES)
+
+
+def _uncommitted(root: Path, names: Iterable[str]) -> List[str]:
+    """Which of `names`, files or folders of the checkout at `root`, are not
+    as its commit has them, a line for each: edited, taken away, or with a
+    file the commit does not have, unless Git ignores it. A state Git cannot
+    tell is a line too: it is not known to be the commit's."""
+    lines = []
+    for name in names:
+        state = _git(root, "status", "--porcelain", "--untracked-files=all", "--", name)
+        if state is None:
+            lines.append(f"Git cannot tell whether {name} has uncommitted changes")
+        elif state:
+            lines.append(f"{name} has uncommitted changes")
+    return lines
+
+
 def write_reference(root: Path) -> Dict[str, Any]:
     """Record `root`, a MUN OS checkout, as this computer's development
     reference: its commit, the trees and the hashes of the files the
     published lock names. The parts mdk reads must be committed there: a
-    reference is an exact revision, not a state of a working folder."""
+    reference is an exact revision, not a state of a working folder. One
+    that is refused leaves the reference there was as it is."""
     published = json.loads(LOCK_FILE.read_text(encoding="utf-8"))
     commit = _git(root, "rev-parse", "HEAD")
     if commit is None:
         raise MdkError("E-OS-REFERENCE", f"{root} is not a Git checkout of MUN OS.",
                        "A development reference is made from a checkout: it records a commit.")
-    for name in (*published["trees"], *published["files_sha256"], *osbounds.SOURCES):
-        if _git(root, "status", "--porcelain", "--", name):
-            raise MdkError("E-OS-REFERENCE", f"{name} has uncommitted changes in {root}.",
-                           "Commit them there first: a reference is an exact revision.")
+    changed = _uncommitted(root, dict.fromkeys((*published["trees"], *published["files_sha256"], *parts_read())))
+    if changed:
+        raise MdkError("E-OS-REFERENCE", f"The MUN OS at {root} is not as its commit has it, in what mdk reads.",
+                       "Commit the changes there first, or name a clean checkout: a reference is an exact revision.",
+                       "\n".join(changed))
     trees = {tree: _git(root, "rev-parse", f"HEAD:{tree}") for tree in published["trees"]}
     files = {name: _sha256(root / name) for name in published["files_sha256"]}
     reference = {"_comment": "A development reference of MUN OS for this computer only (mdk os reference). Not the "
@@ -186,9 +231,11 @@ def identity(root: Path) -> Dict[str, Any]:
     """What this checkout is, and whether it is what the devkit was checked
     against. Two answers, kept apart:
 
-    `pin` is about the tools mdk reads from it (the trees and files the lock
-    names): "match", "differs", or "unverified" (no Git metadata, as inside
-    the build container, where the host has already reported it).
+    `pin` is about the tools mdk reads from it: "match" when the trees and
+    files the lock names are those, and nothing else mdk reads (parts_read)
+    has changed since the checkout's commit; "differs"; or "unverified" (no
+    Git metadata, as inside the build container, where the host has already
+    reported it).
 
     `exact` is about the revision itself: True when HEAD is the very commit
     the lock names, False when it is another commit, even one with the same
@@ -207,13 +254,10 @@ def identity(root: Path) -> Dict[str, Any]:
             have = _git(root, "rev-parse", f"HEAD:{tree}")
             if have != wanted:
                 found["differences"].append(f"{tree} is tree {have}, pinned {wanted}")
-            if _git(root, "status", "--porcelain", "--", tree):
-                found["differences"].append(f"{tree} has uncommitted changes")
-        # The bounds mdk reads are a revision's own (osbounds.py): the lock names no hash of them, and a file
-        # changed since the commit is not that revision's.
-        for name in osbounds.SOURCES:
-            if _git(root, "status", "--porcelain", "--", name):
-                found["differences"].append(f"{name} has uncommitted changes")
+            found["differences"] += _uncommitted(root, [tree])
+        # What the lock names no hash of is a revision's own, and may be another in a later one: it is held to the
+        # checkout's commit, since a file changed after it is not that revision's.
+        found["differences"] += _uncommitted(root, [name for name in parts_read() if name not in pinned["files_sha256"]])
     for name, wanted in pinned["files_sha256"].items():
         have = _sha256(root / name)
         if have is None and commit is None:
@@ -294,14 +338,6 @@ def content_bounds(root: Path) -> Optional[Callable[..., None]]:
     except ImportError:
         return None
     return getattr(edition, "check_tree", None)
-
-
-# The launcher that tells a game the console's language, and the table of the languages it has: each
-# code with the locale it gives the game as LANG (MUN OS's docs/runtime.md). Later revisions keep what
-# a game is told, that table with it, in a module of its own beside the launcher.
-LAUNCHER = "services/mun-launchd/launchd.py"
-LAUNCHER_PROFILES = "services/mun-launchd/runtime_profiles.py"
-LANGUAGES_NAME = "GAME_LANGUAGES"
 
 
 def game_languages(root: Path) -> Optional[Dict[str, str]]:
