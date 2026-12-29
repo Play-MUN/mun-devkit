@@ -140,6 +140,17 @@ class Kept(Scratch):
         self.assertEqual({name: self.holds(self.saves / name) for name in before}, before)
         self.assertEqual([path.name for path in self.scratch.glob("sim-card.*")], [])
 
+    def test_with_no_edition_every_build_shares_one_save_and_a_fresh_start_gives_it_up_for_all(self):
+        # As a Godot 4 game with a MUN OS that lacks its profile: no build has an edition to be told apart by.
+        shared = edition.Edition(None, "the MUN OS in use makes no package for its profile")
+        self.assertEqual(self.session(shared, play=True)[1], {"count": 0, "warm": []})
+        record, found = self.session(shared, version="1.0.1")       # another build: it goes on with both
+        self.assertEqual(found, {"count": 1, "warm": ["compiled"]})
+        self.assertIn("the save is kept by the game's ID, one for all its builds", sim.describe(record))
+        self.assertEqual([path.name for path in self.saves.iterdir()], [self.ID])
+        self.assertEqual(self.session(shared, version="1.0.1", fresh=True)[1], {"count": 0, "warm": ["compiled"]})
+        self.assertEqual(self.session(shared)[1], {"count": 0, "warm": ["compiled"]})       # the first build's is gone too
+
     def test_a_fresh_start_that_never_began_leaves_every_save_where_it_was(self):
         for build in (A, B):
             self.session(build, play=True)

@@ -385,14 +385,18 @@ The simulator gives the session a display server of its own, as a console
 would, and the second line leaves the server's picture of the screen in
 `build/screen.png`.
 
-It also gives the game a cache of its own, `build/sim-cache/ID@EDITION`,
-kept from one run of a build to the next: the second run loads the shaders
-the first compiled. A build that changed is another edition and compiles
-its own. `--fresh` gives up the save and keeps the cache; remove the
-folder to start with an empty one, or run with `--no-cache` to give the game
-none, as a console may. If that folder cannot be used (a file in its place
-or in the place of a folder above it, or a folder you cannot write to), the
-session says so, leaves what is there as it was and has no cache either.
+It also gives the game a cache of its own, kept from one run to the next:
+the second run loads the shaders the first compiled. With MUN OS
+v0.1.0-dev.6, which gives a game of this profile no edition, it is
+`build/sim-cache/ID`, one for all the game's builds, and so is the save.
+With a MUN OS that gives each build its edition, it is
+`build/sim-cache/ID@EDITION`: a build that changed compiles its own, and
+starts with no save. `--fresh` gives up the save, the shared one too, and
+keeps the cache; remove the folder to start with an empty one, or run with
+`--no-cache` to give the game none, as a console may. If that folder cannot
+be used (a file in its place or in the place of a folder above it, or a
+folder you cannot write to), the session says so, leaves what is there as it
+was and has no cache either.
 
 ### Caches are not saves
 

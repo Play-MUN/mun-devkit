@@ -77,7 +77,9 @@ Vulkan (`linux-arm64-wayland-v0`, the devkit's beta), and telling a game
 the console's language (`MUN_LANGUAGE`), which belongs to a later MUN OS.
 The simulator runs a game of that beta all the same, and with a MUN OS that
 has a compositor of its own it tells the first picture by that MUN OS's
-module ([more](../README.md#the-simulator)).
+module. With v0.1.0-dev.6 the builds of such a game have no edition: they
+share one save and one cache, by the ID, and `--fresh` gives up that save
+([more](../README.md#the-simulator)).
 
 ## What a console has shown
 

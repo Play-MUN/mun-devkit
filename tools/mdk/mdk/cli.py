@@ -23,6 +23,7 @@ import argparse
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess  # nosec B404: only names CalledProcessError, a failed tool's error; this module starts nothing
@@ -89,8 +90,11 @@ def cmd_os(args) -> int:
         made = osrepo.write_reference(root)
         print(f"reference  {osrepo.REFERENCE_FILE}\n"
               f"           {made['release']} ({made['commit'][:12]}), from {root}\n"
-              f"next       run mdk with {osrepo.REFERENCE_VARIABLE}={osrepo.DEVELOPMENT} to check against it; "
-              "without it the published pin is used, as always")
+              f"next       {osrepo.REFERENCE_VARIABLE}={osrepo.DEVELOPMENT} MDK_STRICT_PIN=1 mdk check "
+              f"--mun-os {shlex.quote(str(root))}\n"
+              "           The variable chooses what to check against, and --mun-os (or MUN_OS_DIR) the MUN OS to read. "
+              "Without the variable\n"
+              "           the published pin is used, as always.")
         return 0
     else:
         root = osrepo.find(args.mun_os)
@@ -388,7 +392,8 @@ def parser() -> argparse.ArgumentParser:
     p.add_argument("--no-cache", action="store_true",
                    help="for a profile with a display server: give the game no cache this time, as a console that has "
                         "none to give; without it the game's cache is build/sim-cache/<card id>@<edition>, kept between runs "
-                        "of the same build")
+                        "of the same build, or build/sim-cache/<card id>, one for all its builds, with a MUN OS that "
+                        "gives the game no edition")
     p.add_argument("--lab-env", action="append", metavar="NAME=VALUE",
                    help="for a trial that is not a console's session: set a variable of the display server, the "
                         "graphics driver, the loader or the cache, which --env refuses; the record and what is told "
@@ -398,12 +403,14 @@ def parser() -> argparse.ArgumentParser:
                         "controllers)")
     p.add_argument("--fresh", action="store_true",
                    help="start with no save; the one this session would have found is given up once the game has started, "
-                        "and no other build's")
+                        "and no other. Where all the builds share one (--as-official, or a MUN OS that gives the game no "
+                        "edition), it is given up for all of them")
     p.add_argument("--as-official", action="store_true",
                    help="keep the save as a console keeps an official title's: one for every edition of the game, so that "
                         "a rebuilt game goes on with it. Without it the save is the build's own, as a console keeps that "
-                        "of any other game: a rebuilt game starts with none, and the earlier build's stays with it. A "
-                        "build whose edition cannot be read runs only with this option, and with no cache")
+                        "of any other game: a rebuilt game starts with none, and the earlier build's stays with it. With "
+                        "a MUN OS that gives the game no edition, the save is one for all either way. A build whose "
+                        "edition cannot be read runs only with this option, and with no cache")
     p.add_argument("--json", action="store_true", help="print the session record as JSON: the one value on standard output")
     return top
 

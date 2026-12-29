@@ -198,11 +198,22 @@ it by name:
 
 ```sh
 mdk os reference --mun-os ../mun-os      # its commit, tool tree and file hashes, kept in .local/
-MDK_OS_REFERENCE=development mdk check   # checked against that revision, as strictly as against the pin
+MDK_OS_REFERENCE=development MDK_STRICT_PIN=1 mdk check --mun-os ../mun-os   # that checkout, held to that very revision
 ```
 
-Nothing about it is written into the devkit, and without the variable the
-published pin is used, as always.
+Recording a revision does not choose it. `MDK_OS_REFERENCE` says what the
+MUN OS in use is compared with; `--mun-os`, or `MUN_OS_DIR` for every
+command of a terminal, says which one is in use. Without either, `mdk`
+takes the copy `mdk os fetch` made, when there is one, before a `mun-os`
+beside the devkit, and goes on reading the released tools. Give `build`,
+`pack` and `sim` the same; the line that begins with `MUN OS tools:` names
+the checkout each one read.
+
+Strict mode then refuses another commit, and also a change made there since
+the commit to anything `mdk` reads (`E-OS-PIN`); a checkout with such a
+change is not recorded either (`E-OS-REFERENCE`). Nothing about it is
+written into the devkit, and without the variable the published pin is
+used, as always.
 
 ### The build environment
 
@@ -397,33 +408,40 @@ everyday command, and `--fresh` the way to start again. On a computer with
 no sound card (the build environment is one) the session is given a silent
 sound device, and the summary says so.
 
-**A build made again starts with no save when anything in it changed**, as
-on a console. A console keeps the save of a game in its library by the
-game's **edition**: MUN OS's name for one exact content of a game, its
-version included, which `mdk pack` prints. The simulator reads the edition
-of the build with MUN OS's own code and keeps one folder for each in
-`build/sim-card/saves/`, `ID@EDITION`. Go back to the earlier build and it
-finds its save again. The summary says which edition ran, and names the
-game's other saves when the session found none; `--fresh` gives up the
-save of the build it runs and no other.
+**Where the game has an edition, a build made again starts with no save when
+anything in it changed**, as on a console. A console keeps the save of a
+game in its library by the game's **edition**: MUN OS's name for one exact
+content of a game, its version included, which `mdk pack` prints. The
+simulator reads the edition of the build with MUN OS's own code and keeps
+one folder for each in `build/sim-card/saves/`, `ID@EDITION`. Go back to the
+earlier build and it finds its save again. The summary says which edition
+ran, and names the game's other saves when the session found none; `--fresh`
+gives up the save of the build it runs and no other.
+
+**A Godot 4 or Vulkan game has no edition with v0.1.0-dev.6**, which makes
+no package for its profile. All its builds then share one save and one
+cache, by the ID alone (`build/sim-card/saves/ID`, `build/sim-cache/ID`),
+and a build made again goes on with both. **There `--fresh` gives up that
+shared save**, whichever build left it, once the game has started: copy
+`build/sim-card` first to keep it. The summary says when a save is shared,
+and why. The same goes for any game with a MUN OS that gives no edition at
+all, such as v0.1.0-dev.5.
 
 A console shares one save among the editions of an official title. No MUN
 OS release lists official titles yet; `--as-official` keeps the save that
 way here, one for every build, in the folder named with the ID alone. Use
 it to go on with one save while you work, and to see that a new version
 reads the save of the one before. An earlier `mdk` kept every save in that
-folder: whatever it left is as it was, is never given to a build as its
-own, and `--as-official` goes on with it.
+folder: whatever it left is as it was, is never given to a build that has
+an edition as its own, and `--as-official` goes on with it.
 
-When the MUN OS in use gives the build no edition (it gives none to any
-game, or makes no package for the profile), the save is kept by the ID alone
-and the summary says why. When it gives one that cannot be read, `mdk sim`
-runs no session (`E-SIM-EDITION`): MUN OS's tool would refuse this build, or
-a copy of it could not be made in the temporary folder, for lack of space
-for instance. The message says which. Every save and cache stays as it was,
-with `--fresh` too: the save kept by the ID alone is never taken for the
-build's own. `--as-official`, which asks for that one, still runs the build,
-with no cache.
+When the MUN OS in use gives the build an edition and it cannot be read,
+`mdk sim` runs no session (`E-SIM-EDITION`): MUN OS's tool would refuse this
+build, or a copy of it could not be made in the temporary folder, for lack
+of space for instance. The message says which. Every save and cache stays as
+it was, with `--fresh` too: the save kept by the ID alone is never taken for
+the build's own. `--as-official`, which asks for that one, still runs the
+build, with no cache.
 
 Without `--menu-entry` a session starts as Play does, with no
 `MUN_MENU_ENTRY` at all. An ID the project's menu does not declare is
@@ -444,14 +462,13 @@ variable of theirs (those that begin with `WAYLAND_`, `XDG_`, `VK_`,
 summary begins by saying that this was no session a console gives.
 
 The cache of such a game (its compiled shaders) is
-`build/sim-cache/ID@EDITION`, told as `XDG_CACHE_HOME` and kept between
-runs of the same build, with `--as-official` too; `--fresh` gives up the
-save and not the cache. A build that changed starts with an empty one. A
-game must run without it: `--no-cache` gives none, and neither does a
-folder that cannot be used, which the summary says. The record's `cache`
-says whether there was one. Every folder in `build/sim-cache/` can be
-removed at any time, the one an earlier `mdk` named with the ID alone
-included.
+`build/sim-cache/ID@EDITION`, or `build/sim-cache/ID` where it has no
+edition, told as `XDG_CACHE_HOME` and kept between runs, with
+`--as-official` too; `--fresh` gives up the save and not the cache. A build
+of another edition starts with an empty one. A game must run without it:
+`--no-cache` gives none, and neither does a folder that cannot be used,
+which the summary says. The record's `cache` says whether there was one.
+Every folder in `build/sim-cache/` can be removed at any time.
 
 A game with SDL 2 in such a profile asks for the controller by itself:
 `SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1")` before SDL's

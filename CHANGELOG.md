@@ -431,6 +431,9 @@ with its first release.
   the save of the build it runs and no other. **What an earlier `mdk` kept
   under the ID alone is left as it was**: `--as-official`, new, goes on with
   it, one save for every build, as a console keeps an official title's.
+  **Where the MUN OS in use gives a game no edition, as v0.1.0-dev.6 gives
+  none to a Godot 4 or Vulkan game, its builds go on sharing one save and
+  one cache by the ID**, and `--fresh` gives up that save for all of them.
   When the MUN OS in use gives a build an edition and it cannot be read (its
   tool refuses the build, no space for the copy it is read from), no session
   is run (`E-SIM-EDITION`) and no save or cache is touched, unless
@@ -522,7 +525,8 @@ with its first release.
 
 - `mdk os reference` records a revision of MUN OS that is not released, on
   one computer, and `MDK_OS_REFERENCE=development` checks against it as
-  strictly as against the published pin.
+  strictly as against the published pin. The checkout to read is named
+  apart, with `--mun-os` or `MUN_OS_DIR`.
 - A MUN OS checkout with a change not committed in anything `mdk` reads (its
   card tool, the profiles' lists, the launcher's files, the bounds of an
   entry, the compositor's sources) is not taken for the revision of its

@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess  # nosec B404: asks Git about a checkout, as mdk does
 import tempfile
@@ -165,6 +166,27 @@ class Revision(Scratch):
                     osrepo.write_reference(self.os)
                 self.assertEqual(unmade.exception.code, "E-OS-REFERENCE")
                 git(self.os, "checkout", "-q", "--", source)
+
+    def test_the_command_told_after_recording_reads_that_checkout_and_not_the_fetched_one(self):
+        chosen = self.scratch / "a mun os"  # with a space: the command is typed as it is printed
+        shutil.copytree(self.os, chosen)
+        (chosen / "launcher.py").write_text("later\n")
+        git(chosen, "commit", "-q", "-am", "a later revision")
+        said = io.StringIO()
+        with mock.patch.object(osrepo, "FETCHED", self.os), contextlib.redirect_stdout(said):
+            self.assertEqual(cli.main(["os", "reference", "--mun-os", str(chosen)]), 0)
+            [line] = [line for line in said.getvalue().splitlines() if line.startswith("next ")]
+            words = shlex.split(line)[1:]
+            command = words.index("mdk")
+            with mock.patch.dict(os.environ, [word.split("=", 1) for word in words[:command]]):
+                os.environ.pop("MUN_OS_DIR", None)
+                asked = cli.parser().parse_args(words[command + 1 :])
+                self.assertEqual(osrepo.require(asked.mun_os, quiet=True), chosen)
+                # Recorded and not chosen, the one in use is still the fetched one: strict mode does not take it.
+                self.assertEqual(osrepo.find(), self.os)
+                with self.assertRaises(MdkError) as refused:
+                    osrepo.require(quiet=True)
+                self.assertEqual(refused.exception.code, "E-OS-PIN")
 
     def refused_as_an_exact_revision(self):
         """What the checkout says of itself as it is now, after seeing that

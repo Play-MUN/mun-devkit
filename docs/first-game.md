@@ -192,10 +192,17 @@ The first session above was a clean start on purpose. From now on:
 ```
 
 Without `--fresh` the simulated save storage (`build/sim-card`) keeps your save from
-one session to the next, as a console's does; `--fresh` starts again. The
-save is the build's: once you change the game and build it again it starts
-with none, as on a console, and `--as-official` keeps one save for all your
-builds instead ([more](../README.md#the-simulator)). Without `MUN_HELLO_SCRIPT` nobody plays for you: the game runs until
+one session to the next, as a console's does; `--fresh` starts again.
+
+- **In C and with Godot 3** the save is the build's: once you change the
+  game and build it again it starts with none, as on a console, and
+  `--as-official` keeps one save for all your builds instead.
+- **With Godot 4** all your builds share one save, because v0.1.0-dev.6
+  does not tell the builds of that beta apart. `--fresh` gives it up for
+  all of them once the game has started.
+
+[The simulator](../README.md#the-simulator) has the whole of it. Without
+`MUN_HELLO_SCRIPT` nobody plays for you: the game runs until
 it leaves or you stop it (Ctrl-C). The simulator then stops it as a console
 does, with SIGTERM, and still gives the session's record. In the build
 environment the game has no window, so keep a list of steps while you work

@@ -212,11 +212,21 @@ nombre:
 
 ```sh
 mdk os reference --mun-os ../mun-os      # su commit, el árbol de herramientas y las sumas, guardados en .local/
-MDK_OS_REFERENCE=development mdk check   # comprobado contra esa revisión, con el mismo rigor que contra el pin
+MDK_OS_REFERENCE=development MDK_STRICT_PIN=1 mdk check --mun-os ../mun-os   # esa copia, exigiendo esa misma revisión
 ```
 
-Nada de ello se escribe en el devkit, y sin la variable se usa el pin
-publicado, como siempre.
+Registrar una revisión no la elige. `MDK_OS_REFERENCE` dice con qué se
+compara el MUN OS en uso; `--mun-os`, o `MUN_OS_DIR` para todas las órdenes
+de una terminal, dice cuál está en uso. Sin ninguno de los dos, `mdk` toma
+la copia que hizo `mdk os fetch`, si la hay, antes que un `mun-os` junto al
+devkit, y sigue leyendo las herramientas publicadas. Da lo mismo a `build`,
+`pack` y `sim`; la línea que empieza por `MUN OS tools:` nombra la copia que
+leyó cada una.
+
+El modo estricto rechaza entonces otro commit, y también un cambio hecho
+allí después del commit en algo que `mdk` lee (`E-OS-PIN`); una copia con un
+cambio así tampoco se registra (`E-OS-REFERENCE`). Nada de ello se escribe
+en el devkit, y sin la variable se usa el pin publicado, como siempre.
 
 ### El entorno de compilación
 
@@ -424,16 +434,26 @@ nuevo. En un ordenador sin tarjeta de sonido (el entorno de compilación lo
 es) la sesión recibe un dispositivo de sonido silencioso, y el resumen lo
 dice.
 
-**Una compilación nueva empieza sin partida si algo cambió en ella**, como
-en una consola. Una consola guarda la partida de un juego de su biblioteca
-por la **edición** del juego: el nombre que MUN OS da a un contenido exacto,
-versión incluida, y que muestra `mdk pack`. El simulador lee la edición de
-la compilación con el propio código de MUN OS y tiene una carpeta para cada
-una en `build/sim-card/saves/`, `ID@EDITION`. Si vuelves a la compilación
-anterior, encuentra otra vez su partida. El resumen dice qué edición se
-ejecutó y nombra las otras partidas del juego cuando la sesión no encontró
-ninguna; `--fresh` renuncia a la partida de la compilación que ejecuta y a
-ninguna otra.
+**Si el juego tiene edición, una compilación nueva empieza sin partida en
+cuanto algo cambia en ella**, como en una consola. Una consola guarda la
+partida de un juego de su biblioteca por la **edición** del juego: el nombre
+que MUN OS da a un contenido exacto, versión incluida, y que muestra `mdk
+pack`. El simulador lee la edición de la compilación con el propio código de
+MUN OS y tiene una carpeta para cada una en `build/sim-card/saves/`,
+`ID@EDITION`. Si vuelves a la compilación anterior, encuentra otra vez su
+partida. El resumen dice qué edición se ejecutó y nombra las otras partidas
+del juego cuando la sesión no encontró ninguna; `--fresh` renuncia a la
+partida de la compilación que ejecuta y a ninguna otra.
+
+**Un juego de Godot 4 o Vulkan no tiene edición con v0.1.0-dev.6**, que no
+hace paquetes para su perfil. Todas sus compilaciones comparten entonces una
+partida y una caché, solo por el ID (`build/sim-card/saves/ID`,
+`build/sim-cache/ID`), y una compilación nueva sigue con las dos. **Ahí
+`--fresh` renuncia a esa partida compartida**, la dejara la compilación que
+la dejara, en cuanto arranca el juego: copia antes `build/sim-card` si
+quieres conservarla. El resumen dice cuándo se comparte una partida y por
+qué. Lo mismo vale para cualquier juego con un MUN OS que no da ninguna
+edición, como v0.1.0-dev.5.
 
 Una consola comparte una sola partida entre las ediciones de un título
 oficial. Ninguna versión publicada de MUN OS tiene todavía una lista de
@@ -441,15 +461,14 @@ títulos oficiales; `--as-official` guarda aquí la partida de esa manera, una
 para todas las compilaciones, en la carpeta que lleva solo el ID. Sirve para
 seguir con una misma partida mientras trabajas y para ver que una versión
 nueva lee la partida de la anterior. Un `mdk` anterior guardaba todas las
-partidas en esa carpeta: lo que dejó sigue como estaba, nunca se da a una
-compilación como suyo, y `--as-official` continúa con ello.
+partidas en esa carpeta: lo que dejó sigue como estaba, nunca se da como
+suyo a una compilación que tiene edición, y `--as-official` continúa con
+ello.
 
-Cuando el MUN OS en uso no da edición a la compilación (no la da a ningún
-juego, o no hace paquetes para ese perfil), la partida se guarda solo por el
-ID y el resumen dice por qué. Cuando sí la da y no se puede leer, `mdk sim`
-no ejecuta ninguna sesión (`E-SIM-EDITION`): la herramienta de MUN OS
-rechazaría esta compilación, o no se pudo hacer una copia de ella en la
-carpeta temporal, por falta de espacio por ejemplo. El mensaje dice cuál de
+Cuando el MUN OS en uso da una edición a la compilación y no se puede leer,
+`mdk sim` no ejecuta ninguna sesión (`E-SIM-EDITION`): la herramienta de
+MUN OS rechazaría esta compilación, o no se pudo hacer una copia de ella en
+la carpeta temporal, por falta de espacio por ejemplo. El mensaje dice cuál de
 las dos. Todas las partidas y cachés quedan como estaban, también con
 `--fresh`: la partida guardada solo por el ID nunca se toma por la de la
 compilación. `--as-official`, que pide justo esa, sí la ejecuta, sin caché.
@@ -474,14 +493,14 @@ el resumen empieza diciendo que esa no fue una sesión como las de una
 consola.
 
 La caché de un juego así (sus shaders compilados) es
-`build/sim-cache/ID@EDITION`, que recibe como `XDG_CACHE_HOME` y se conserva
-entre ejecuciones de la misma compilación, también con `--as-official`;
-`--fresh` renuncia a la partida y no a la caché. Una compilación que cambió
-empieza con una vacía. Un juego tiene que funcionar sin ella: `--no-cache`
-no le da ninguna, y tampoco la hay si la carpeta no se puede usar, cosa que
-dice el resumen. En el registro, `cache` dice si la hubo. Cualquier carpeta
-de `build/sim-cache/` se puede borrar en todo momento, incluida la que un
-`mdk` anterior nombraba solo con el ID.
+`build/sim-cache/ID@EDITION`, o `build/sim-cache/ID` si no tiene edición; la
+recibe como `XDG_CACHE_HOME` y se conserva entre ejecuciones, también con
+`--as-official`; `--fresh` renuncia a la partida y no a la caché. Una
+compilación de otra edición empieza con una vacía. Un juego tiene que
+funcionar sin ella: `--no-cache` no le da ninguna, y tampoco la hay si la
+carpeta no se puede usar, cosa que dice el resumen. En el registro, `cache`
+dice si la hubo. Cualquier carpeta de `build/sim-cache/` se puede borrar en
+todo momento.
 
 Un juego con SDL 2 en un perfil así pide el mando por su cuenta:
 `SDL_SetHint(SDL_HINT_JOYSTICK_ALLOW_BACKGROUND_EVENTS, "1")` antes de

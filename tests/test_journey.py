@@ -27,7 +27,7 @@ from unittest import mock
 
 from support import MUN_OS, ROOT, isolate_git, kept_in, needs, packed_as
 
-from mdk import checks, container, elf, new, osrepo
+from mdk import checks, container, edition, elf, new, osrepo, project
 from mdk.errors import MdkError
 
 STAR_WELL = packed_as("star-well")      # the package or the disk image, by the MUN OS in use
@@ -414,6 +414,20 @@ class NewEngineProject(unittest.TestCase):
                 source = new.ENGINES[engine].sample() / "game" / "addons" / "mun"
                 self.assertEqual(sorted(path.name for path in adapter.iterdir()), sorted(path.name for path in source.iterdir()))
                 self.assertIn('name = "star-well"', (made / "mun-project.toml").read_text(encoding="utf-8"))
+
+    def test_the_project_s_page_says_which_builds_its_save_is_for(self):
+        # What the page says is held to what the editions of that project are: none for a profile the MUN OS lacks.
+        for engine in new.ENGINES:
+            with self.subTest(engine=engine):
+                made = new.create("star-well", self.scratch / engine / "star-well", "Star Well", None, MUN_OS, engine)
+                page = " ".join((made / "README.md").read_text(encoding="utf-8").split())
+                found = project.load(made, MUN_OS)
+                shared = "all its builds share one save and one cache, and `--fresh` gives up that save for all of them"
+                self.assertEqual(shared in page, found.profile["stage"] != "accepted")
+                self.assertEqual("The save is the build's" in page, found.profile["stage"] == "accepted")
+                lacking = found.profile["card_variant"] not in osrepo.mun_card(MUN_OS).image.VARIANTS
+                self.assertEqual("makes no package for" in edition.of_build(found, MUN_OS).why, lacking)
+                self.assertTrue(shared in page or not lacking)
 
     def test_rewording_a_sample_s_comments_does_not_stop_a_new_project(self):
         for engine in ("godot3", "godot4"):

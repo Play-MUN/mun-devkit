@@ -197,10 +197,17 @@ La primera sesión de arriba partía de cero a propósito. A partir de ahora:
 
 Sin `--fresh`, el almacenamiento simulado de partidas (`build/sim-card`) conserva tu partida de
 una sesión a la siguiente, como el de una consola; `--fresh` empieza de
-nuevo. La partida es de la compilación: cuando cambias el juego y lo
-compilas otra vez empieza sin ninguna, como en una consola, y
-`--as-official` guarda en su lugar una sola para todas tus compilaciones
-([más](../README.es.md#el-simulador)). Sin `MUN_HELLO_SCRIPT` nadie juega por ti: el juego sigue
+nuevo.
+
+- **En C y con Godot 3** la partida es de la compilación: cuando cambias el
+  juego y lo compilas otra vez empieza sin ninguna, como en una consola, y
+  `--as-official` guarda en su lugar una sola para todas tus compilaciones.
+- **Con Godot 4** todas tus compilaciones comparten una partida, porque
+  v0.1.0-dev.6 no distingue las compilaciones de esa beta. `--fresh`
+  renuncia a ella para todas en cuanto arranca el juego.
+
+[El simulador](../README.es.md#el-simulador) lo cuenta entero. Sin
+`MUN_HELLO_SCRIPT` nadie juega por ti: el juego sigue
 hasta que sale o lo detienes (Ctrl-C). El simulador lo detiene entonces como
 una consola, con SIGTERM, y da igualmente el registro de la sesión. En el
 entorno de compilación el juego no tiene ventana, así que conserva una lista

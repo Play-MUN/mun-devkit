@@ -140,7 +140,8 @@ como una consola, la empieza sin partida. `--as-official` le entrega la que
 comparten todas las compilaciones del juego: la carpeta de
 `build/sim-card/saves` que lleva solo el ID del juego, donde un `mdk`
 anterior a las ediciones guardaba todas las partidas. Que la compilación
-nueva la lea es lo que hay que ver.
+nueva la lea es lo que hay que ver. Un juego de Godot 4 no tiene edición con
+v0.1.0-dev.6 y usa esa carpeta con la opción o sin ella.
 
 - **Un juego en C se vuelve a compilar solo** cuando cambian el cliente o
   las opciones de endurecimiento: su makefile depende de ellos.
@@ -265,8 +266,9 @@ a publicar una versión nueva, y no entre dos copias de una misma entrega.
 
 - **En el simulador**, la partida va por edición, como en una consola: la
   compilación nueva empieza sin la de la anterior, y al volver atrás se
-  encuentra otra vez. Con `--as-official` va solo por `card.id`, una para
-  todas las compilaciones. Cambiar `card.id` empieza otra; la anterior se
+  encuentra otra vez. Con `--as-official`, y siempre en un juego de Godot 4
+  con v0.1.0-dev.6, va solo por `card.id`, una para todas las
+  compilaciones, y `--fresh` renuncia a esa. Cambiar `card.id` empieza otra; la anterior se
   queda con su propio nombre.
 - **En una consola, un juego de la biblioteca** tiene sus partidas por
   edición: un paquete de otra edición empieza sin ellas, y las de la
@@ -330,12 +332,17 @@ Después, el juego:
 ```
 
 - **La partida simulada** de la compilación anterior sigue ahí con su
-  propia edición, y al volver se encuentra. La que comparten todas las
-  compilaciones (`--as-official`, y toda partida de un `mdk` anterior a las
-  ediciones) sigue siendo la de la revisión más nueva si jugaste con esa
-  opción. Para recuperar la anterior, cierra el simulador. Si tienes ambas
-  carpetas de partidas, este bloque prepara la copia del paso 1 y
-  guarda la partida actual en `current` dentro de la ruta que muestra.
+  propia edición, y al volver se encuentra. Un `mdk` anterior a las
+  ediciones solo mira la que comparten todas las compilaciones: lo que
+  jugaste con una edición se queda en su carpeta, para cuando vuelvas a la
+  revisión más nueva.
+- **La partida que comparten todas las compilaciones** es la de
+  `--as-official`, la de todo juego de un `mdk` anterior a las ediciones y
+  la de un juego de Godot 4 con v0.1.0-dev.6. Si seguiste con ella después
+  del cambio, ahora es la más nueva. Para recuperar la anterior, cierra el
+  simulador. Si tienes ambas carpetas de partidas, este bloque prepara la
+  copia del paso 1 y guarda la partida actual en `current` dentro de la
+  ruta que muestra.
 
 ```sh
 old=../star-well-before/build/sim-card

@@ -78,7 +78,9 @@ gráfico y Vulkan (`linux-arm64-wayland-v0`, la beta del devkit), y decirle
 a un juego el idioma de la consola (`MUN_LANGUAGE`), que es de un MUN OS
 posterior. El simulador ejecuta igualmente un juego de esa beta y, con un
 MUN OS que tiene su propio compositor, da la primera imagen con el módulo de
-ese MUN OS ([más](../README.es.md#el-simulador)).
+ese MUN OS. Con v0.1.0-dev.6 las compilaciones de un juego así no tienen
+edición: comparten una partida y una caché, por el ID, y `--fresh` renuncia
+a esa partida ([más](../README.es.md#el-simulador)).
 
 ## Qué ha mostrado una consola
 
