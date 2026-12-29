@@ -14,6 +14,7 @@ import hashlib
 import io
 import json
 import os
+import shlex
 import shutil
 import subprocess  # nosec B404: asks Git about a checkout, as mdk does
 import tempfile
@@ -23,7 +24,7 @@ from unittest import mock
 
 from support import MUN_OS, needs
 
-from mdk import cli, osrepo
+from mdk import cli, osbounds, osrepo, presentation
 from mdk.errors import MdkError
 
 PUBLISHED = json.loads(osrepo.LOCK_FILE.read_text(encoding="utf-8"))
@@ -127,6 +128,7 @@ class Revision(Scratch):
         self.os = self.scratch / "os"
         for name in (
             list(PUBLISHED["files_sha256"])
+            + list(osbounds.SOURCES)
             + [f"{tree}/{file}" for tree in PUBLISHED["trees"] for file in ("tool.py", "mun_card/__init__.py")]
             + ["launcher.py"]
         ):
@@ -147,6 +149,114 @@ class Revision(Scratch):
             found = osrepo.identity(self.os)
             self.assertEqual((found["pin"], found["exact"]), ("match", True))
             self.assertEqual(osrepo.require(str(self.os), quiet=True), self.os)
+
+    def test_a_bound_changed_since_the_commit_is_not_that_revision_s(self):
+        # mdk reads the largest entry and the launch store from these files; the lock names no hash of them.
+        for source in osbounds.SOURCES:
+            with self.subTest(source=source), self.asking(strict=True):
+                (self.os / source).write_text("changed\n")
+                found = osrepo.identity(self.os)
+                self.assertEqual(
+                    (found["pin"], found["differences"]), ("differs", [f"{source} has uncommitted changes"])
+                )
+                with self.assertRaises(MdkError) as refused:
+                    osrepo.require(str(self.os), quiet=True)
+                self.assertEqual(refused.exception.code, "E-OS-PIN")
+                with self.assertRaises(MdkError) as unmade:
+                    osrepo.write_reference(self.os)
+                self.assertEqual(unmade.exception.code, "E-OS-REFERENCE")
+                git(self.os, "checkout", "-q", "--", source)
+
+    def test_the_command_told_after_recording_reads_that_checkout_and_not_the_fetched_one(self):
+        chosen = self.scratch / "a mun os"  # with a space: the command is typed as it is printed
+        shutil.copytree(self.os, chosen)
+        (chosen / "launcher.py").write_text("later\n")
+        git(chosen, "commit", "-q", "-am", "a later revision")
+        said = io.StringIO()
+        with mock.patch.object(osrepo, "FETCHED", self.os), contextlib.redirect_stdout(said):
+            self.assertEqual(cli.main(["os", "reference", "--mun-os", str(chosen)]), 0)
+            [line] = [line for line in said.getvalue().splitlines() if line.startswith("next ")]
+            words = shlex.split(line)[1:]
+            command = words.index("mdk")
+            with mock.patch.dict(os.environ, [word.split("=", 1) for word in words[:command]]):
+                os.environ.pop("MUN_OS_DIR", None)
+                asked = cli.parser().parse_args(words[command + 1 :])
+                self.assertEqual(osrepo.require(asked.mun_os, quiet=True), chosen)
+                # Recorded and not chosen, the one in use is still the fetched one: strict mode does not take it.
+                self.assertEqual(osrepo.find(), self.os)
+                with self.assertRaises(MdkError) as refused:
+                    osrepo.require(quiet=True)
+                self.assertEqual(refused.exception.code, "E-OS-PIN")
+
+    def refused_as_an_exact_revision(self):
+        """What the checkout says of itself as it is now, after seeing that
+        nothing takes it for the revision it was recorded at."""
+        kept = self.file.read_bytes()
+        with self.assertRaises(MdkError) as refused:
+            osrepo.require(str(self.os), quiet=True)
+        self.assertEqual(refused.exception.code, "E-OS-PIN")
+        with self.assertRaises(MdkError) as unmade:
+            osrepo.write_reference(self.os)
+        self.assertEqual(unmade.exception.code, "E-OS-REFERENCE")
+        self.assertEqual(self.file.read_bytes(), kept)  # the reference that was good stays
+        found = osrepo.identity(self.os)
+        self.assertEqual(found["pin"], "differs")
+        return found["differences"]
+
+    def test_whatever_mdk_reads_is_the_revision_s_or_the_revision_is_not_exact(self):
+        # Every part mdk reads, and so mounts in the build environment, whether or not the reference has a hash of it.
+        # The repository starts without some of them, as a release that lacks them does: one added there counts too.
+        for part in osrepo.parts_read():
+            name = part if Path(part).suffix else f"{part}/new.c"  # a folder, by a file of it
+            path = self.os / name
+            first = path.read_bytes() if path.exists() else None
+            path.parent.mkdir(parents=True, exist_ok=True)
+            with self.subTest(part=part, there=first is not None), self.asking(strict=True):
+                path.write_text("changed\n")
+                self.assertEqual(len(self.refused_as_an_exact_revision()), 1)
+                if first is None:
+                    path.unlink()
+                else:
+                    path.unlink()
+                    self.assertEqual(len(self.refused_as_an_exact_revision()), 1)  # taken away
+                    path.write_bytes(first)
+                self.assertEqual(osrepo.identity(self.os)["pin"], "match")
+                self.assertEqual(osrepo.require(str(self.os), quiet=True), self.os)
+                osrepo.write_reference(self.os)
+
+    def test_what_mdk_reads_has_every_list_of_a_profile_and_the_compositor_s_sources(self):
+        # The two sides that read them, asked: the records of the profiles, and what a session's module is built from.
+        records = (osrepo.DEVKIT_ROOT / "contracts" / "profiles").glob("*.json")
+        lists = {json.loads(record.read_text(encoding="utf-8"))["source"] for record in records} - {None}
+        self.assertLessEqual(lists | {presentation.SOURCES, *osbounds.SOURCES}, set(osrepo.parts_read()))
+
+    def test_a_file_mdk_does_not_read_changes_nothing(self):
+        beside = self.os / Path(osbounds.LAUNCH_STORE).with_name("another.service")
+        beside.write_text("of the launcher, not read here\n")
+        with self.asking(strict=True):
+            self.assertEqual(osrepo.require(str(self.os), quiet=True), self.os)
+
+    def test_a_new_file_counts_whatever_git_was_told_to_show(self):
+        git(self.os, "config", "status.showUntrackedFiles", "no")
+        path = self.os / presentation.SOURCES / "added.c"
+        path.parent.mkdir(parents=True)
+        path.write_text("int added;\n")
+        with self.asking(strict=True):
+            self.assertEqual(self.refused_as_an_exact_revision(), [f"{presentation.SOURCES} has uncommitted changes"])
+
+    def test_a_state_git_cannot_tell_is_not_taken_for_a_clean_one(self):
+        (self.os / ".git" / "index").write_bytes(b"not an index")
+        with self.asking(strict=True):
+            for line in self.refused_as_an_exact_revision():
+                self.assertIn("cannot tell", line)
+
+    def test_without_strict_mode_a_change_is_said_and_work_goes_on(self):
+        name = osbounds.CARD_SERVICE
+        (self.os / name).write_text("changed\n")
+        said = io.StringIO()
+        with self.asking(), contextlib.redirect_stderr(said):
+            self.assertEqual(osrepo.require(str(self.os)), self.os)
+        self.assertIn(f"{name} has uncommitted changes", said.getvalue())
 
     def test_another_commit_with_the_same_tools_is_compatible_and_not_exact(self):
         self.launcher_only_commit()

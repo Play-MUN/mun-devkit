@@ -26,7 +26,7 @@ with its first release.
   that never ended under Wayland, and the devkit's hardening. The sample is
   a project with an export preset, and `mdk build` exports its pack with the
   pinned editor. A Godot 4 game needs a display server, so the sample names
-  the beta profile below and no image of the game is made for it.
+  the beta profile below and no package of the game is made for it.
 - **`Mun.language`** in both Godot adapters: the console's language as
   the console told it (`MUN_LANGUAGE`), a code of two lowercase letters,
   or empty when none was told or what was told is not such a code. Read
@@ -69,6 +69,12 @@ with its first release.
   editor plugins take part in the import as before, a file the editor
   cannot import is said and exported as the editor leaves it, and a
   project without models is exported as before.
+- **Godot 4 export filters.** The export step creates files in name
+  order before the editor applies its filters. This made repeated exports
+  identical in our tests. Directory order can still vary across file
+  systems. Rebuilding a project may also change the order of entries in
+  the editor's UID cache. If the pack changes, an edition-based save
+  stays with the earlier edition. Keep the earlier build to use it.
 - **Godot 4, the export never writes into the project**: `export-pack.sh`
   refuses an output inside the project, or the same file or folder as one
   of it under another name (`..`, a link, a folder the project links to),
@@ -76,7 +82,10 @@ with its first release.
   name only once it is whole and checked: an export that fails leaves an
   earlier pack as it was, and ends with a status other than 0.
 - `samples/hello-vulkan`, beta: the smallest program that draws with
-  Vulkan 1.3, with no engine.
+  Vulkan 1.3, with no engine. It writes on the screen what it is and how to
+  leave it, and leaves with the controller's B or with Escape. It asks SDL
+  for the controller's buttons with no keyboard plugged in, which SDL 2
+  otherwise keeps from a window of a display server.
 - **Godot 4, the shaders it compiles kept between sessions**: when the
   console names a cache for the game in `XDG_CACHE_HOME`, the MUN build
   keeps its shader cache in its `godot` folder, so a later start loads
@@ -194,13 +203,22 @@ with its first release.
   and `/dev/shm` of a session, which only a console applies. A profile's
   record now has the launch store's size and the session's `/dev/shm`.
   [docs/limits.md](docs/limits.md) lists every bound and who tells of it.
+- The largest entry and the launch store are the ones the MUN OS in use
+  states, read from the files where that revision sets them; the record's
+  figures serve a copy of MUN OS that does not bring those files. A
+  revision with another maximum is followed without a change to the devkit,
+  and one changed since the checkout's commit makes it differ from the pin.
+  They are read from the text of those files, which are never run: one that
+  is not a single number, one without the other, or a store with no room
+  beside the largest entry is refused (`E-OS-TOOLS`).
 - A damaged project lock is refused, not taken for a program in C.
 - Every code `mdk` can say is listed in [docs/errors.md](docs/errors.md).
 - A runtime profile is one record in `contracts/profiles/`, which also says
   its stage, the packages it promises and the environment of a session.
 - A beta profile, `linux-arm64-wayland-v0`: a display server and Vulkan
-  1.3, the devkit's own early reading of a profile MUN OS does not have
-  yet. A project can be built and checked against it (`W-PROFILE-BETA`).
+  1.3, which no released MUN OS has yet. A project can be built and checked
+  against it (`W-PROFILE-BETA`). It promises Wayland, Vulkan, SDL2 and
+  OpenAL, and no OpenGL.
 
 ### Cards
 
@@ -230,7 +248,7 @@ with its first release.
   and left as it is (`E-CARD-WRITE`).
 - If cleanup fails after the new image and its record are in place,
   `mdk pack` succeeds and reports the previous image's path (`W-CARD-CLEANUP`).
-- `mdk pack` makes no image for a beta profile (`E-PROFILE-BETA`).
+- `mdk pack` makes no package for a beta profile (`E-PROFILE-BETA`).
 - `mdk pack --json` answers on standard output with one JSON object for a
   tool that goes on from the pack (`mdk-pack-result/1`): `made`, with the
   package's name, size and SHA-256 and its record's, or `failed`, with the
@@ -407,10 +425,65 @@ with its first release.
 - A profile with a display server gets one (Weston, with no screen), and
   `--screenshot FILE` writes the server's own picture once the game says it
   is ready.
-- A game of a profile with a display server has a cache of its own,
-  `build/sim-cache/<card id>` in `XDG_CACHE_HOME`, kept from one run to the
+- **A save and a cache for each edition, as on a console.** The simulator
+  kept one save and one cache for a game, whatever its build, and a console
+  keeps them by edition: a rebuilt game went on with the earlier build's
+  save here and started with none there. The simulator now reads the
+  edition of the build with MUN OS's own code, before there is any package,
+  and keeps `ID@EDITION` folders in `build/sim-card/saves` and
+  `build/sim-cache`. Another build starts with no save and no cache, and
+  going back finds each again. The record has the edition (`edition`), and
+  the summary names the saves a session did not use. `--fresh` gives up
+  the save of the build it runs and no other. **What an earlier `mdk` kept
+  under the ID alone is left as it was**: `--as-official`, new, goes on with
+  it, one save for every build, as a console keeps an official title's.
+  **Where the MUN OS in use gives a game no edition, as v0.1.0-dev.6 gives
+  none to a Godot 4 or Vulkan game, its builds go on sharing one save and
+  one cache by the ID**, and `--fresh` gives up that save for all of them.
+  When the MUN OS in use gives a build an edition and it cannot be read (its
+  tool refuses the build, no space for the copy it is read from), no session
+  is run (`E-SIM-EDITION`) and no save or cache is touched, unless
+  `--as-official` asks for the one by the ID.
+- `console_reason`, the reason a console would give for the end of a
+  session, is in the record of every profile, and `null` where it depends
+  on a picture the simulator does not see. A game that ends by itself after
+  its display was lost is `display_lost`, as on a console, whatever signal
+  it ended by.
+- `--lose-display start` takes the display server away while the game loads.
+  With either form a game has 2 s to end in its own way before it is
+  stopped, as long as a console may take to notice.
+- The Godot samples set `application/run/flush_stdout_on_print`: what a game
+  prints is no longer lost when it is killed or crashes. Their packs, and so
+  their editions, are others.
+- `E-SIZE` gives both sizes in bytes as well: one byte over the limit read
+  the same in MiB as the limit itself.
+- A game of a profile with a display server has a cache of its own in
+  `XDG_CACHE_HOME`, kept from one run to the
   next and through `--fresh`, which gives up the save only. Until now each
-  session had one that went with it.
+  session had one that went with it. `--no-cache` gives none, and neither
+  does a folder that cannot be used: the driver is then kept from writing
+  one in the game's own folder.
+- **A game's first picture, told by MUN OS's own module.** For a profile
+  with a display server, and with a MUN OS that has a compositor of its own,
+  the simulator builds that compositor's module from the checkout in use,
+  loads it in the session's display server and records what it reports
+  (`first_image`). A game that shows none in 120 s is ended with the reason
+  `no_image` (`E-SIM-NO-IMAGE`, status 4), and `console_reason` is the
+  reason a console would give for the end of the session. The pinned MUN OS
+  has no such module, and the record says that nothing tells it.
+- **A session with a display server has a console's terms.** The game is
+  told the display by its absolute path and has a folder of its own for
+  `XDG_RUNTIME_DIR`, never the server's; and `--env` no longer sets a
+  variable of the display, the graphics driver, the loader or the cache
+  (`E-SIM-ENV`): a run with another driver read as a console's.
+  `--lab-env NAME=VALUE` sets them for a trial, and the record and the
+  summary say that it was one.
+- `--libraries` tells the simulator's software driver, and what it brings,
+  apart from what the game loads.
+- The SDK environment has the headers of Weston's library and `pkg-config`,
+  with which that module is built. It is another image: run `mdk env build`,
+  then build the engines again (`W-ENGINE-STALE` says so). The compiler and
+  the libraries a game is built with are the same versions.
 - A computer with no sound card gives the session a silent sound device.
 - Directory saves: the card's save is checked and written into the game's
   directory before it starts, and the directory is copied to the card once,
@@ -458,7 +531,13 @@ with its first release.
 
 - `mdk os reference` records a revision of MUN OS that is not released, on
   one computer, and `MDK_OS_REFERENCE=development` checks against it as
-  strictly as against the published pin.
+  strictly as against the published pin. The checkout to read is named
+  apart, with `--mun-os` or `MUN_OS_DIR`.
+- A MUN OS checkout with a change not committed in anything `mdk` reads (its
+  card tool, the profiles' lists, the launcher's files, the bounds of an
+  entry, the compositor's sources) is not taken for the revision of its
+  commit: strict mode refuses it (`E-OS-PIN`), `mdk os reference` does not
+  record it (`E-OS-REFERENCE`), and elsewhere it is a warning.
 - The devkit is checked against MUN OS v0.1.0-dev.6, a development
   preview MUN OS released (`911d927e8f4a`, `mun-os.lock.json`). Its card
   tool writes game packages, fits a package's size to the content with

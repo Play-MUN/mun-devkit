@@ -23,14 +23,15 @@ import argparse
 import contextlib
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess  # nosec B404: only names CalledProcessError, a failed tool's error; this module starts nothing
 import sys
 from pathlib import Path
-from typing import List, Optional
+from typing import Dict, List, Optional
 
-from . import __version__, checks, container, dirsaves, engines, frontdisplay, frontpanel, interrupt, menu, new, osrepo, pack, project, sim
+from . import __version__, checks, container, dirsaves, edition, engines, frontdisplay, frontpanel, interrupt, menu, new, osrepo, pack, project, sim
 from .errors import MdkError
 
 
@@ -89,8 +90,11 @@ def cmd_os(args) -> int:
         made = osrepo.write_reference(root)
         print(f"reference  {osrepo.REFERENCE_FILE}\n"
               f"           {made['release']} ({made['commit'][:12]}), from {root}\n"
-              f"next       run mdk with {osrepo.REFERENCE_VARIABLE}={osrepo.DEVELOPMENT} to check against it; "
-              "without it the published pin is used, as always")
+              f"next       {osrepo.REFERENCE_VARIABLE}={osrepo.DEVELOPMENT} MDK_STRICT_PIN=1 mdk check "
+              f"--mun-os {shlex.quote(str(root))}\n"
+              "           The variable chooses what to check against, and --mun-os (or MUN_OS_DIR) the MUN OS to read. "
+              "Without the variable\n"
+              "           the published pin is used, as always.")
         return 0
     else:
         root = osrepo.find(args.mun_os)
@@ -210,7 +214,7 @@ def _sim_arguments(args) -> List[str]:
     """The simulator's own options, to repeat inside the environment."""
     passed: List[str] = []
     for name in ("stop_after", "stop_when", "timeout", "save_delay", "display", "screenshot", "menu_entry",
-                 "front_display", "front_display_state", "language"):
+                 "front_display", "front_display_state", "language", "lose_display"):
         value = getattr(args, name)
         if value is not None:
             passed += ["--" + name.replace("_", "-"), str(value)]
@@ -218,10 +222,23 @@ def _sim_arguments(args) -> List[str]:
         passed += ["--fail", value]
     for value in args.env or []:
         passed += ["--env", value]
-    for flag in ("console_env", "json", "fresh", "hold_saves", "libraries", "lose_display"):
+    for value in args.lab_env or []:
+        passed += ["--lab-env", value]
+    for flag in ("console_env", "json", "fresh", "hold_saves", "libraries", "no_cache", "as_official"):
         if getattr(args, flag):
             passed.append("--" + flag.replace("_", "-"))
     return passed
+
+
+def _variables(option: str, items: Optional[List[str]]) -> Dict[str, str]:
+    """The variables an option names, each as NAME=VALUE."""
+    found = {}
+    for item in items or []:
+        name, separator, value = item.partition("=")
+        if not separator or not name:
+            raise MdkError("E-ARGUMENT", f"{option} needs NAME=VALUE, not {item!r}.")
+        found[name] = value
+    return found
 
 
 def cmd_sim(args) -> int:
@@ -233,15 +250,10 @@ def cmd_sim(args) -> int:
         done = container.run(["python3", "/opt/mun-devkit/mdk", "sim", "--project", "/work", *_sim_arguments(args)],
                              found.directory, mun_os)
         return done.returncode
-    extra = {}
-    for item in args.env or []:
-        name, separator, value = item.partition("=")
-        if not separator or not name:
-            raise MdkError("E-ARGUMENT", f"--env needs NAME=VALUE, not {item!r}.")
-        extra[name] = value
+    extra, laboratory = _variables("--env", args.env), _variables("--lab-env", args.lab_env)
     # The game's menu, as a console would take it: a menu it refuses refuses the card, Play included; an
     # option it does not declare is never started; its variable is the console's alone to set.
-    menu.refuse_variable(extra)
+    menu.refuse_variable({**extra, **laboratory})
     entry = menu.chosen(menu.declared(found.menu, mun_os), args.menu_entry)
     # The console's language, told only as the MUN OS in use tells one.
     language = sim.console_language(mun_os, args.language)
@@ -250,21 +262,28 @@ def cmd_sim(args) -> int:
     mun_card = osrepo.mun_card(mun_os)
     # A declaration of directory saves chooses the kind of session by itself; one a console would not
     # accept is refused here, before anything of the card is read.
+    declared = dirsaves.declared(found.saves, mun_card)
+    # A console keeps a game's save and its cache by the edition of what it opens: so does the simulator, which
+    # runs no session of a build whose edition could not be read (sim._judge), unless --as-official asks for it.
+    build = edition.of_build(found, mun_os)
     card = sim.SimCard(found.output / "sim-card", found.card["id"], found.card["version"], mun_card.saves,
-                       declared=dirsaves.declared(found.saves, mun_card))
+                       declared=declared, edition=build, official=args.as_official)
     log = (lambda line: print(line, file=sys.stderr)) if args.json else print
-    launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=args.display,
-                        extra_env=extra, console_env=args.console_env, libraries=args.libraries,
+    shown = sim.Display(mode=args.display, lose=args.lose_display,
+                        screenshot=(found.directory / args.screenshot) if args.screenshot else None)
+    launch = sim.Launch(found.entry, found.card["profile"], content=found.content, display=shown,
+                        extra_env=extra, lab_env=laboratory, console_env=args.console_env, libraries=args.libraries,
                         # With --json, standard output is the record and nothing else: what the game
                         # prints goes with the rest of what is said to a person, on standard error.
                         game_output=sys.stderr if args.json else None,
-                        screenshot=(found.directory / args.screenshot) if args.screenshot else None,
-                        lose_display=args.lose_display, menu_entry=entry, panel=panel,
+                        menu_entry=entry, panel=panel,
                         panel_state=args.front_display_state,
                         panel_pictures=(found.directory / args.front_display) if args.front_display else None,
                         panel_within=found.directory, mun_os=mun_os, language=language,
-                        # Beside the card's folder, never in it: --fresh gives up the saves, not the cache.
-                        cache=found.output / "sim-cache" / found.card["id"])
+                        # Beside the card's folder, never in it: --fresh gives up the saves, not the cache. By the
+                        # edition always: one that could not be read has none, whoever's the save is.
+                        cache=(None if args.no_cache or build.failed else
+                               found.output / "sim-cache" / build.folder(found.card["id"])))
     policy = sim.StopPolicy(after=args.stop_after, timeout=args.timeout, when=args.stop_when)
     faults = sim.SaveFaults(fail=sim.parse_fail(args.fail), delay=args.save_delay or 0.0, hold=args.hold_saves)
     # --fresh is the simulator's to carry out, once nothing else can refuse the session.
@@ -317,7 +336,8 @@ def parser() -> argparse.ArgumentParser:
                 "2 the command line was not understood: nothing was run (the usage, on standard error); "
                 "3 the game failed, crashed or had to be killed; "
                 "4 the game ended well but its display server was lost, a picture or a loss of the display "
-                "that was asked for was not done, the moment --stop-when waits for never came, "
+                "that was asked for was not done, it showed no picture in the time a console gives it, "
+                "the moment --stop-when waits for never came, "
                 "the front display's state lost or its pictures asked for "
                 "were not done, the simulator could not tell that every process of the game ended or did not "
                 "see the save service stop, or the files of a game with directory saves were not copied; "
@@ -362,15 +382,35 @@ def parser() -> argparse.ArgumentParser:
                    help="for a profile with a display server: write the server's own picture of the screen to FILE "
                         "(a PNG, in the project's folder) once the game says it is ready; a picture not taken leaves "
                         "FILE as it was and ends the run with status 4")
-    p.add_argument("--lose-display", action="store_true",
-                   help="for a profile with a display server: stop the server once the game says it is ready, to see "
+    p.add_argument("--lose-display", nargs="?", const="ready", choices=sim.LOSE_WHEN, metavar="WHEN",
+                   help="for a profile with a display server: stop the server once the game says it is ready (ready, "
+                        "without a WHEN), or as soon as the game has started, while it loads (start), to see "
                         "what the game does. Never status 0: 3 if the game then fails or must be killed, 4 if it "
                         "ends well, including when the game or display server ended before the test ran")
     p.add_argument("--libraries", action="store_true",
                    help="list what the game loads while it runs, and say which of it the profile does not promise")
+    p.add_argument("--no-cache", action="store_true",
+                   help="for a profile with a display server: give the game no cache this time, as a console that has "
+                        "none to give; without it the game's cache is build/sim-cache/<card id>@<edition>, kept between runs "
+                        "of the same build, or build/sim-cache/<card id>, one for all its builds, with a MUN OS that "
+                        "gives the game no edition")
+    p.add_argument("--lab-env", action="append", metavar="NAME=VALUE",
+                   help="for a trial that is not a console's session: set a variable of the display server, the "
+                        "graphics driver, the loader or the cache, which --env refuses; the record and what is told "
+                        "of it say so")
     p.add_argument("--console-env", action="store_true",
-                   help="also set the profile's device hints as a console does (KMS, ALSA)")
-    p.add_argument("--fresh", action="store_true", help="start from a card with no save; the earlier save is given up once the game has started")
+                   help="also set the variables a console gives the profile's games for its devices (display, sound and "
+                        "controllers)")
+    p.add_argument("--fresh", action="store_true",
+                   help="start with no save; the one this session would have found is given up once the game has started, "
+                        "and no other. Where all the builds share one (--as-official, or a MUN OS that gives the game no "
+                        "edition), it is given up for all of them")
+    p.add_argument("--as-official", action="store_true",
+                   help="keep the save as a console keeps an official title's: one for every edition of the game, so that "
+                        "a rebuilt game goes on with it. Without it the save is the build's own, as a console keeps that "
+                        "of any other game: a rebuilt game starts with none, and the earlier build's stays with it. With "
+                        "a MUN OS that gives the game no edition, the save is one for all either way. A build whose "
+                        "edition cannot be read runs only with this option, and with no cache")
     p.add_argument("--json", action="store_true", help="print the session record as JSON: the one value on standard output")
     return top
 

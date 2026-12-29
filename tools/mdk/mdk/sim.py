@@ -22,7 +22,7 @@ with every character outside ASCII escaped, and read a shorter line).
 
 What it does not reproduce, and therefore says nothing about: the sandbox
 (user, device rules, read-only system, `noexec` content, memory and task
-limits), the display, sound and input devices, the real card and its
+limits), a screen, sound and input devices, a GPU, the real card and its
 failures, the shell. A game that passes here follows the contracts; whether
 it runs on a console is established on a console.
 
@@ -33,21 +33,17 @@ a full file system."""
 
 import errno
 import functools
-import json
 import os
-import selectors
 import shutil
 import signal
-import socket
 import subprocess  # nosec B404: starts the game a session is simulated for
 import sys
 import tempfile
-import threading
 import time
 import uuid
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Callable, Dict, List, NamedTuple, Optional, cast
+from typing import Any, Callable, Dict, List, NamedTuple, Optional, Tuple, cast
 
 from . import dirsaves
 from . import display as display_server
@@ -56,608 +52,29 @@ from . import frontpanel
 from . import interrupt
 from . import loaded
 from . import osrepo
+from . import presentation
 from .errors import MdkError
 from .project import profile_record
+from .report import describe, result_of, saving_notes, status
+from .savegate import (ANSWERED_FAULTS, FAULTS, LAUNCHER_FAULTS, SAVE_LINE_MAX, SAVE_REQUEST_TIMEOUT, SILENCE, SaveGate,
+                       parse_fail)
+from .simcard import SAVE_MAX_BYTES, SimCard
 
-SAVE_MAX_BYTES = 64 * 1024               # a game's payload, measured as compact JSON in UTF-8 (docs/saves.md)
-# The request line the console accepts: the payload may spell every
-# character as a \uXXXX escape, six bytes for one.
-SAVE_LINE_MAX = 6 * SAVE_MAX_BYTES + 4096
-JSON_MAX_DEPTH = 64                      # a line nested deeper is not read
-SAVE_REQUEST_TIMEOUT = 10.0              # a connection that asks nothing for this long is closed
-SAVE_CLIENTS_MAX = 8                     # connections held at once
-SAVE_SERVICE_BOUND = 2.0                 # how long the save service is given to stop once its session is over
+# What a caller finds here: the session, and the parts of it that have modules of their own: the card
+# (simcard.py), its save service (savegate.py) and what is told of the record (report.py).
+__all__ = [
+    "ANSWERED_FAULTS", "FAULTS", "LAUNCHER_FAULTS", "SAVE_LINE_MAX", "SAVE_MAX_BYTES", "SAVE_REQUEST_TIMEOUT", "SILENCE",
+    "Display", "Language", "Launch", "SaveFaults", "SaveGate", "SimCard", "StopPolicy", "console_language", "describe", "parse_fail",
+    "refuse_session_variables", "run_session", "saving_notes", "simulate", "status",
+]
+
 STOP_GRACE = ended.STOP_GRACE            # seconds between SIGTERM and SIGKILL (docs/runtime.md)
-SAVE_FORMATS = {"earlier": "neptune-save/1", "mun": "mun-save/1"}
-# The console's sentence for each code a card answers a save with.
-CARD_FAULTS = {
-    "no_space": "No hay espacio en la tarjeta para guardar la partida",
-    "sync_failed": "La tarjeta devolvió un error al escribir",
-    "write_failed": "No se pudo escribir la partida",
-    "card_removed": "La tarjeta se retiró mientras se guardaba",
-    "card_unavailable": "La tarjeta ya no está disponible",
-    "card_mismatch": "La tarjeta activa no es la de la sesión",
-    "save_path_unsafe": "La ruta de partidas de la tarjeta contiene un enlace o no es una carpeta",
-}
-# The card's code for a write that failed, by the system's error (an OSError may carry none): write_failed otherwise.
-WRITE_FAILURES: Dict[Optional[int], str] = {errno.ENOSPC: "no_space", errno.EIO: "sync_failed"}
-# Answered by the launcher before the card is asked.
-LAUNCHER_FAULTS = {"reader_unavailable": "El lector de tarjetas no está disponible",
-                   "save_failed": "El lanzador no pudo atender el guardado"}
-# Answered by the launcher when the card service took the save and gave no answer in its time (20 s on a
-# console). The save may be on the card or not: neither a refusal nor a loss (docs/saves.md).
-SAVE_TIMEOUT = "save_timeout"
-SILENCE = {SAVE_TIMEOUT: "No se pudo hablar con el lector de tarjetas"}
-TOO_LARGE = "La partida supera el tamaño permitido"
-# Not a code: the console closes the connection without an answer, as it does
-# when the session ends while a save is being asked.
-CLOSED = "closed"
-ANSWERED_FAULTS = {**CARD_FAULTS, **LAUNCHER_FAULTS, **SILENCE}       # code -> the console's sentence
-FAULTS = {**ANSWERED_FAULTS, CLOSED: "(the connection is closed without an answer)"}
-
-
-class SimCard:
-    """The save area of a card, as a directory: `<root>/saves/<id>/save.json`
-    and its previous copy, written and read by the console's rules."""
-
-    def __init__(self, root: Path, card_id: str, version: str, saves_rules, naming: str = "mun",
-                 declared: Optional[Dict[str, Any]] = None):
-        """`declared` is the card's declaration of directory saves, as MUN
-        OS's rules name its parts (dirsaves.declared), for a card that has one."""
-        self.root = Path(root)
-        self.info = {"id": card_id, "version": version, **(declared or {})}
-        self.format = SAVE_FORMATS[naming]
-        self.rules = saves_rules            # mun_card.saves, from the MUN OS checkout
-        self.insertion = uuid.uuid4().hex[:16]
-        self.directory = self.root / "saves" / card_id
-
-    # -- starting from no save --------------------------------------------
-    def set_aside(self, tag: str) -> Optional[Path]:
-        """Leave the card with no save, keeping what it held beside it under
-        a name of this session's; gives that place, or None when the card
-        held nothing. One rename: the card is whole or empty, never half."""
-        aside = self.root.with_name(f"{self.root.name}.before-{tag}")
-        try:
-            os.rename(self.root, aside)
-        except FileNotFoundError:
-            return None
-        return aside
-
-    def put_back(self, aside: Path) -> None:
-        """Undo `set_aside`, for a session that never began: nothing can have
-        saved since, so the card's folder is at most an empty one."""
-        if self.root.exists():
-            self.root.rmdir()
-        os.rename(aside, self.root)
-
-    # -- reading ---------------------------------------------------------
-    def _read(self, name: str) -> Optional[bytes]:
-        path = self.directory / name
-        if path.is_symlink() or not path.is_file():
-            return None
-        _, limit = self.rules.save_bounds(self.info)
-        with open(path, "rb") as stream:
-            return stream.read(limit + 1)
-
-    def _is_envelope(self, data: Optional[bytes]) -> bool:
-        _, limit = self.rules.save_bounds(self.info)
-        if data is None or len(data) > limit:
-            return False
-        try:
-            document = self.rules.parse_envelope(data)
-        except (ValueError, RecursionError):
-            return False
-        if not isinstance(document, dict) or document.get("format") != self.format:
-            return False
-        if document.get("payload_kind") == "files" or self.info.get("saves_directory"):
-            # What a console restores and nothing less (docs/saves.md): this card's game, the schema and
-            # the declared units, each with its size, its hash and its check. MUN OS's own rule.
-            try:
-                return self.rules.envelope_problem(document, self.info, self.format) is None
-            except (ValueError, RecursionError):
-                return False
-        return True
-
-    def _other_generation(self, data: Optional[bytes]) -> Optional[str]:
-        try:
-            document = self.rules.parse_envelope(data) if data is not None else None
-        except (ValueError, RecursionError):
-            return None
-        found = document.get("format") if isinstance(document, dict) else None
-        return found if found in SAVE_FORMATS.values() and found != self.format else None
-
-    def offered(self) -> "tuple[Dict[str, Any], Optional[bytes]]":
-        """The save a session is given, by the console's restore rules, and
-        what is said of it: nothing when there is none; the previous copy,
-        marked, when the current one is missing or of the other naming
-        generation and the previous one is a valid envelope. A save that is
-        not intact is still handed to a single-object game, which reports
-        it; a directory-save game cannot, so for it such a save falls back
-        to the previous copy too, and is said to be damaged when there is
-        none."""
-        if not self.directory.is_dir():
-            return {"present": False}, None
-        data = self._read("save.json")
-        other = self._other_generation(data)
-        recovered = False
-        if data is None or other or (self.info.get("saves_directory") and not self._is_envelope(data)):
-            marked = self._marked_recovered(self._read("save.json.prev"))
-            if marked is None:
-                if other:
-                    return {"present": True, "copied": False, "error": {
-                        "code": "save_other_generation",
-                        "message": "La partida de la tarjeta no corresponde a este juego"}}, None
-                if data is not None:
-                    return {"present": True, "copied": False, "error": {
-                        "code": "save_damaged", "message": "La partida de la tarjeta está dañada",
-                        "detail": "save.json no es una partida íntegra y no hay copia anterior válida"}}, None
-                return {"present": False}, None
-            data, recovered = marked, True
-        return {"present": True, "copied": True, "recovered": recovered, "bytes": len(data)}, data
-
-    def _marked_recovered(self, previous: Optional[bytes]) -> Optional[bytes]:
-        """The previous copy carrying the mark that tells the game it is the
-        previous save, or None when it is not an envelope the console wrote,
-        as MUN OS's card service decides (card_saves._marked_recovered). That
-        includes one holding text UTF-8 cannot carry, a lone surrogate
-        spelled as a JSON escape: the console refuses to store such text, so
-        it did not write this file, and could not write it back marked."""
-        if previous is None or not self._is_envelope(previous):
-            return None
-        document = self.rules.parse_envelope(previous)
-        document["recovered_from"] = "save.json.prev"
-        try:
-            return (json.dumps(document, ensure_ascii=False) + "\n").encode("utf-8")
-        except UnicodeEncodeError:
-            return None
-
-    def restore(self, target: Path) -> Dict[str, Any]:
-        """Give a single-object session its copy of the save it is offered."""
-        outcome, data = self.offered()
-        if data is not None:
-            target.write_bytes(data)
-            os.chmod(target, 0o600)
-        return outcome
-
-    # -- writing ---------------------------------------------------------
-    def write(self, session: str, schema: int, payload: dict, kind: Optional[str] = None) -> Dict[str, Any]:
-        """Write a save by the console's protocol: the new envelope under a
-        temporary name, synced; the current one kept as save.json.prev (or
-        set aside as damaged); one rename onto save.json; the directory
-        synced. At every step the directory holds a loadable save. `kind` is
-        the envelope's payload kind, for a save that is not one object."""
-        envelope = {"format": self.format, "game": self.info["id"], "content_version": self.info["version"],
-                    "schema": schema, "saved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
-                    "session": session, "insertion": self.insertion, "payload": payload}
-        if kind is not None:
-            envelope["payload_kind"] = kind
-        data = (json.dumps(envelope, ensure_ascii=False) + "\n").encode("utf-8")
-        # The console measures what it is about to write against the bound it
-        # reads with: a save it confirms is one it reads back whole.
-        _, limit = self.rules.save_bounds(self.info)
-        if len(data) > limit:
-            return {"ok": False, "error": {"code": "save_too_large", "message": TOO_LARGE}}
-        if kind is not None and not self._is_envelope(data):
-            # Judged by the rule the next session restores with, before the card is touched: a save that
-            # would not be given back is not put in the place of one that would.
-            return {"ok": False, "error": {"code": "save_failed", "message": "El lanzador no pudo atender el guardado",
-                                           "detail": "the save would not be restored by MUN OS's own rule"}}
-        published = False
-        temporary = self.directory / "save.json.tmp"
-        current = self.directory / "save.json"
-        unfinished = []
-        try:
-            self.directory.mkdir(parents=True, exist_ok=True)
-            if temporary.exists() or temporary.is_symlink():
-                temporary.unlink()
-            fd = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o644)
-            unfinished.append(temporary)
-            try:
-                written = 0
-                while written < len(data):
-                    written += os.write(fd, data[written:])
-                os.fsync(fd)
-            finally:
-                os.close(fd)
-            if current.is_symlink() or current.exists():
-                intact = current.is_file() and not current.is_symlink() and self._is_envelope(self._read("save.json"))
-                keep = self.directory / ("save.json.prev" if intact else
-                                         "save.json.damaged-" + time.strftime("%Y%m%dT%H%M%SZ", time.gmtime()))
-                if current.is_file() and not current.is_symlink():
-                    link = Path(str(keep) + ".tmp")
-                    if link.exists() or link.is_symlink():
-                        link.unlink()
-                    # A failed final rename can leave current and previous pointing at the same file.
-                    # Renaming another link to that file over previous would leave the link in place.
-                    if not (keep.is_file() and not keep.is_symlink() and keep.samefile(current)):
-                        os.link(current, link)
-                        unfinished.append(link)
-                        os.replace(link, keep)
-                        unfinished.remove(link)
-                else:
-                    os.replace(current, keep)
-            os.replace(temporary, current)
-            published = True
-            unfinished.clear()
-            directory_fd = os.open(self.directory, os.O_RDONLY)
-            try:
-                os.fsync(directory_fd)
-            finally:
-                os.close(directory_fd)
-        except OSError as exc:
-            for name in unfinished:
-                try:
-                    name.unlink()
-                except OSError:
-                    pass
-            code = WRITE_FAILURES.get(exc.errno, "write_failed")
-            if published and kind == "files":
-                code = "save_unconfirmed"
-                message = "No se pudo confirmar el guardado"
-            else:
-                message = CARD_FAULTS[code]
-            return {"ok": False, "error": {"code": code, "message": message, "detail": str(exc)}}
-        return {"ok": True, "bytes": len(data)}
-
-
-def _too_deep(line: bytes, limit: int = JSON_MAX_DEPTH) -> bool:
-    """Whether the JSON in `line` nests arrays and objects deeper than `limit`."""
-    depth, inside, escaped = 0, False, False
-    for byte in line:
-        if inside:
-            if escaped:
-                escaped = False
-            elif byte == 0x5C:
-                escaped = True
-            elif byte == 0x22:
-                inside = False
-        elif byte == 0x22:
-            inside = True
-        elif byte in b"[{":
-            depth += 1
-            if depth > limit:
-                return True
-        elif byte in b"]}":
-            depth -= 1
-    return False
-
-
-class _LineReader:
-    """Newline-delimited JSON as the console's launcher reads it: a malformed
-    line, one nested too deep or one that is not an object is skipped without
-    an answer; a line over the limit, finished or not, is a protocol break
-    (OverflowError)."""
-
-    def __init__(self, limit: int):
-        self.buffer = bytearray()
-        self.limit = limit
-
-    def feed(self, data: bytes) -> List[dict]:
-        self.buffer.extend(data)
-        messages: List[dict] = []
-        while True:
-            newline = self.buffer.find(b"\n")
-            if newline < 0:
-                break
-            if newline + 1 > self.limit:            # the line with its newline, as MUN OS's LineReader counts it
-                self.buffer.clear()
-                raise OverflowError("line over the limit")
-            line = bytes(self.buffer[:newline])
-            del self.buffer[:newline + 1]
-            if _too_deep(line):
-                continue
-            try:
-                message = json.loads(line)
-            except ValueError:
-                continue
-            if isinstance(message, dict):
-                messages.append(message)
-        # With its newline still to come, a line already at the limit cannot end within it.
-        if len(self.buffer) >= self.limit:
-            self.buffer.clear()
-            raise OverflowError("unfinished line over the limit")
-        return messages
-
-
-class SaveGate:
-    """The session's save socket. One thread accepts connections and reads
-    requests; each accepted save is written by a worker, and answered only if
-    the session is still running when the card has answered.
-
-    A slow card is simulated in two ways. `save_delay` makes each save take
-    that long. `hold` keeps each save in the card until release() or the end
-    of the session: for whoever needs the save to be in flight while
-    something else happens, and to know it (wait_saving()), not to guess it
-    from the time passed. Either way a save the card has taken is written
-    when the session ends, as a console's card service finishes a write
-    that is under way.
-
-    A card that does not answer (`fail` with "save_timeout") has the save
-    all the same: it is written, and the game is told that no answer came.
-    That is the worse of the two outcomes a console leaves open, for a game
-    that would take it for a save that was lost. The answer comes when the
-    save is done, not after the 20 s a console waits.
-
-    `clock` is the time the service reads to close a connection that asks
-    nothing: monotonic seconds."""
-
-    def __init__(self, path: Path, card: SimCard, session: str, fail: Optional[Dict[str, int]] = None,
-                 save_delay: float = 0.0, log: Callable[[str], None] = lambda line: None,
-                 request_timeout: float = SAVE_REQUEST_TIMEOUT, hold: bool = False,
-                 clock: Callable[[], float] = time.monotonic):
-        self.path, self.card, self.session, self.log = Path(path), card, session, log
-        self.request_timeout = request_timeout
-        self.clock = clock
-        self.fail = dict(fail or {})        # code -> how many more saves fail with it (-1: all)
-        self.save_delay = save_delay
-        self.hold = hold
-        self.running = True                 # the session's state, as the launcher sees it
-        self.saving = False
-        self.saves: List[Dict[str, Any]] = []       # in the order the answers came
-        # The same, in the order the game asked: an answer belongs to its request (asked()). A request is
-        # entered when it is refused, or when the card is asked for it; one the card has not answered yet
-        # is an empty entry here, and none in `saves`.
-        self._requests: List[Dict[str, Any]] = []
-        self._lock = threading.Lock()
-        self._state = threading.Condition(self._lock)      # told when `saving` or `saves` change
-        self._release = threading.Event()
-        self._stop = threading.Event()
-        self._listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
-        self._listener.bind(str(self.path))
-        os.chmod(self.path, 0o600)
-        self._listener.listen(8)
-        self._listener.setblocking(False)
-        self._thread = threading.Thread(target=self._serve, name="save-gate", daemon=True)
-        self._thread.start()
-
-    # -- the launcher's checks, in its order -------------------------------
-    def _take_fault(self, codes) -> Optional[str]:
-        with self._lock:
-            for code in codes:
-                left = self.fail.get(code, 0)
-                if left:
-                    if left > 0:
-                        self.fail[code] = left - 1
-                    return code
-        return None
-
-    def _record(self, save: Dict[str, Any], saving: Optional[bool] = None,
-                asked: Optional[Dict[str, Any]] = None) -> None:
-        """Note the answer to a request: to `asked`, its entry among the
-        requests, or to a new one for a request refused as it was checked."""
-        with self._state:
-            if asked is None:
-                self._requests.append(save)
-            else:
-                asked.update(save)
-                save = asked
-            self.saves.append(save)
-            if saving is not None:
-                self.saving = saving
-            self._state.notify_all()
-
-    def request(self, message: dict, reply: Callable[[Optional[dict]], None]) -> None:
-        def refuse(code: str, text: str) -> None:
-            self._record({"ok": False, "code": code})
-            reply({"type": "saved", "ok": False, "error": {"code": code, "message": text}})
-        if not self.running:
-            return refuse("no_session", "No hay una sesión de juego en curso")
-        if self._take_fault((CLOSED,)):
-            self._record({"ok": False, "code": CLOSED})
-            return reply(None)
-        # `save_failed` is the launcher's own: it could not attend the save, or
-        # (MUN OS after v0.1.0-dev.5) could not hand it to the card service.
-        # Nothing was written and the session is not left busy: the next save
-        # is attended.
-        fault = self._take_fault(LAUNCHER_FAULTS)
-        if fault:
-            return refuse(fault, LAUNCHER_FAULTS[fault])
-        if message.get("type") != "save" or not isinstance(message.get("data"), dict):
-            return refuse("save_invalid", "La petición de guardado no es válida")
-        schema = message.get("schema")
-        if not isinstance(schema, int) or isinstance(schema, bool) or schema < 1:
-            return refuse("save_invalid", "La versión del esquema de guardado no es válida")
-        # Measured as the card will hold it: compact, in UTF-8, every
-        # character as itself however the line spelt it. Text UTF-8 cannot
-        # carry (half of a surrogate pair, which JSON can spell) is no save.
-        try:
-            size = len(json.dumps(message["data"], separators=(",", ":"), ensure_ascii=False).encode("utf-8"))
-        except UnicodeEncodeError:
-            return refuse("save_invalid", "La partida contiene texto que no se puede guardar")
-        if size > SAVE_MAX_BYTES:
-            return refuse("save_too_large", TOO_LARGE)
-        # The session may have ended while the request was checked: whether it is
-        # taken is decided under the lock end_session() takes, so a save is either
-        # taken before the end (and written, and waited for) or refused once.
-        with self._state:
-            running, busy = self.running, self.saving
-            if running and not busy:
-                # Taken: the card is asked for it from now on. Until here it was only being checked,
-                # which is no write sent, and no request left unanswered.
-                asked: Dict[str, Any] = {}
-                self._requests.append(asked)
-                self.saving = True
-                self._state.notify_all()
-        if not running:
-            return refuse("no_session", "No hay una sesión de juego en curso")
-        if busy:
-            return refuse("save_busy", "Ya hay un guardado en curso")
-
-        def work() -> None:
-            if self.hold or self.save_delay:
-                # The card has the save and has not answered: until it is
-                # released (or the session ends), or for as long as it takes.
-                self._release.wait(None if self.hold else self.save_delay)
-            fault = self._take_fault(CARD_FAULTS)
-            if fault:
-                outcome: Dict[str, Any] = {"ok": False, "error": {"code": fault, "message": CARD_FAULTS[fault]}}
-            else:
-                outcome = self.card.write(self.session, schema, message["data"])
-            # Only simulate a missing answer to a completed write. Keep a
-            # refusal visible and leave the silence for the next write.
-            if outcome.get("ok") and self._take_fault(SILENCE):
-                outcome = {"ok": False, "error": {"code": SAVE_TIMEOUT, "message": SILENCE[SAVE_TIMEOUT]}}
-            self._record({"ok": bool(outcome.get("ok")), **({"bytes": outcome["bytes"]} if outcome.get("ok")
-                                                             else {"code": outcome["error"]["code"]})},
-                         saving=False, asked=asked)
-            if not self.running:
-                self.log("save answered after the session ended; not delivered")
-                return
-            reply({"type": "saved", "ok": bool(outcome.get("ok")),
-                   **({"bytes": outcome.get("bytes")} if outcome.get("ok") else {"error": outcome.get("error")})})
-        try:
-            threading.Thread(target=work, name="save", daemon=True).start()
-        except (RuntimeError, OSError):
-            # The save was taken and no writer exists to give the slot back: it is given back here, once, as
-            # the launcher's own failure (nothing was written), so the session can end and the next save be
-            # attended. A writer that did start is left to finish, as always.
-            self._record({"ok": False, "code": "save_failed"}, saving=False, asked=asked)
-            if self.running:
-                reply({"type": "saved", "ok": False,
-                       "error": {"code": "save_failed", "message": LAUNCHER_FAULTS["save_failed"]}})
-
-    # -- what the session can be asked about, and told ---------------------
-    def release(self) -> None:
-        """The held card answers: the save in it, and every later one, goes on."""
-        self._release.set()
-
-    def wait_saving(self, timeout: Optional[float] = None) -> bool:
-        """Wait until a save is in the card and unanswered. False if `timeout` passed first."""
-        with self._state:
-            return self._state.wait_for(lambda: self.saving, timeout)
-
-    def wait_saves(self, count: int, timeout: Optional[float] = None) -> bool:
-        """Wait until `count` requests have had their outcome (written, refused or closed)."""
-        with self._state:
-            return self._state.wait_for(lambda: len(self.saves) >= count, timeout)
-
-    def wait_idle(self, timeout: Optional[float] = None) -> bool:
-        """Wait until no save is in the card: what it took is written, or
-        refused, and recorded. One that is held stays held: release it, or
-        end the session, first. False if `timeout` passed first."""
-        with self._state:
-            return self._state.wait_for(lambda: not self.saving, timeout)
-
-    def asked(self) -> List[Dict[str, Any]]:
-        """Every request the service read, in the order the game asked, each
-        with its answer as in `saves`, or empty while it has none. A line
-        too long to be read is in `saves` alone."""
-        with self._state:
-            return [dict(request) for request in self._requests]
-
-    @property
-    def has_written(self) -> bool:
-        """The card holds a save of this session, even if the game got no confirmation."""
-        return any(save["ok"] or save.get("code") == SAVE_TIMEOUT for save in list(self.saves))
-
-    # -- the socket --------------------------------------------------------
-    def _serve(self) -> None:
-        selector = selectors.DefaultSelector()
-        selector.register(self._listener, selectors.EVENT_READ, None)
-        # Per connection: its reader until it has asked (then None), and the
-        # time by which a connection that has asked nothing is closed.
-        readers: Dict[socket.socket, Optional[_LineReader]] = {}
-        deadlines: Dict[socket.socket, float] = {}
-
-        def drop(connection: socket.socket) -> None:
-            readers.pop(connection, None)
-            deadlines.pop(connection, None)
-            try:
-                selector.unregister(connection)
-            except (KeyError, ValueError):
-                pass
-            connection.close()
-
-        def send(connection: socket.socket, message: Optional[dict]) -> None:
-            if message is None:             # closed without an answer
-                return drop(connection)
-            try:
-                connection.setblocking(True)
-                connection.settimeout(2.0)
-                connection.sendall((json.dumps(message, ensure_ascii=False) + "\n").encode("utf-8", "replace"))
-            except OSError:
-                pass
-
-        while not self._stop.is_set():
-            for key, _ in selector.select(timeout=0.05):
-                if key.fileobj is self._listener:
-                    try:
-                        connection, _ = self._listener.accept()
-                    except OSError:
-                        continue
-                    if len(readers) >= SAVE_CLIENTS_MAX:
-                        # Room is made by the connection silent for longest;
-                        # one waiting for its answer stays.
-                        silent = [held for held, reader in readers.items() if reader is not None]
-                        if not silent:
-                            connection.close()
-                            continue
-                        drop(min(silent, key=lambda held: deadlines[held]))
-                    connection.setblocking(False)
-                    readers[connection] = _LineReader(SAVE_LINE_MAX)
-                    deadlines[connection] = self.clock() + self.request_timeout
-                    selector.register(connection, selectors.EVENT_READ, None)
-                    continue
-                # Only the listener and the connections it accepted are registered.
-                connection = cast(socket.socket, key.fileobj)
-                reader = readers.get(connection)
-                try:
-                    data = connection.recv(65536)
-                    # Anything after the request line is read and dropped.
-                    requests = reader.feed(data) if (data and reader) else []
-                except OverflowError:
-                    # No save needs a line that long: the game is told, then dropped. It is an answer (`saves`)
-                    # to no request: a console never read one, and what its result says counts none (asked()).
-                    with self._state:
-                        self.saves.append({"ok": False, "code": "save_too_large"})
-                        self._state.notify_all()
-                    send(connection, {"type": "saved", "ok": False,
-                                      "error": {"code": "save_too_large", "message": TOO_LARGE}})
-                    drop(connection)
-                    continue
-                except OSError:
-                    data, requests = b"", []
-                if not data:
-                    drop(connection)
-                    continue
-                for message in requests[:1]:            # one request per connection
-                    readers[connection] = None
-                    self.request(message, functools.partial(send, connection))
-            now = self.clock()
-            for connection in [held for held, reader in readers.items()
-                               if reader is not None and now > deadlines[held]]:
-                drop(connection)
-        for connection in list(readers):
-            drop(connection)
-        selector.close()
-
-    def end_session(self) -> None:
-        """The game has stopped: no new saves, pending answers undelivered.
-        A save the card already has is written."""
-        with self._state:
-            self.running = False
-        self._release.set()
-
-    @property
-    def stopped(self) -> bool:
-        """Whether the thread that reads requests has stopped. Until it has, a
-        request it is refusing can still be added to `saves` (an answer it is
-        sending to a game that does not read it holds it for a while); no
-        save can be taken once the session is over."""
-        return not self._thread.is_alive()
-
-    def close(self) -> None:
-        """Stop the service: the session ends if it had not, the thread that
-        reads requests is told to stop and waited for up to
-        SAVE_SERVICE_BOUND (`stopped` says whether it did), the socket goes."""
-        self.end_session()
-        self._stop.set()
-        self._thread.join(timeout=SAVE_SERVICE_BOUND)
-        self._listener.close()
-        try:
-            self.path.unlink()
-        except OSError:
-            pass
+# How often a console's launcher looks at the display server of a running game, in seconds (its session_display.py).
+# A game that loses its display has up to that long to end in its own way before it is asked to: here it is always
+# given all of it, so that a run shows what the game does by itself.
+DISPLAY_LOOK = 2.0
+# When --lose-display takes the display server away: once the game says it is ready, or as soon as it has started.
+LOSE_WHEN = ("ready", "start")
 
 
 # What a session can be stopped at (`mdk sim --stop-when`): a state of its
@@ -682,6 +99,13 @@ SESSION_VARIABLES = ("MUN_CARD_ID", "MUN_CONTENT_VERSION", "MUN_SESSION", "MUN_R
 # The option that chooses what the console would set, where the simulator has one.
 SESSION_OPTIONS = {"MUN_DISPLAY_MODE": "--display WIDTHxHEIGHT", "MUN_MENU_ENTRY": "--menu-entry ID",
                    "MUN_LANGUAGE": "--language CODE", "LANG": "--language CODE", "LANGUAGE": "--language CODE"}
+# Where the console gives the session a display server, it also sets where the game finds it, the folder of
+# its own and the cache it keeps its compiled shaders in, and the graphics driver is the console's. All of
+# that is told by variables of these families, which Wayland, the Vulkan loader, Mesa and the dynamic loader
+# read: a run that set one could give the game another display, another driver or another cache and still
+# read as a console's session. --lab-env sets them for a trial, and the record then says so.
+DISPLAY_SESSION_FAMILIES = ("WAYLAND_", "XDG_", "VK_", "MESA_", "GALLIUM_", "LIBGL_", "LP_", "LVP_", "TU_", "FD_", "IR3_",
+                            "LD_")
 
 
 class Language(NamedTuple):
@@ -709,6 +133,18 @@ def console_language(mun_os: Path, asked: Optional[str]) -> Optional[Language]:
     return Language(asked, languages[asked])
 
 
+def refuse_display_variables(extra_env: Dict[str, str]) -> None:
+    """Refuse, for a session with a display server, a variable of the game's
+    own that would change its display, its graphics driver or its cache."""
+    asked = [name for name in extra_env if name.startswith(DISPLAY_SESSION_FAMILIES)]
+    if asked:
+        raise MdkError("E-SIM-ENV", f"--env {', '.join(name + '=...' for name in asked)}: on a console the session's "
+                       "display, its graphics driver and its cache are the console's, and a game that ran with others "
+                       "has shown nothing about one.",
+                       "For a trial that is not taken for a console's session, use --lab-env NAME=VALUE: the record "
+                       "says what it changed. No session was run and the save is as it was.")
+
+
 def refuse_session_variables(extra_env: Dict[str, str]) -> None:
     """Refuse a run that asks for a variable of the session's own."""
     asked = [name for name in extra_env if name in SESSION_VARIABLES]
@@ -728,60 +164,21 @@ STOP_STATES: Dict[Optional[str], Callable[[Optional[SaveGate], Path], bool]] = {
     "ready": lambda gate, ready: ready.is_file() and not ready.is_symlink(),
 }
 # A game's first picture, which MUN OS's launcher notes where it can tell it (`first_image`,
-# docs/runtime.md), is never noted by the simulator: what it sees is the game's own word that it is
-# ready and, when asked, a picture of a display server's output, and neither is a picture on a screen.
-# Why, by how the profile's games draw:
+# docs/runtime.md), is noted here only where the console's own module tells it (presentation.py): the
+# game's word that it is ready, or a picture taken of a display server's output, is not one. Why it is
+# not, by how the profile's games draw; with a display server, presentation.build() says it.
 FIRST_IMAGE_UNSEEN = {
     "kms": "MUN OS tells it from the buffer the display card shows, and the simulator has no display card",
     "framebuffer": "nothing tells it for this profile, on a console either",
-    "wayland": "the session's display server is not watched for it, and MUN OS has no rule for this profile; "
-               "a --screenshot is what that server held when the game said it was ready",
 }
 
 
-# What became of the save the card offered, among a console's notes.
-RESTORE_NOTES = {"save_damaged": "restore_damaged", "save_other_generation": "save_other_generation"}
-
-
-def saving_notes(restore: Dict[str, Any], requests: List[Dict[str, Any]]) -> List[str]:
-    """The notes a console's result carries for a game that saves through
-    the session (MUN OS's docs/saves.md, "What the player is told"), from
-    what this session's card was asked and answered (SaveGate.asked()):
-    what was restored, then the last save the game asked for, in the order
-    it asked. As the console's launcher does, a request answered save_busy,
-    or no_session once the session is over, is not counted. The last one
-    confirmed is `saved`; refused, `not_saved`; never answered, or answered
-    that the card said nothing in its time, `save_unconfirmed`. Beside
-    either of those two, an earlier confirmed save is `saved_earlier`. What
-    the simulator does not do (take a card out, lose a reader, restart a
-    launcher) has no note here."""
-    notes = ["restored_previous"] if restore.get("recovered") else []
-    refused = restore.get("error", {}).get("code")
-    if refused in RESTORE_NOTES:
-        notes.append(RESTORE_NOTES[refused])
-    counted = [request for request in requests if request.get("code") not in ("save_busy", "no_session")]
-    if not counted:
-        return notes + ["no_save_asked"]
-    if counted[-1].get("ok"):
-        return notes + ["saved"]
-    refused_outright = "ok" in counted[-1] and counted[-1].get("code") != SAVE_TIMEOUT
-    notes.append("not_saved" if refused_outright else "save_unconfirmed")
-    if any(request.get("ok") for request in counted[:-1]):
-        notes.append("saved_earlier")
-    return notes
-
-
-def _result_of(returncode: int) -> Dict[str, Any]:
-    """A session's result in the console's words (docs/runtime.md)."""
-    if returncode == 0:
-        return {"result": "exited", "exit_code": 0}
-    if returncode > 0:
-        return {"result": "failed", "exit_code": returncode}
-    try:
-        name = signal.Signals(-returncode).name
-    except ValueError:
-        name = str(-returncode)
-    return {"result": "crashed", "signal": name}
+@dataclass(frozen=True)
+class Display:
+    """What a run asks of the game's display."""
+    mode: Optional[str] = "1920x1080"   # MUN_DISPLAY_MODE, and the size of the display server's one output
+    screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
+    lose: Optional[str] = None          # stop the display server at that moment (LOSE_WHEN): what does the game do?
 
 
 @dataclass(frozen=True)
@@ -789,21 +186,21 @@ class Launch:
     entry: Path
     profile: str
     content: Optional[Path] = None
-    display: Optional[str] = "1920x1080"
+    display: Display = Display()
     extra_env: Optional[Dict[str, str]] = None
+    lab_env: Optional[Dict[str, str]] = None    # set over everything else, for a trial the record tells apart
     console_env: bool = False
     root: Optional[Path] = None
     libraries: bool = False        # ask the loader what the game loads (loaded.py)
     game_output: Optional[Any] = None   # where the game's standard output goes; None: this process's own
-    screenshot: Optional[Path] = None   # where to write the display server's picture once the game says it is ready
-    lose_display: bool = False          # stop the display server once the game says it is ready: what does the game do?
     menu_entry: Optional[str] = None    # the option of the game's menu chosen (menu.chosen); None: Play
     panel: Optional[str] = None         # the front display's API the game declares (frontdisplay.declared), or None
     panel_state: Optional[str] = None   # what the panel does this session (frontpanel.STATES) or "absent"; None: present
     panel_pictures: Optional[Path] = None   # the folder to write the game's pictures in (--front-display)
     panel_within: Optional[Path] = None     # the project that folder must be inside
     mun_os: Optional[Path] = None       # the MUN OS whose list says what the profile promises (project.profile_record)
-    cache: Optional[Path] = None        # the game's cache, kept between its sessions; None: one of this session's
+                                        # and whose module tells the game's first picture (presentation.build)
+    cache: Optional[Path] = None        # the game's cache, kept between its sessions; None: none this time
     language: Optional[Language] = None     # the console's language to tell (console_language); None: none told
 
 
@@ -838,7 +235,7 @@ def run_session(entry: Path, card: SimCard, profile: str, content: Optional[Path
     `hold_saves` makes the card keep each save unanswered while the session
     lasts. `timeout` is the simulator's own bound for a run nobody stops,
     after which the game is ended the same way and the record says so."""
-    launch = Launch(entry, profile, content=content, display=display, extra_env=extra_env,
+    launch = Launch(entry, profile, content=content, display=Display(display), extra_env=extra_env,
                     console_env=console_env, root=root)
     return simulate(card, launch, StopPolicy(after=stop_after, timeout=timeout, when=stop_when),
                     SaveFaults(fail=fail, delay=save_delay, hold=hold_saves), log)
@@ -873,6 +270,14 @@ def simulate(card: SimCard, launch: Launch, policy: StopPolicy = StopPolicy(),
     return session.record
 
 
+def _edition_of(card: SimCard) -> Dict[str, Any]:
+    """What the record says of the build's edition, and of the saves this
+    game has here under others."""
+    told = card.edition
+    return {"digest": told.digest, **({"why": told.why} if told.digest is None else {}),
+            "save_kept_by": card.kept_by, "other_saves": card.others()}
+
+
 @dataclass(frozen=True)
 class _Plan:
     """What a session may be, found by _judge before anything is touched."""
@@ -891,21 +296,29 @@ def _judge(card: SimCard, launch: Launch, policy: StopPolicy, faults: SaveFaults
                        "Known: " + ", ".join(state for state in STOP_STATES if state) + ".")
     by_directory = bool(card.info.get("saves_directory"))
     tracked = _ends_tracked(by_directory, policy, faults, launch)
-    refuse_session_variables(launch.extra_env or {})
+    refuse_session_variables({**(launch.extra_env or {}), **(launch.lab_env or {})})
     no_panel = _front_display_asked(launch)
     record_of = profile_record(profile, launch.mun_os)
     session_of = record_of["session"]
     entry = Path(launch.entry)
     if not entry.is_file():
         raise MdkError("E-ENTRY", f"The entry {entry} does not exist.", "Build the project first (`mdk build`).")
-    if launch.lose_display and session_of["display"] != "wayland":
+    if session_of["display"] == "wayland":
+        refuse_display_variables(launch.extra_env or {})
+    if launch.display.lose not in (None, *LOSE_WHEN):
+        raise MdkError("E-ARGUMENT", f"Unknown moment to lose the display at: {launch.display.lose!r}.",
+                       "Known: " + ", ".join(LOSE_WHEN) + ".")
+    if launch.display.lose and session_of["display"] != "wayland":
         raise MdkError("E-SIM-DISPLAY", f"The profile {profile} has no display server to lose.",
                        "--lose-display is for a profile whose games draw through one.")
-    if launch.screenshot is not None:
+    if launch.display.screenshot is not None:
         if session_of["display"] != "wayland":
             raise MdkError("E-SIM-SCREENSHOT", f"The profile {profile} has no display server to take a picture from.",
                            "--screenshot is for a profile whose games draw through one.")
-        display_server.screenshot_target(Path(launch.screenshot))
+        display_server.screenshot_target(Path(launch.display.screenshot))
+    if card.edition.failed and not card.official:
+        # Last, so that a project that is not built, or an option that cannot be met, is told as that.
+        raise card.edition.refusal()
     return _Plan(by_directory, tracked, no_panel, record_of)
 
 
@@ -924,28 +337,35 @@ class _Session:
         self.name = "s" + uuid.uuid4().hex[:10]
         self.dest = Path(self.holder) / self.name
         self.work = self.dest / "work"
-        self.work.mkdir(parents=True)
+        self.dest.mkdir()
+        self.work.mkdir(mode=0o700)                 # as a console's: the game's alone
         self.ready = self.dest / "ready"
         self.record: Dict[str, Any] = {"session": self.name, "profile": launch.profile, "card": card.info["id"],
-                                       "menu_entry": launch.menu_entry,
+                                       "edition": _edition_of(card), "menu_entry": launch.menu_entry,
                                        "language": launch.language.code if launch.language else None}
+        if launch.lab_env:
+            self.record["laboratory"] = {"environment": dict(launch.lab_env)}
         # The steps the simulator takes, in seconds from here, named as the console's launch record names
-        # the same steps (docs/runtime.md). The game's word that it is ready is kept apart, and no first
-        # picture is ever noted (FIRST_IMAGE_UNSEEN).
+        # the same steps (docs/runtime.md). The game's word that it is ready is kept apart.
         self.begun = time.monotonic()
         self.started = self.begun                   # the game's start, once run() has started it
         self.stages: Dict[str, float] = {}
         self.record.update(stages=self.stages, ready=None,
-                           first_image={"seen": False, "why": FIRST_IMAGE_UNSEEN[self.session_of["display"]]})
+                           first_image={"seen": False, "watched": False,
+                                        "why": FIRST_IMAGE_UNSEEN.get(self.session_of["display"], "")})
         self.gate: Optional[SaveGate] = None
         self.panel: Optional[frontpanel.Panel] = None
         self.compositor: Optional["display_server.Compositor"] = None
+        self.told = False                                       # the console's module is in it: a first picture is told
+        self.picture: Optional[presentation.FirstImage] = None  # and is waited for, once the game has started
+        self.lost_at: Optional[float] = None                    # when the display server was found gone, the game running
         self.process: Optional["subprocess.Popen[bytes]"] = None
         self.earlier: Optional[Path] = None                     # what the card held, while it can still be given back
         self.kept: Optional[dirsaves.DirectorySaves] = None     # the directory saves of a card that declares them
         self.processes: Optional[ended.Session] = None          # and the processes of its game
         self.taken: Dict[str, Any] = {}                         # what was done of the display server, as asked
         self.asked: List[int] = []                              # the signals of a person's stop, as they came
+        self.asked_at = self.begun                              # when the game was asked to stop, if it was
         self.reached_state = False                              # what --stop-when names happened
 
     def said(self, line: str) -> None:
@@ -966,7 +386,7 @@ class _Session:
             try:
                 self.earlier = self.card.set_aside(self.name)
             except OSError as exc:
-                raise MdkError("E-SIM-FRESH", f"The save in {self.card.root} could not be set aside to start from "
+                raise MdkError("E-SIM-FRESH", f"The save in {self.card.directory} could not be set aside to start from "
                                f"none: {exc.strerror or exc}.", "It was left as it was. Check that the folder that "
                                "holds it can be written to, or run without --fresh to go on from that save.")
         environment = self._environment(self._facts())
@@ -992,8 +412,8 @@ class _Session:
             facts.update(SAVE_FILE=str(work / "save.json"), SAVE_SOCKET=str(self.dest / "save.sock"))
         if launch.content is not None:
             facts["CONTENT_DIR"] = str(Path(launch.content).resolve())
-        if launch.display and self.session_of["display_mode"]:
-            facts["DISPLAY_MODE"] = launch.display
+        if launch.display.mode and self.session_of["display_mode"]:
+            facts["DISPLAY_MODE"] = launch.display.mode
         if launch.menu_entry is not None:           # Play sets no such variable, not even an empty one
             facts["MENU_ENTRY"] = launch.menu_entry
         if launch.language is not None:             # none told sets none, as a MUN OS that tells no language
@@ -1019,38 +439,58 @@ class _Session:
         if launch.libraries:
             environment.update(loaded.environment(self.dest))
         if self.session_of["display"] == "wayland":
-            # The console gives such a game a display server of its own; so does the simulator.
-            self.compositor = display_server.start(self.dest / "runtime", launch.display or "1920x1080")
-            environment.update(self.compositor.environment())
-            environment["XDG_CACHE_HOME"] = str(self._cache())
+            environment.update(self._display_session())
+        environment.update(launch.lab_env or {})
         return environment
 
-    def _cache(self) -> Path:
+    def _display_session(self) -> Dict[str, str]:
+        """The display server of a session whose games draw through one, as a
+        console gives them one, and what the game is told with it: the
+        server's socket by its absolute path, for XDG_RUNTIME_DIR a folder of
+        the game's own (its HOME) and never the server's, and its cache."""
+        module = presentation.build(self.launch.mun_os, self.dest)
+        self.told = module.path is not None
+        self.record["first_image"]["why"] = module.why
+        self.compositor = display_server.start(self.dest / "runtime", self.launch.display.mode or "1920x1080",
+                                               module=module.path, session=self.name)
+        environment = self.compositor.environment()
+        environment["XDG_RUNTIME_DIR"] = str(self.work)
+        cache, why = self._cache()
+        self.record["cache"] = {"given": cache is not None, **({"why": why} if cache is None else {})}
+        if cache is not None:
+            environment["XDG_CACHE_HOME"] = str(cache)
+        else:
+            # As a console that has none to give: Mesa would fall back to HOME, which is the game's memory.
+            environment["MESA_SHADER_CACHE_DISABLE"] = "true"
+        return environment
+
+    def _cache(self) -> Tuple[Optional[Path], str]:
         """The game's cache, for a profile whose games draw through a display
-        server: the one the run names, kept between the game's sessions as the
-        profile's proposal keeps one (its shaders, the graphics driver's), or
-        else one of this session's. Never inside the card's folder: a cache is
-        regenerable and no save, and --fresh gives up the saves, not it. Made
-        before the game starts, as a console gives it.
+        server: the folder the run names, kept between the game's sessions as
+        a console keeps one (the engine's shaders, the graphics driver's); or
+        None, and why the session has none. Never inside the card's folder: a
+        cache is regenerable and no save, and --fresh gives up the saves, not
+        it. Made before the game starts, as a console gives it.
 
         A named cache that cannot be used (a file where it or a folder above
         it should be, or a folder this user cannot write to) costs the game
-        nothing but the time to make it again: the session says so and has one
-        of its own, and whatever is at that path is left as it was."""
-        own = self.work / ".cache"
+        nothing but the time to compile again: the session says so and goes
+        on without one, as a console does, and whatever is at that path is
+        left as it was."""
         named = self.launch.cache
-        if named is not None:
-            try:
-                named.mkdir(mode=0o700, parents=True, exist_ok=True)
-                if os.access(named, os.W_OK | os.X_OK):
-                    return named
-                why = "this user cannot write to it"
-            except OSError as exc:
-                why = exc.strerror or str(exc)
-            self.said(f"the cache {named} cannot be used ({why}); this session has one of its own instead, "
-                      "gone with it, and what is at that path was left as it was")
-        own.mkdir(mode=0o700, exist_ok=True)
-        return own
+        if named is None:
+            return None, ("the edition it is kept by could not be read" if self.card.edition.failed else
+                          "the run gives it none")
+        try:
+            named.mkdir(mode=0o700, parents=True, exist_ok=True)
+            if os.access(named, os.W_OK | os.X_OK):
+                return named, ""
+            why = "this user cannot write to it"
+        except OSError as exc:
+            why = exc.strerror or str(exc)
+        self.said(f"the cache {named} cannot be used ({why}); this session has none, as on a console that cannot "
+                  "give one, and what is at that path was left as it was")
+        return None, f"{named} cannot be used: {why}"
 
     def _services(self, environment: Dict[str, str], faults: SaveFaults) -> None:
         """The save service, the front display and the following of the game's
@@ -1131,6 +571,10 @@ class _Session:
             raise MdkError("E-START", f"The game could not be started: {exc}.")
         self.process = process
         self.reached("running")
+        if self.told and self.compositor is not None:
+            self.picture = presentation.FirstImage(self.started, self.compositor.first_image)
+        if self.compositor is not None and self.launch.display.lose == "start":
+            self._lose()
         if self.earlier is not None:                # the session has begun: the earlier save is given up
             shutil.rmtree(self.earlier, ignore_errors=True)
         return self._wait(process, policy, self._when_ready())
@@ -1141,10 +585,10 @@ class _Session:
         run asked."""
         launch, compositor = self.launch, self.compositor
         shot: Optional[Callable[[], Any]] = None
-        if compositor is not None and launch.screenshot is not None:
-            shot = functools.partial(_take_picture, compositor, Path(launch.screenshot), self.taken)
-        if compositor is not None and launch.lose_display:
-            shot = functools.partial(_then, shot, functools.partial(_lose, compositor, self.taken))
+        if compositor is not None and launch.display.screenshot is not None:
+            shot = functools.partial(_take_picture, compositor, Path(launch.display.screenshot), self.taken)
+        if launch.display.lose == "ready":
+            shot = functools.partial(_then, shot, self._lose)
 
         def when_ready() -> None:
             self.record["ready"] = round(time.monotonic() - self.begun, 3)
@@ -1153,6 +597,14 @@ class _Session:
             if self.panel is not None and self.panel.state == "lost":
                 self.panel.lose()
         return when_ready
+
+    def _lose(self) -> None:
+        """Stop the display server under the running game because the run
+        asked for it, and note it: `triggered` in the record only when the
+        server was still there to stop."""
+        if self.compositor is not None:
+            self.taken["lost_on_request"] = self.compositor.stop()
+            self.lost_at = time.monotonic()
 
     def _wait(self, process: "subprocess.Popen[bytes]", policy: StopPolicy,
               when_ready: Optional[Callable[[], Any]]) -> Dict[str, Any]:
@@ -1163,9 +615,13 @@ class _Session:
         comes without what the word asks for, whenever in a round it came.
 
         A session's display server is watched while the game runs. If it is
-        lost, the session is over whatever the game goes on doing: the game is
-        ended as on any stop, with the reason "display_lost", and never waited
-        for longer than the grace period.
+        lost, the session is over whatever the game goes on doing: one that
+        does not end by itself in the time a console takes to look
+        (DISPLAY_LOOK) is ended as on any stop, with the reason
+        "display_lost", and never waited for longer than the grace period.
+        Where a first picture is told, a
+        game that shows none within the console's bound is ended with the
+        reason "no_image".
 
         A person's stop (interrupt.py) comes before any other reason, and
         the game is ended as on any stop. A second one does not cut the
@@ -1182,6 +638,7 @@ class _Session:
             if reason is None:
                 time.sleep(0.02)
                 continue
+            self.asked_at = now
             stop = {"requested": True, "reason": reason, "signal": "SIGTERM"}
             if reason == "interrupted":
                 stop["interrupt"] = signal.Signals(self.asked[0]).name
@@ -1205,13 +662,18 @@ class _Session:
 
     def _why(self, policy: StopPolicy, now: float) -> Optional[str]:
         """Why the game is to be stopped at `now`, if it is: a person's stop,
-        a lost display server, a stop `policy` asks for, then its time limit."""
+        a lost display server, a stop `policy` asks for, a first picture that
+        did not come in its time, then the run's own time limit."""
         if self.asked:
             return "interrupted"
-        if self.compositor is not None and not self.compositor.alive():
-            return "display_lost"
+        if self.compositor is not None and self.lost_at is None and not self.compositor.alive():
+            self.lost_at = now
+        if self.lost_at is not None:            # the session is over: nothing else ends it, only the look that finds it so
+            return "display_lost" if now >= self.lost_at + DISPLAY_LOOK else None
         if (policy.after is not None and now >= self.started + policy.after) or self.reached_state:
             return "stop"
+        if self.picture is not None and self.picture.check(now) == "absent":
+            return "no_image"
         if policy.timeout is not None and now >= self.started + policy.timeout:
             return "timeout"
         return None
@@ -1228,7 +690,10 @@ class _Session:
             # The session is over: a save asked for from now on is refused, and one the card has already
             # taken goes on, as on a console.
             self.gate.end_session()
-        record.update(_result_of(cast("subprocess.Popen[bytes]", self.process).returncode))
+        record.update(result_of(cast("subprocess.Popen[bytes]", self.process).returncode))
+        if self.picture is not None:
+            self._account_picture(self.picture)
+        record["console_reason"] = self._console_reason(stop)
         self.reached("result")
         record["seconds"] = round(time.monotonic() - self.started, 3)
         record["stop"] = stop
@@ -1249,22 +714,65 @@ class _Session:
         if launch.libraries:
             record["libraries"] = loaded.judge(loaded.read(self.dest), self.plan.record_of)
         if self.compositor is not None:
-            record["display"] = self._display(self.compositor, stop)
+            record["display"] = self._display(self.compositor)
 
-    def _display(self, compositor: "display_server.Compositor", stop: Dict[str, Any]) -> Dict[str, Any]:
+    def _account_picture(self, picture: presentation.FirstImage) -> None:
+        """The game's first picture, looked for once more now that the game is
+        gone: one shown just before the end was shown."""
+        picture.check(time.monotonic())
+        report, seen = picture.report, picture.state == "shown"
+        told: Dict[str, Any] = {"seen": seen, "watched": True}
+        if report is not None and report.at is not None:
+            told.update(game_seconds=round(report.at - picture.since, 3), error=report.error)
+        if seen and report is not None:
+            told["size"] = f"{report.width}x{report.height}"
+            if report.at is not None:
+                self.stages["first_image"] = round(report.at - self.begun, 3)
+        elif picture.state == "absent":
+            told["why"] = f"none in the {presentation.FIRST_IMAGE_TIMEOUT:g} s a console waits for it"
+        else:
+            told["why"] = "the game ended before it showed one"
+        self.record["first_image"] = told
+
+    def _console_reason(self, stop: Dict[str, Any]) -> Optional[str]:
+        """The reason a console would give for the end of this session
+        (docs/runtime.md, "Session results"), for every profile. It is kept
+        beside how the game's process ended, and neither is made from the
+        other: a game stopped before its first picture is `cancelled` whatever
+        its process did then, one that failed by itself is `failed`, and one
+        whose display server fell under it lost its display (`display_lost`),
+        however it took it, by a signal of its own too.
+
+        None when a console would tell it from something this session did not
+        see: a stop is `closed_by_player` once the first picture has been
+        shown and `cancelled` before, and only the console sees the picture
+        of a game that has the display card to itself. Never `gpu_lost`: a
+        console says that from its kernel's own report."""
+        reason = stop.get("reason")
+        if reason in ("display_lost", "no_image"):
+            return reason
+        if not stop["requested"]:
+            return "display_lost" if self.lost_at is not None else self.record["result"]
+        # A stop by the run, which stands here for the player.
+        if self.picture is not None:
+            return "closed_by_player" if self.picture.shown_by(self.asked_at) else "cancelled"
+        # A framebuffer game's first picture is told by nothing, on a console either: stopping it is closing it.
+        return "closed_by_player" if self.session_of["display"] == "framebuffer" else None
+
+    def _display(self, compositor: "display_server.Compositor") -> Dict[str, Any]:
         """The display server's part of the record."""
-        launch = self.launch
+        asked = self.launch.display
         # Lost: gone while the game ran (the session was then ended), or found gone at its end.
-        shown: Dict[str, Any] = {"server": "weston, headless", "mode": launch.display or "1920x1080",
-                                 "lost": stop.get("reason") == "display_lost" or not compositor.alive()}
-        if launch.lose_display:
+        shown: Dict[str, Any] = {"server": "weston, headless", "mode": asked.mode or "1920x1080",
+                                 "lost": self.lost_at is not None or not compositor.alive()}
+        if asked.lose:
             # Asked for and done are two things: a game that ends before it
             # says it is ready leaves the loss asked for and never tried.
-            shown["loss"] = {"requested": True, "triggered": bool(self.taken.get("lost_on_request"))}
-        if launch.screenshot is not None:
+            shown["loss"] = {"requested": True, "when": asked.lose, "triggered": bool(self.taken.get("lost_on_request"))}
+        if asked.screenshot is not None:
             # Asked for by name: it is there, whole and new, or the record says why it is not.
             failed = self.taken["failed"] if self.taken.get("asked") else "the game ended before it said it was ready"
-            shown["screenshot"] = {"file": str(launch.screenshot), "taken": failed is None,
+            shown["screenshot"] = {"file": str(asked.screenshot), "taken": failed is None,
                                    **({} if failed is None else {"reason": failed})}
         return shown
 
@@ -1299,40 +807,6 @@ class _Session:
                 self.log(f"session {self.name}: the save the card held could not be put back ({exc}); "
                          f"it is in {self.earlier}")
         shutil.rmtree(self.holder, ignore_errors=True)
-
-
-def status(record: Dict[str, Any]) -> int:
-    """The exit status of `mdk sim` for a session's record: 0 when the game
-    exited with 0 by itself or on a stop, and the simulator's own parts held;
-    3 when the game failed, crashed or had to be killed; 4 when the game's
-    own result is good and the session is still not one to trust: its display
-    server was lost under it (asked for with --lose-display or not), or
-    something the run asked of the simulator was not done: a picture not
-    taken, a loss of the display never tried, a --stop-when whose moment
-    never came, the game's processes not all seen to end, the save service
-    not seen to stop (its count of saves may be short), or the directory
-    saves of a game that declares them not copied (the capture was refused,
-    or the session was not seen to end).
-    The record has each apart.
-
-    A session a person stopped (Ctrl-C, SIGTERM or a closed terminal; the
-    record's `stop.interrupt`) ends with 128 + that signal's number, 130 for
-    Ctrl-C, whatever the rest of the record says."""
-    if record["stop"].get("interrupt"):
-        return interrupt.status(signal.Signals[record["stop"]["interrupt"]])
-    if record["result"] != "exited" or record["stop"].get("killed"):
-        return 3
-    shown = record.get("display", {})
-    unmet = (not shown.get("screenshot", {"taken": True})["taken"]         # a picture asked for and not taken
-             or not shown.get("loss", {"triggered": True})["triggered"]    # a loss asked for and never tried
-             or not record.get("stop_when", {"reached": True})["reached"])  # a moment waited for that never came
-    over = (record.get("ended", {"verified": True})["verified"]
-            and record.get("save_service", {"stopped": True})["stopped"])
-    if shown.get("lost") or unmet or not over or not dirsaves.trusted(record.get("directory_saves")):
-        return 4
-    if not frontpanel.trusted(record.get("front_display")):     # asked of the panel and not done
-        return 4
-    return 0
 
 
 def _front_display_asked(launch: Launch) -> str:
@@ -1437,7 +911,7 @@ def _silent_sound(dest: Path, record: Dict[str, Any]) -> Dict[str, str]:
     sound servers that are not there. And the session gets a runtime folder
     of its own, for it alone: sound libraries look for one before anything
     else and complain of its absence. A session with a display server has
-    that server's folder instead (the caller sets it afterwards)."""
+    its HOME for it instead, as on a console (the caller sets it afterwards)."""
     try:
         cards = SOUND_CARDS.read_text(encoding="utf-8", errors="replace")
     except OSError:
@@ -1451,11 +925,6 @@ def _silent_sound(dest: Path, record: Dict[str, Any]) -> Dict[str, str]:
     return {"ALSA_CONFIG_PATH": str(dest / "asound.conf"), "ALSOFT_DRIVERS": "alsa", "XDG_RUNTIME_DIR": str(runtime)}
 
 
-def _lose(server: "display_server.Compositor", taken: Dict[str, Any]) -> None:
-    """Stop the display server because the run asked for it, and say so."""
-    taken["lost_on_request"] = server.stop()
-
-
 def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None:
     if first is not None:
         first()
@@ -1464,116 +933,3 @@ def _then(first: Optional[Callable[[], Any]], second: Callable[[], Any]) -> None
 
 def _take_picture(server: "display_server.Compositor", target: Path, taken: Dict[str, Any]) -> None:
     taken["asked"], taken["failed"] = True, server.screenshot(target)
-
-
-def parse_fail(values: Optional[List[str]]) -> Dict[str, int]:
-    """`CODE` (every save) or `CODE:N` (the next N saves)."""
-    plan: Dict[str, int] = {}
-    for value in values or []:
-        code, _, count = value.partition(":")
-        if code not in FAULTS:
-            raise MdkError("E-FAULT", f"Unknown save fault {code!r}.", "Known: " + ", ".join(sorted(FAULTS)) + ".")
-        try:
-            plan[code] = int(count) if count else -1
-        except ValueError:
-            raise MdkError("E-FAULT", f"{value!r}: the count after ':' must be a number.")
-    return plan
-
-
-def _whose_end(record: Dict[str, Any]) -> str:
-    """Whether a game that did not end with 0 was asked to end, said beside
-    what its process did, which the record keeps as it was. A status other
-    than 0 after a stop (in the MUN build of Godot, 70 when the stop could not
-    be finished within its bound, as while the game still loads) is the game's
-    answer to that stop, not a failure of its own accord; a status or a signal
-    with no stop asked is one. Neither is ever taken for a clean end."""
-    if record["result"] == "exited":
-        return ""
-    stop = record.get("stop", {})
-    if not stop.get("requested"):
-        return ", by itself: no stop was asked"
-    if stop.get("killed"):
-        return ""                       # the kill is said in the line already
-    return ": that status came after the stop it was asked for, not by itself"
-
-
-def describe(record: Dict[str, Any]) -> str:
-    restore = record.get("restore", {})
-    by_directory = record.get("directory_saves")
-    if by_directory:
-        restored = "a game with directory saves"
-    elif not restore.get("present"):
-        restored = "no save on the card (a new game)"
-    elif not restore.get("copied"):
-        restored = "the card's save was not used: " + restore.get("error", {}).get("code", "?")
-    else:
-        restored = "save restored" + (" from the previous copy" if restore.get("recovered") else "")
-    if record["result"] == "exited":
-        ending = "exited (0)"
-    elif record["result"] == "failed":
-        ending = f"failed (exit code {record['exit_code']})"
-    else:
-        ending = f"crashed ({record['signal']})"
-    stop = record.get("stop", {})
-    if stop.get("requested"):
-        ending += ((f"; interrupted ({stop['interrupt']}) and" if stop.get("interrupt") else ";") +
-                   " stopped with SIGTERM, " +
-                   ("KILLED after the 3 s grace period" if stop.get("killed")
-                    else f"ended in {stop.get('seconds_to_end')} s"))
-    saves = record.get("saves", [])
-    good = sum(1 for save in saves if save["ok"])
-    silent = sum(1 for save in saves if save.get("code") == SAVE_TIMEOUT)
-    refused = [save["code"] for save in saves if not save["ok"] and save["code"] != SAVE_TIMEOUT]
-    lines = [f"session {record['session']}: {restored}",
-             f"  game {ending} after {record['seconds']} s{_whose_end(record)}"]
-    if record.get("menu_entry"):
-        lines.insert(1, f"  started from the menu's option {record['menu_entry']} (MUN_MENU_ENTRY), not Play")
-    if record.get("language"):
-        lines.insert(1, f"  told the console's language, {record['language']} (MUN_LANGUAGE, LANG and LANGUAGE)")
-    if record.get("ready") is not None:
-        lines.append(f"  said it was ready at {record['ready']} s: the game's own word, not a sign that a picture "
-                     "was on screen")
-    if by_directory:
-        lines += dirsaves.describe(by_directory)
-    else:
-        lines.append(f"  saves: {good + silent} written" + (f", {len(refused)} refused ({', '.join(refused)})" if refused else "")
-                     + (f", {silent} not confirmed ({SAVE_TIMEOUT}: the simulated card has it)" if silent else ""))
-    waited = record.get("stop_when")
-    if waited and not waited["reached"]:
-        lines.append(f"  E-SIM-NOT-DONE --stop-when {waited['state']}: that moment never came, so the game was not "
-                     "stopped at it and this run shows nothing about it. How the game itself ended is above")
-    if record.get("notes"):
-        lines.append("  notes: " + ", ".join(record["notes"]))
-    if not record.get("save_service", {"stopped": True})["stopped"]:
-        lines.append(f"  E-SIM-SAVE-SERVICE the save service did not stop within {SAVE_SERVICE_BOUND:g} s of the "
-                     "session's end: a request it was refusing may be missing above, and this run is not one to trust")
-    left = record.get("ended", {})
-    if left.get("left_running") and left.get("verified"):
-        lines.insert(2, f"  {left['left_running']} process(es) of the game were still running when it ended; they "
-                        "were ended as a console ends them (SIGTERM" + (", then SIGKILL)" if left.get("killed") else ")"))
-    elif left and not left["verified"]:
-        lines.insert(2, f"  E-SIM-PROCESSES the game's processes were not all seen to end ({left.get('reason')}): "
-                        "some may still be running, and this run is not one to trust")
-    shown = record.get("display")
-    asked = (shown or {}).get("loss")
-    if asked and asked["triggered"]:
-        lines.append("  display server: stopped once the game was ready, as asked (--lose-display); what the game did "
-                     "then is above")
-    elif shown and shown["lost"]:
-        lines.append("  E-SIM-DISPLAY-LOST the session's display server was lost while the game ran, and the session "
-                     "was ended: this run says nothing good about the game, whatever its own exit")
-    if asked and not asked["triggered"]:
-        lines.append("  E-SIM-NOT-DONE the simulator could not trigger the requested display loss before the "
-                     "game or its display server stopped")
-    if record.get("sound"):
-        lines.append("  sound: no sound card here, so the session had a silent device: nothing was played")
-    picture = (shown or {}).get("screenshot")
-    if picture:
-        lines.append(f"  screenshot: {picture['file']}" if picture["taken"] else
-                     f"  E-SIM-SCREENSHOT the picture asked for was not taken: {picture['reason']}; {picture['file']} "
-                     "is as it was")
-    if "libraries" in record:
-        lines += loaded.describe(record["libraries"], record["profile"])
-    if "front_display" in record:
-        lines += frontpanel.describe(record["front_display"])
-    return "\n".join(lines)

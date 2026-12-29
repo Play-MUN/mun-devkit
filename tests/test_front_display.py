@@ -150,7 +150,7 @@ class Simulated(Scratch):
             settings.write(DECLARED)
         self.told = self.scratch / "told"
         entry = self.project / "build" / "panel-demo"
-        entry.parent.mkdir()
+        (entry.parent / "content").mkdir(parents=True)
         entry.write_text(f"#!{sys.executable}\nimport json, os\njson.dump(sorted(os.environ), open({str(self.told)!r}, 'w'))\n")
         entry.chmod(0o755)
 

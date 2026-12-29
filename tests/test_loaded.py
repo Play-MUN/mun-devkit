@@ -29,6 +29,8 @@ DATABASE = (
     "libffi8\tlibc6, \n"
     "libgles2\tlibglvnd0, \n"
     "libglvnd0\tlibc6, \n"
+    "driver-vulkan\tlibc6, libcompiler, libffi8, \n"
+    "libcompiler\tlibc6, \n"
 )
 LIB = "/usr/lib/aarch64-linux-gnu/"
 OWNERS = {
@@ -38,8 +40,15 @@ OWNERS = {
     LIB + "libffi.so.8": f"libffi8:arm64: {LIB}libffi.so.8\n",
     LIB + "libGLESv2.so.2": f"libgles2:arm64: {LIB}libGLESv2.so.2\n",
     LIB + "libsecond.so.1": f"libsecond:arm64: {LIB}libsecond.so.1\n",
+    LIB + "libvulkan_soft.so": f"driver-vulkan:arm64: {LIB}libvulkan_soft.so\n",
+    LIB + "libcompiler.so.19": f"libcompiler:arm64: {LIB}libcompiler.so.19\n",
 }
-PROFILE = {"base_packages": ["libc6", "libgcc-s1"], "libraries": {"libSDL2-2.0.so.0": "libsdl2-2.0-0"}, "packages": []}
+PROFILE = {
+    "base_packages": ["libc6", "libgcc-s1"],
+    "libraries": {"libSDL2-2.0.so.0": "libsdl2-2.0-0"},
+    "packages": [],
+    "simulator_packages": ["driver-vulkan"],
+}
 
 
 def database(*arguments):
@@ -105,6 +114,29 @@ class Loaded(unittest.TestCase):
         self.assertIn("W-LIB-UNPLACED libextra.so", said)
         self.assertNotIn("all of them", said)
 
+    def test_what_only_the_simulator_s_driver_brings_is_told_apart_from_what_is_promised(self):
+        # The driver, and a library that only it needs. libffi is needed by SDL as well, so the profile
+        # brings it; libGLESv2 is the control: of neither, it is still warned about.
+        paths = [LIB + name for name in ("libc.so.6", "libffi.so.8", "libvulkan_soft.so", "libcompiler.so.19")]
+        driver = [
+            {"library": "libvulkan_soft.so", "package": "driver-vulkan"},
+            {"library": "libcompiler.so.19", "package": "libcompiler"},
+        ]
+        with mock.patch.object(loaded, "_query", database):
+            account = loaded.judge(paths, PROFILE)
+            control = loaded.judge([*paths, LIB + "libGLESv2.so.2"], PROFILE)
+        self.assertEqual((account["simulator"], account["outside_profile"], account["unplaced"]), (driver, [], []))
+        said = "\n".join(loaded.describe(account, "p"))
+        self.assertNotIn("W-LIB", said)
+        self.assertIn("2 came with the simulator's own graphics driver", said)
+        self.assertIn("all the others are among what p promises", said)
+        self.assertNotIn("all of them are", said)  # not said of a driver no console promises
+        self.assertEqual(control["simulator"], driver)
+        self.assertEqual(control["outside_profile"], [{"library": "libGLESv2.so.2", "package": "libgles2"}])
+        said = "\n".join(loaded.describe(control, "p"))
+        self.assertIn("W-LIB-LOADED libGLESv2.so.2", said)
+        self.assertNotIn("all the others", said)
+
     def test_of_two_alternatives_only_the_first_is_followed(self):
         # SDL's needs in DATABASE above: the first choice of each requirement, and theirs.
         with mock.patch.object(loaded, "_query", database):
@@ -118,7 +150,14 @@ class Loaded(unittest.TestCase):
             with self.subTest(profile=path.stem), mock.patch.object(loaded, "_query", database):
                 account = loaded.judge([LIB + "libc.so.6"], json.loads(path.read_text(encoding="utf-8")))
                 self.assertEqual(
-                    account, {"loaded": ["libc.so.6"], "judged": True, "outside_profile": [], "unplaced": []}
+                    account,
+                    {
+                        "loaded": ["libc.so.6"],
+                        "judged": True,
+                        "outside_profile": [],
+                        "unplaced": [],
+                        "simulator": [],
+                    },
                 )
 
     def test_a_session_whose_loader_said_nothing_is_not_called_covered(self):

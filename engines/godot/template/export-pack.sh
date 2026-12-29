@@ -26,8 +26,8 @@
 # Before the export, the copy is put back as the import left it but for
 # those scenes and the records of their imports, so neither the plugin nor
 # anything else that session wrote reaches the export, which must not
-# import the models again. A project without models is exported as it
-# always was.
+# import the models again. A project without models is exported without
+# that step.
 set -eu
 project=${1:?usage: export-pack.sh PROJECT_DIR OUT.pck [PRESET]}
 out=${2:?usage: export-pack.sh PROJECT_DIR OUT.pck [PRESET]}
@@ -164,6 +164,31 @@ if has_models; then
     stabilise
     stable=yes
 fi
+# The editor applies the preset's filters to a folder in the order the system
+# lists its files, and the pack keeps that order. A folder may list them
+# otherwise each time it is written, so the export is given one whose files
+# were put there in the order of their names. They are the copy's own files,
+# with another link each: their contents and times are as the import left them.
+mv "$game" "$work/listed"
+mkdir "$game"
+(
+    cd "$work/listed"
+    # A pipeline could report success after find or sort failed, leaving
+    # the editor to export a partial copy over a good pack. Check each
+    # command before using its output. The outer xargs runs serially.
+    find . -type d -print0 > "$work/folders"
+    LC_ALL=C sort -z < "$work/folders" > "$work/ordered"
+    # shellcheck disable=SC2016  # the shell xargs starts expands them
+    xargs -0 sh -euc '
+        work=$1
+        shift
+        for folder do
+            mkdir -p "$0/$folder"
+            find "$folder" -maxdepth 1 ! -type d -print0 > "$work/files"
+            LC_ALL=C sort -z < "$work/files" > "$work/names"
+            xargs -0 sh -euc "if [ \$# != 0 ]; then ln \"\$@\" \"\$0\"; fi" "$0/$folder" < "$work/names"
+        done' "$game" "$work" < "$work/ordered"
+)
 # The editor says a great deal while it imports; its words are kept for a failure.
 "$editor" --headless --path "$game" --export-pack "$preset" "$pack" > "$work/export.log" 2>&1 ||
     fail "$work/export.log" "the editor could not export the project"

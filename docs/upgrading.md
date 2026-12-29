@@ -130,11 +130,15 @@ makefile's step that takes it, `build.sh --verify`, not by that warning.
 ```sh
 ../mdk build
 ../mdk check
-../mdk sim --container
+../mdk sim --container --as-official
 ```
 
-Without `--fresh` the simulator hands the game the save the earlier
-revision left in `build/sim-card`, which is the thing to see.
+What changed in the build makes it another edition, and the simulator, as a
+console, starts it with no save. `--as-official` hands it the save all the
+game's builds share, the folder of `build/sim-card/saves` named with the
+game's ID alone, where an `mdk` from before editions kept every save. That
+the new build reads it is the thing to see. A Godot 4 game has no edition
+with v0.1.0-dev.6 and uses that folder with the option or without it.
 
 - **A C game is compiled again by itself** when the client or the
   hardening options changed: its makefile depends on them.
@@ -255,9 +259,12 @@ a new version to publish, and not between two copies of one release.
 
 ## 7. Saves
 
-- **In the simulator** the save goes by `card.id`, not by edition: it is
-  restored after the move and after going back. Changing `card.id` starts
-  another one; the earlier stays under its own name.
+- **In the simulator** the save goes by edition, as on a console: the new
+  build starts without the earlier one's, and going back finds it again.
+  With `--as-official`, and always for a Godot 4 game with v0.1.0-dev.6, it
+  goes by `card.id` alone, one for every build, and `--fresh` gives up that
+  one. Changing `card.id` starts another one; the earlier stays under its own
+  name.
 - **On a console, a game of the library** has its saves by edition: a
   package of another edition starts without them, and the earlier
   edition's stay with it: putting the earlier package back finds them
@@ -316,8 +323,14 @@ Then the game:
 ../mdk pack
 ```
 
-- **The simulated save** still belongs to the newer revision. To
-  restore the earlier one, stop the simulator. If both save folders
+- **The simulated save** of the earlier build is still there under its own
+  edition, and going back finds it. An `mdk` from before editions looks
+  only at the one all builds share: what you played under an edition stays
+  in its folder, for when you come back to the newer one.
+- **The save all builds share** is the one of `--as-official`, of every
+  game of an `mdk` from before editions, and of a Godot 4 game with
+  v0.1.0-dev.6. If you went on with it after the move, it is the newer one
+  now. To restore the earlier one, stop the simulator. If both save folders
   exist, this block prepares the copy from step 1 and keeps the
   current save in `current` under the path it prints.
 

@@ -22,9 +22,9 @@ import unittest
 import zlib
 from unittest import mock
 
-from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, needs, unavailable
+from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, kept_in, needs, unavailable
 
-from mdk import container, dirsaves, ended, new, osrepo, project, sim
+from mdk import container, dirsaves, edition, ended, new, osrepo, project, sim
 from mdk.errors import MdkError
 
 DECLARATION = {"directory": ".moon/save", "units": ["*.sav", "*.bin"], "checks": ["zlib", "any"], "max_bytes": 4096}
@@ -343,7 +343,7 @@ home = pathlib.Path(os.environ["HOME"]) / ".moon/save"
 play = json.loads(os.environ.get("PLAY", "{}"))
 shown = {}
 if play.get("display"):
-    shown["display"] = (pathlib.Path(os.environ["XDG_RUNTIME_DIR"]) / os.environ["WAYLAND_DISPLAY"]).is_socket()
+    shown["display"] = pathlib.Path(os.environ["WAYLAND_DISPLAY"]).is_socket()
 print("FOUND " + json.dumps({"units": {path.name: path.read_bytes().hex() for path in home.iterdir()},
                              "service": sorted(set(os.environ) & {"MUN_SAVE_FILE", "MUN_SAVE_SOCKET"}), **shown}),
       flush=True)
@@ -409,11 +409,10 @@ class Project(Scratch):
         with (self.project / "mun-project.toml").open("a", encoding="utf-8") as settings:
             settings.write(SETTINGS)
         self.entry = self.project / "build" / "moon-save"
-        self.entry.parent.mkdir()
+        (self.entry.parent / "content").mkdir(parents=True)
         # Inside the SDK environment the interpreter is that environment's.
         self.entry.write_text(f"#!{sys.executable if NATIVE else '/usr/bin/env python3'}\n{GAME}")
         self.entry.chmod(0o755)
-        self.folder = self.project / "build" / "sim-card" / "saves" / "game.moon"
 
     def mdk_sim(self, *options, contained=not NATIVE):
         """`mdk sim --json`: its status, its record if it gave one, what the game found, and what was said."""
@@ -429,10 +428,13 @@ class Project(Scratch):
                             contained=contained)
 
     def holds(self):
-        return {path.name: path.read_bytes() for path in self.folder.iterdir()} if self.folder.is_dir() else {}
+        """Every file on the simulated card, by its path there: whatever build's it is."""
+        saves = self.project / "build" / "sim-card" / "saves"
+        return {str(path.relative_to(saves)): path.read_bytes() for path in saves.rglob("*") if path.is_file()}
 
     def on_card(self):
-        document = SAVES.parse_envelope((self.folder / "save.json").read_bytes())
+        """The units of the save this build has on the card, which its next session is given."""
+        document = SAVES.parse_envelope((kept_in(self.project)[0] / "save.json").read_bytes())
         info = {"id": "game.moon", **dirsaves.declared(DECLARATION, osrepo.mun_card(MUN_OS))}
         self.assertIsNone(SAVES.envelope_problem(document, info, "mun-save/1"))
         return {entry["path"]: base64.b64decode(entry["data"]) for entry in document["payload"]["files"]}
@@ -443,9 +445,12 @@ class Refusals(Project):
 
     def setUp(self):
         super().setUp()
-        card = sim.SimCard(self.project / "build" / "sim-card", "game.moon", "0.1.0", SAVES,
-                           declared=dirsaves.declared(DECLARATION, osrepo.mun_card(MUN_OS)))
-        kept = dirsaves.DirectorySaves(card, lambda line: None)
+        # The card of the build as it is here, for the tests that ask the simulator directly too: what they
+        # change of the game afterwards is their stand-in, not another build.
+        self.its_card = sim.SimCard(self.project / "build" / "sim-card", "game.moon", "0.1.0", SAVES,
+                                    declared=dirsaves.declared(DECLARATION, osrepo.mun_card(MUN_OS)),
+                                    edition=edition.of_build(project.load(self.project, MUN_OS), MUN_OS))
+        kept = dirsaves.DirectorySaves(self.its_card, lambda line: None)
         self.addCleanup(kept.close)
         home = self.scratch / "home"
         home.mkdir()
@@ -453,7 +458,7 @@ class Refusals(Project):
         (home / ".moon" / "save" / "a.sav").write_bytes(unit("A1"))
         self.assertEqual(kept.capture("searlier")["state"], "saved")
         self.held = self.holds()
-        self.assertEqual(list(self.held), ["save.json"])
+        self.assertEqual(list(self.held), [f"{kept_in(self.project)[0].name}/save.json"])
 
     def refused(self, *options):
         status, record, found, said = self.mdk_sim("--fresh", *options, contained=False)
@@ -461,7 +466,7 @@ class Refusals(Project):
         self.assertIn("E-SIM-SAVES", said)
         self.assertIn(options[0], said)
         self.assertEqual(self.holds(), self.held)
-        self.assertEqual(sorted(path.name for path in self.entry.parent.iterdir()), ["moon-save", "sim-card"])
+        self.assertEqual(sorted(path.name for path in self.entry.parent.iterdir()), ["content", "moon-save", "sim-card"])
 
     def test_what_belongs_to_the_save_service_is_refused_and_the_save_kept(self):
         for options in (["--stop-when", "saving"], ["--stop-when", "saved"], ["--fail", "no_space"],
@@ -495,15 +500,13 @@ class Refusals(Project):
     def test_a_process_table_unreadable_at_the_start_refuses_the_session_and_keeps_the_save(self):
         started = self.scratch / "started"
         self.entry.write_text(f"#!{sys.executable}\nimport os, pathlib\npathlib.Path(os.environ['STARTED']).touch()\n")
-        card = sim.SimCard(self.project / "build" / "sim-card", "game.moon", "0.1.0", SAVES,
-                           declared=dirsaves.declared(DECLARATION, osrepo.mun_card(MUN_OS)))
         launch = sim.Launch(self.entry, project.load(self.project, MUN_OS).card["profile"], root=self.scratch,
                             extra_env={"STARTED": str(started)}, game_output=subprocess.DEVNULL)
         with mock.patch.object(ended, "unavailable", return_value=None), \
                 mock.patch.object(ended, "adopt_descendants", return_value=None), \
                 mock.patch.object(ended, "read_table", side_effect=OSError(errno.EIO, "injected")), \
                 self.assertRaises(MdkError) as refused:
-            sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
+            sim.simulate(self.its_card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None, fresh=True)
         self.assertEqual(refused.exception.code, "E-SIM-PROCESSES")
         self.assertEqual(self.holds(), self.held)
         self.assertFalse(started.exists())
@@ -517,15 +520,13 @@ class Refusals(Project):
             def end(self):
                 return {"verified": False, "left_running": 1, "killed": True, "reason": "1 process(es) of the game were still there"}
         self.entry.write_text(f"#!{sys.executable}\n{GAME}")
-        card = sim.SimCard(self.project / "build" / "sim-card", "game.moon", "0.1.0", SAVES,
-                           declared=dirsaves.declared(DECLARATION, osrepo.mun_card(MUN_OS)))
         launch = sim.Launch(self.entry, project.load(self.project, MUN_OS).card["profile"], root=self.scratch,
                             extra_env={"PLAY": json.dumps({"write": {"b.sav": unit("B1").hex()}})},
                             game_output=subprocess.DEVNULL)
         with mock.patch.object(ended, "unavailable", return_value=None), \
                 mock.patch.object(ended, "adopt_descendants", return_value=None), \
                 mock.patch.object(ended, "Session", NeverOver):
-            record = sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
+            record = sim.simulate(self.its_card, launch, sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         part = record["directory_saves"]
         self.assertEqual((part["restore"]["state"], part["capture"]["state"]), ("restored", "unverified"))

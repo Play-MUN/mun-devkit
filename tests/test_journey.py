@@ -25,9 +25,9 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from support import MUN_OS, ROOT, isolate_git, needs, packed_as
+from support import MUN_OS, ROOT, isolate_git, kept_in, needs, packed_as
 
-from mdk import checks, container, elf, new, osrepo
+from mdk import checks, container, edition, elf, new, osrepo, project
 from mdk.errors import MdkError
 
 STAR_WELL = packed_as("star-well")      # the package or the disk image, by the MUN OS in use
@@ -104,7 +104,7 @@ class Journey(unittest.TestCase):
         self.assertIn("restore: no_save", first)
         self.assertIn("save confirmed", first)
         self.assertIn("game exited (0)", first)
-        save = self.project / "build" / "sim-card" / "saves" / "org.example.star-well" / "save.json"
+        save = kept_in(self.project)[0] / "save.json"
         self.assertEqual(json.loads(save.read_text())["payload"], {"count": 3, "saves": 1})
 
         second = self.step("sim", "--container", "--timeout", "120", "--env", "MUN_HELLO_HEADLESS=1",
@@ -238,7 +238,7 @@ class EngineJourney:
         # The first session starts with no save, counts to two and saves; the next restores it and saves three.
         self.assertIn(f"{self.PREFIX}: restore: no_save (count 0, saves 0)", said)
         self.assertIn(f"{self.PREFIX}: restore: ok (count 2, saves 1)", said)
-        save = self.project / "build" / "sim-card" / "saves" / "game.starwell" / "save.json"
+        save = kept_in(self.project)[0] / "save.json"
         self.assertEqual(json.loads(save.read_text())["payload"], {"count": 3, "saves": 2})
 
     def test_the_project_s_own_page_has_the_same_commands(self):
@@ -414,6 +414,20 @@ class NewEngineProject(unittest.TestCase):
                 source = new.ENGINES[engine].sample() / "game" / "addons" / "mun"
                 self.assertEqual(sorted(path.name for path in adapter.iterdir()), sorted(path.name for path in source.iterdir()))
                 self.assertIn('name = "star-well"', (made / "mun-project.toml").read_text(encoding="utf-8"))
+
+    def test_the_project_s_page_says_which_builds_its_save_is_for(self):
+        # What the page says is held to what the editions of that project are: none for a profile the MUN OS lacks.
+        for engine in new.ENGINES:
+            with self.subTest(engine=engine):
+                made = new.create("star-well", self.scratch / engine / "star-well", "Star Well", None, MUN_OS, engine)
+                page = " ".join((made / "README.md").read_text(encoding="utf-8").split())
+                found = project.load(made, MUN_OS)
+                shared = "all its builds share one save and one cache, and `--fresh` gives up that save for all of them"
+                self.assertEqual(shared in page, found.profile["stage"] != "accepted")
+                self.assertEqual("The save is the build's" in page, found.profile["stage"] == "accepted")
+                lacking = found.profile["card_variant"] not in osrepo.mun_card(MUN_OS).image.VARIANTS
+                self.assertEqual("makes no package for" in edition.of_build(found, MUN_OS).why, lacking)
+                self.assertTrue(shared in page or not lacking)
 
     def test_rewording_a_sample_s_comments_does_not_stop_a_new_project(self):
         for engine in ("godot3", "godot4"):

@@ -46,8 +46,17 @@ the devkit this project builds with (`{devkit}` from here).
 
 Day to day it is `build`, `check` and `sim` without `--fresh`: the simulated
 save storage in `build/sim-card` keeps the save from one session to the next, and
-`--fresh` empties it to start again.{own}
+`--fresh` starts again. {saves}{own}
 """
+# Which builds of the game that save is for. A MUN OS that lacks the profile, as every released one lacks a
+# profile in beta, gives the game no edition (edition.py).
+SAVE_OF_EACH_BUILD = """The save is the build's: once the game changes, the next
+build starts with none, as on a console. `--as-official` keeps one save for every
+build."""
+SAVE_OF_ALL_BUILDS = """While the MUN OS in use lacks this game's
+profile, all its builds share one save and one cache, and `--fresh` gives up that
+save for all of them. With a MUN OS that has the profile each build keeps its own,
+as on a console: once the game changes, the next build starts with none."""
 
 
 def _pinned(file: str, key: str) -> str:
@@ -364,7 +373,7 @@ def notes(found: project.Project) -> List[str]:
     if found.profile["stage"] == "accepted":
         return []
     return [f"The profile {found.profile['profile']} is a beta ({found.profile['status']}): this project can be "
-            "built, checked and simulated, and `mdk pack` refuses it until MUN OS has the profile.",
+            "built, checked and simulated, and `mdk pack` refuses it until a released MUN OS has the profile.",
             "The simulator draws with software: it shows that the game runs, never how fast a console runs it."]
 
 
@@ -422,6 +431,7 @@ def _fill(directory: Path, destination: Path, card: Tuple[str, str, str], mun_os
     (directory / "README.md").write_text(
         README.format(title=title, summary="\n\n".join([kind.summary, *notes(found)]), devkit=relative,
                       mdk=mdk_from(destination), files=kind.files,
+                      saves=SAVE_OF_EACH_BUILD if found.profile["stage"] == "accepted" else SAVE_OF_ALL_BUILDS,
                       own=" `make test` needs a C compiler on this computer, and `make host` SDL2 and\n"
                           "OpenAL too. Both build into `build-host/`, apart from `build/`, which holds\n"
                           "only what the console gets." if engine == "c" else "",

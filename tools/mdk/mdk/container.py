@@ -80,16 +80,14 @@ def require_image() -> None:
                        "Run `mdk env build` once (needs the network; later builds do not).")
 
 
-# Where MUN OS keeps the lists of its runtime profiles' packages.
-LAUNCHER_LISTS = "services/mun-launchd/deploy"
-
-
 def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str, str]] = None,
         capture: bool = False, tee: bool = False) -> subprocess.CompletedProcess:
     """Run `argv` in the environment with the project at /work (writable),
-    the devkit at /opt/mun-devkit and, at /opt/mun-os, MUN OS's card package,
-    its lists of the profiles' packages and its launcher (all read-only), without
-    network, as the calling user.
+    the devkit at /opt/mun-devkit and, at /opt/mun-os, the parts of MUN OS
+    mdk reads there (its card package and osrepo.parts_read), all
+    read-only, without network, as the calling user. Where the checkout
+    lacks one of them, none is made for it: what reads it inside then says
+    so.
 
     With `tee`, what it prints (both streams, as one) is shown as it comes
     and also returned in `stdout`.
@@ -108,15 +106,9 @@ def run(argv: List[str], project_dir: Path, mun_os: Path, env: Optional[Dict[str
                "-v", f"{Path(mun_os).resolve() / 'tools' / 'mun-card'}:/opt/mun-os/tools/mun-card:ro",
                "-e", "MUN_DEVKIT=/opt/mun-devkit", "-e", "MUN_OS_DIR=/opt/mun-os", "-e", "HOME=/tmp",
                "-e", "PYTHONDONTWRITEBYTECODE=1", "-w", "/work"]
-    # The lists of the profiles' packages, which say what a profile promises (project.profile_record).
-    # Where the checkout has none, none is made for it: what reads one inside then says so.
-    lists = Path(mun_os).resolve() / LAUNCHER_LISTS
-    if lists.is_dir():
-        command += ["-v", f"{lists}:/opt/mun-os/{LAUNCHER_LISTS}:ro"]
-    # The launcher, whose table of languages says which a session may tell (osrepo.game_languages).
-    launcher = Path(mun_os).resolve() / osrepo.LAUNCHER
-    if launcher.is_file():
-        command += ["-v", f"{launcher}:/opt/mun-os/{osrepo.LAUNCHER}:ro"]
+    for part in osrepo.parts_read():
+        if (Path(mun_os).resolve() / part).exists():
+            command += ["-v", f"{Path(mun_os).resolve() / part}:/opt/mun-os/{part}:ro"]
     for name, value in (env or {}).items():
         command += ["-e", f"{name}={value}"]
     command += [image_tag(), *argv]

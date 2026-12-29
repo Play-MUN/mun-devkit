@@ -41,7 +41,7 @@ GAME = """#!{python}
 import os, signal, socket, sys
 open(os.environ["PID_FILE"], "w").write(str(os.getpid()))
 def lose_the_display():
-    open(os.path.join(os.environ["XDG_RUNTIME_DIR"], "leave"), "w").close()
+    open(os.path.join(os.path.dirname(os.environ["WAYLAND_DISPLAY"]), "leave"), "w").close()
 def say_ready():
     open(os.environ["MUN_SIM_READY_FILE"], "w").close()
 def wait_for_ever():
@@ -150,23 +150,24 @@ class DisplayLost(Standing):
 
         with mock.patch.object(display.Compositor, "screenshot", capture):
             _, outcome = self.run_game(
-                HONOURS + "say_ready()\nwait_for_ever()\n", screenshot=self.scratch / "shot.png", lose_display=True
+                HONOURS + "say_ready()\nwait_for_ever()\n",
+                display=sim.Display(screenshot=self.scratch / "shot.png", lose="ready"),
             )
         self.assertNotIn("raised", outcome)
         record = outcome["record"]
         self.assertTrue(record["display"]["screenshot"]["taken"])
         self.assertTrue(record["display"]["lost"])
-        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": False})
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "ready", "triggered": False})
         self.assertEqual((record["exit_code"], sim.status(record)), (0, 4))
         self.assertIn("E-SIM-DISPLAY-LOST", sim.describe(record))
         self.assertIn("E-SIM-NOT-DONE", sim.describe(record))
         self.assert_nothing_is_left()
 
     def test_the_option_that_loses_the_display_on_purpose(self):
-        _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", lose_display=True)
+        _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", display=sim.Display(lose="ready"))
         record = outcome["record"]
         self.assertEqual((record["stop"]["reason"], record["display"]["lost"]), ("display_lost", True))
-        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": True})
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "ready", "triggered": True})
         self.assertEqual(sim.status(record), 4)
         self.assertNotIn("E-SIM-NOT-DONE", sim.describe(record))
         self.assert_nothing_is_left()
@@ -175,13 +176,13 @@ class DisplayLost(Standing):
         # The game ends before it says it is ready: with 0, and with a failure of its own.
         for code, status in ((0, 4), (5, 3)):
             with self.subTest(exit_code=code):
-                _, outcome = self.run_game(f"sys.exit({code})\n", lose_display=True)
+                _, outcome = self.run_game(f"sys.exit({code})\n", display=sim.Display(lose="ready"))
                 record = outcome["record"]
                 # "exited" is an exit with 0 and "failed" any other one (docs/runtime.md).
                 self.assertEqual((record["result"], record["exit_code"]), ("failed" if code else "exited", code))
                 self.assertFalse(record["stop"]["requested"])
                 self.assertEqual(record["display"]["lost"], False)  # the server stood to the end
-                self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": False})
+                self.assertEqual(record["display"]["loss"], {"requested": True, "when": "ready", "triggered": False})
                 self.assertEqual(sim.status(record), status)
                 self.assertIn("E-SIM-NOT-DONE", sim.describe(record))
                 self.assertNotIn("E-SIM-DISPLAY-LOST", sim.describe(record))
@@ -189,10 +190,10 @@ class DisplayLost(Standing):
 
     def test_a_display_lost_by_itself_is_not_the_loss_that_was_asked_for(self):
         # The server goes before the game is ready: lost, and the test asked for was still never made.
-        _, outcome = self.run_game(HONOURS + "lose_the_display()\nwait_for_ever()\n", lose_display=True)
+        _, outcome = self.run_game(HONOURS + "lose_the_display()\nwait_for_ever()\n", display=sim.Display(lose="ready"))
         record = outcome["record"]
         self.assertEqual((record["stop"]["reason"], record["display"]["lost"]), ("display_lost", True))
-        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": False})
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "ready", "triggered": False})
         self.assertEqual(sim.status(record), 4)
         self.assertIn("E-SIM-DISPLAY-LOST", sim.describe(record))
         self.assertIn("E-SIM-NOT-DONE", sim.describe(record))
@@ -200,10 +201,10 @@ class DisplayLost(Standing):
 
     def test_a_game_that_fails_once_its_display_is_taken_keeps_its_failure(self):
         body = "signal.signal(signal.SIGTERM, lambda *_: sys.exit(9))\nsay_ready()\nwait_for_ever()\n"
-        _, outcome = self.run_game(body, lose_display=True)
+        _, outcome = self.run_game(body, display=sim.Display(lose="ready"))
         record = outcome["record"]
         self.assertEqual((record["result"], record["exit_code"]), ("failed", 9))
-        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": True})
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "ready", "triggered": True})
         self.assertEqual(sim.status(record), 3)
         self.assert_nothing_is_left()
 
@@ -217,7 +218,7 @@ class DisplayLost(Standing):
                     sim.simulate(
                         self.card(),
                         sim.Launch(entry, profile, root=self.scratch, extra_env={"PID_FILE": str(self.pid_file)},
-                                   lose_display=True),
+                                   display=sim.Display(lose="ready")),
                         log=lambda line: None,
                     )
                 self.assertEqual(refused.exception.code, "E-SIM-DISPLAY")
@@ -226,7 +227,7 @@ class DisplayLost(Standing):
     def test_an_interruption_while_the_game_runs_leaves_no_game_and_no_session(self):
         # As Ctrl-C at the moment the game says it is ready.
         with mock.patch.object(sim, "_then", side_effect=KeyboardInterrupt):
-            _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", lose_display=True)
+            _, outcome = self.run_game(HONOURS + "say_ready()\nwait_for_ever()\n", display=sim.Display(lose="ready"))
         self.assertIsInstance(outcome.get("raised"), KeyboardInterrupt)
         self.assert_nothing_is_left()
 
@@ -295,7 +296,7 @@ class Screenshot(Standing):
             self.tool(body),
             mock.patch.object(display, "SCREENSHOT_PATIENCE", patience or display.SCREENSHOT_PATIENCE),
         ):
-            _, outcome = self.run_game(game or self.READY, sim.StopPolicy(when="ready"), screenshot=target)
+            _, outcome = self.run_game(game or self.READY, sim.StopPolicy(when="ready"), display=sim.Display(screenshot=target))
         return target, outcome
 
     def test_a_picture_taken_is_a_new_png_at_the_file_named_and_the_run_succeeds(self):
@@ -420,7 +421,7 @@ class Screenshot(Standing):
         with self.assertRaises(sim.MdkError) as refused:
             sim.simulate(
                 self.card(),
-                sim.Launch(entry, "linux-arm64-v0", root=self.scratch, screenshot=self.scratch / "screen.png"),
+                sim.Launch(entry, "linux-arm64-v0", root=self.scratch, display=sim.Display(screenshot=self.scratch / "screen.png")),
                 log=lambda line: None,
             )
         self.assertEqual(refused.exception.code, "E-SIM-SCREENSHOT")

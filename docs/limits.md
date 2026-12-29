@@ -6,9 +6,20 @@ What MUN OS bounds for a game, and where the devkit tells you about each
 one before a console does. MUN OS sets every figure here and its
 [runtime page](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/runtime.md)
 ("Bounds and their reasons") is the reference: it gives the reason for each
-bound and where it is set. The devkit keeps the figures a check needs in
-`contracts/profiles/`, and its tests compare them with the MUN OS it is
-tested against.
+bound and where it is set. The figures below are v0.1.0-dev.6's.
+
+The largest entry and the launch store are read from the MUN OS in use, the
+one `mdk` names when it starts, so that a revision with other figures is
+checked by its own: what `mdk check` allows depends on that revision and
+never on the computer or the memory it has free. The devkit keeps the
+other figures a check needs in `contracts/profiles/`, and its tests compare
+them with the MUN OS it is tested against.
+
+Those two are read together, from the text of the files that set them, and
+nothing of MUN OS is run. A revision that states one without the other, sets
+one more than once, or leaves the store no room beside its largest entry is
+refused (`E-OS-TOOLS`). A copy of MUN OS that brings neither file is checked
+with the devkit's own figures, v0.1.0-dev.6's.
 
 `mdk check` ends with what the console allows the game's profile and what
 the project takes of it:
@@ -22,7 +33,7 @@ limits   entry 0.07 of 64 MiB; launch store 128 MiB: 127.93 MiB left once the en
 
 | Bound | Figure | Told by | When |
 | --- | --- | --- | --- |
-| The entry (the executable) | 64 MiB, an AArch64 ELF | `mdk check` (`E-SIZE`, `E-ARCH`, `E-NOT-ELF`) | before packing |
+| The entry (the executable) | 64 MiB, to the byte, an AArch64 ELF | `mdk check` (`E-SIZE`, `E-ARCH`, `E-NOT-ELF`) | before packing |
 | The manifest, the cover | 64 KiB; 1 MiB and 1,024 pixels a side | MUN OS's validator, through `mdk check` and `mdk pack` (`E-CARD-INVALID`) | before packing |
 | The content's tree | 64 levels, 65,536 entries, 16 MiB of paths | `mdk check` (`E-CONTENT-BOUNDS`), with a MUN OS that states them | before packing |
 | The package's name | the names a console lists | `mdk check` (`E-PACKAGE-NAME`) | before packing |
@@ -54,8 +65,10 @@ belongs in the content, which is read from the package and takes none of
 this room.
 
 The simulator notes when the game says it is ready (`ready`). That is the
-game's own word, not the first picture a console waits for, and the
-simulator never ends a session for showing none.
+game's own word, not the first picture a console waits for. The simulator
+applies the 120 s only where the MUN OS in use brings what tells a first
+picture there: a profile with a display server, which no released MUN OS has
+yet ([more](../README.md#the-simulator)).
 
 *Provisional* is MUN OS's word: a laboratory figure, set from measurement
 on the console before a release says otherwise. Do not size a game to the

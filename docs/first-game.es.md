@@ -103,10 +103,10 @@ engines/godot/template/build.sh      # una vez: el motor, compilado para MUN
 ```
 
 `game/` es un proyecto de Godot 4 que dibuja con Vulkan a través de un
-servidor gráfico. **Es una beta**: MUN OS aún no tiene el perfil de
-ejecución que necesita; el devkit sigue su propia lectura temprana de él. Hoy puedes compilar,
-comprobar y simular el juego; todavía no se puede hacer su imagen, y
-`mdk new` lo dice antes que nada.
+servidor gráfico. **Es una beta**: ningún MUN OS publicado tiene todavía el
+perfil de ejecución que necesita. Hoy puedes compilar, comprobar y simular el
+juego; todavía no se puede hacer su paquete, y `mdk new` lo dice antes que
+nada.
 
 `mdk new` termina imprimiendo las órdenes del paso siguiente, escritas para
 el lugar donde está tu proyecto. El `README.md` del propio proyecto también
@@ -196,8 +196,18 @@ La primera sesión de arriba partía de cero a propósito. A partir de ahora:
 ```
 
 Sin `--fresh`, el almacenamiento simulado de partidas (`build/sim-card`) conserva tu partida de
-una sesión a la siguiente, como el de una consola; `--fresh` lo vacía para
-empezar de nuevo. Sin `MUN_HELLO_SCRIPT` nadie juega por ti: el juego sigue
+una sesión a la siguiente, como el de una consola; `--fresh` empieza de
+nuevo.
+
+- **En C y con Godot 3** la partida es de la compilación: cuando cambias el
+  juego y lo compilas otra vez empieza sin ninguna, como en una consola, y
+  `--as-official` guarda en su lugar una sola para todas tus compilaciones.
+- **Con Godot 4** todas tus compilaciones comparten una partida, porque
+  v0.1.0-dev.6 no distingue las compilaciones de esa beta. `--fresh`
+  renuncia a ella para todas en cuanto arranca el juego.
+
+[El simulador](../README.es.md#el-simulador) lo cuenta entero. Sin
+`MUN_HELLO_SCRIPT` nadie juega por ti: el juego sigue
 hasta que sale o lo detienes (Ctrl-C). El simulador lo detiene entonces como
 una consola, con SIGTERM, y da igualmente el registro de la sesión. En el
 entorno de compilación el juego no tiene ventana, así que conserva una lista

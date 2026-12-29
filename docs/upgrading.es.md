@@ -132,11 +132,16 @@ makefile que lo toma, `build.sh --verify`, y no ese aviso.
 ```sh
 ../mdk build
 ../mdk check
-../mdk sim --container
+../mdk sim --container --as-official
 ```
 
-Sin `--fresh`, el simulador entrega al juego la partida que la revisión
-anterior dejó en `build/sim-card`, que es lo que hay que ver.
+Lo que cambió en la compilación hace de ella otra edición, y el simulador,
+como una consola, la empieza sin partida. `--as-official` le entrega la que
+comparten todas las compilaciones del juego: la carpeta de
+`build/sim-card/saves` que lleva solo el ID del juego, donde un `mdk`
+anterior a las ediciones guardaba todas las partidas. Que la compilación
+nueva la lea es lo que hay que ver. Un juego de Godot 4 no tiene edición con
+v0.1.0-dev.6 y usa esa carpeta con la opción o sin ella.
 
 - **Un juego en C se vuelve a compilar solo** cuando cambian el cliente o
   las opciones de endurecimiento: su makefile depende de ellos.
@@ -259,9 +264,12 @@ a publicar una versión nueva, y no entre dos copias de una misma entrega.
 
 ## 7. Las partidas
 
-- **En el simulador**, la partida va por `card.id`, no por edición: se
-  recupera después del cambio y después de volver atrás. Cambiar `card.id`
-  empieza otra; la anterior se queda con su propio nombre.
+- **En el simulador**, la partida va por edición, como en una consola: la
+  compilación nueva empieza sin la de la anterior, y al volver atrás se
+  encuentra otra vez. Con `--as-official`, y siempre en un juego de Godot 4
+  con v0.1.0-dev.6, va solo por `card.id`, una para todas las
+  compilaciones, y `--fresh` renuncia a esa. Cambiar `card.id` empieza otra; la anterior se
+  queda con su propio nombre.
 - **En una consola, un juego de la biblioteca** tiene sus partidas por
   edición: un paquete de otra edición empieza sin ellas, y las de la
   edición anterior se quedan con ella: al volver a poner el paquete
@@ -323,10 +331,18 @@ Después, el juego:
 ../mdk pack
 ```
 
-- **La partida simulada** sigue siendo la de la revisión más nueva.
-  Para recuperar la anterior, cierra el simulador. Si tienes ambas
-  carpetas de partidas, este bloque prepara la copia del paso 1 y
-  guarda la partida actual en `current` dentro de la ruta que muestra.
+- **La partida simulada** de la compilación anterior sigue ahí con su
+  propia edición, y al volver se encuentra. Un `mdk` anterior a las
+  ediciones solo mira la que comparten todas las compilaciones: lo que
+  jugaste con una edición se queda en su carpeta, para cuando vuelvas a la
+  revisión más nueva.
+- **La partida que comparten todas las compilaciones** es la de
+  `--as-official`, la de todo juego de un `mdk` anterior a las ediciones y
+  la de un juego de Godot 4 con v0.1.0-dev.6. Si seguiste con ella después
+  del cambio, ahora es la más nueva. Para recuperar la anterior, cierra el
+  simulador. Si tienes ambas carpetas de partidas, este bloque prepara la
+  copia del paso 1 y guarda la partida actual en `current` dentro de la
+  ruta que muestra.
 
 ```sh
 old=../star-well-before/build/sim-card

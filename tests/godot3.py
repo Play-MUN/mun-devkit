@@ -14,7 +14,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from support import ROOT, isolate_git
+from support import ROOT, isolate_git, kept_in
 
 from mdk import container
 from mdk.errors import MdkError
@@ -75,7 +75,11 @@ class Sessions(unittest.TestCase):
         self.project = Path(tempfile.mkdtemp(prefix="godot3-", dir=str(ROOT / ".local")))
         self.addCleanup(shutil.rmtree, self.project, True)
         (self.project / "build").mkdir()
-        self.save = self.project / "build" / "sim-card" / "saves" / CARD_ID
+
+    @property
+    def save(self):
+        """Where the simulator keeps the save of the project as it is now."""
+        return kept_in(self.project)[0]
 
     def simulate(self, *options):
         command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",

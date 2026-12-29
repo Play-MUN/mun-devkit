@@ -102,9 +102,9 @@ engines/godot/template/build.sh      # once: the engine, built for MUN
 ```
 
 `game/` is a Godot 4 project that draws with Vulkan through a display
-server. **This is a beta**: MUN OS does not have the runtime profile it needs
-yet; the devkit follows its own early reading of one. You can build, check and simulate the game today;
-no image of it can be made yet, and `mdk new` says so before anything else.
+server. **This is a beta**: no released MUN OS has the runtime profile it
+needs yet. You can build, check and simulate the game today; no package of it
+can be made yet, and `mdk new` says so before anything else.
 
 `mdk new` ends by printing the commands of the next step, written for where
 your project is. The project's own `README.md` has them too.
@@ -192,8 +192,17 @@ The first session above was a clean start on purpose. From now on:
 ```
 
 Without `--fresh` the simulated save storage (`build/sim-card`) keeps your save from
-one session to the next, as a console's does; `--fresh` empties it to start
-again. Without `MUN_HELLO_SCRIPT` nobody plays for you: the game runs until
+one session to the next, as a console's does; `--fresh` starts again.
+
+- **In C and with Godot 3** the save is the build's: once you change the
+  game and build it again it starts with none, as on a console, and
+  `--as-official` keeps one save for all your builds instead.
+- **With Godot 4** all your builds share one save, because v0.1.0-dev.6
+  does not tell the builds of that beta apart. `--fresh` gives it up for
+  all of them once the game has started.
+
+[The simulator](../README.md#the-simulator) has the whole of it. Without
+`MUN_HELLO_SCRIPT` nobody plays for you: the game runs until
 it leaves or you stop it (Ctrl-C). The simulator then stops it as a console
 does, with SIGTERM, and still gives the session's record. In the build
 environment the game has no window, so keep a list of steps while you work

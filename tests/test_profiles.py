@@ -8,7 +8,8 @@ what a session's environment holds, whether the console mounts content,
 which libraries exist. No module names a profile or branches on one, so a
 new profile is a new record. And what a record repeats from MUN OS (the
 launcher's table of profiles, the validator's list) is compared here with
-MUN OS itself, at the revision the tests run against: the expected values
+MUN OS itself, at the revision the tests run against (the pinned release, or
+a later one that may have a profile still in beta here): the expected values
 are the owner's, read from its source, never written here."""
 
 import ast
@@ -24,15 +25,19 @@ EVERY = {
     path.stem: json.loads(path.read_text(encoding="utf-8"))
     for path in sorted((ROOT / "contracts" / "profiles").glob("*.json"))
 }
-# What a released MUN OS implements, and what the devkit only offers to try.
+# What a released MUN OS implements, and what the devkit only offers to try. A MUN OS that is not
+# released yet may know a beta one: it is then held to its launcher's word like the others.
 RECORDS = {name: record for name, record in EVERY.items() if record["stage"] == "accepted"}
 BETA = {name: record for name, record in EVERY.items() if record["stage"] == "beta"}
 UNITS = {"M": "MiB", "G": "GiB"}
 
 
 def launcher_profiles():
-    """The launcher's PROFILES table, read from its source without running it."""
-    source = MUN_OS / "services" / "mun-launchd" / "launchd.py"
+    """The launcher's PROFILES table, read from its source without running
+    it: in the module beside the launcher where a later MUN OS keeps it, or
+    in the launcher itself."""
+    beside = MUN_OS / "services" / "mun-launchd" / "runtime_profiles.py"
+    source = beside if beside.is_file() else beside.with_name("launchd.py")
     names, table = {}, None
     for node in ast.parse(source.read_text(encoding="utf-8")).body:
         # `NAME = value` and `NAME: Type = value` are the same statement to this reader.
@@ -66,6 +71,11 @@ def launcher_profiles():
     return profiles
 
 
+def listed_by(source: Path) -> set:
+    """The packages of one of MUN OS's lists: a name a line, `#` a comment."""
+    return {line.split("#")[0].strip() for line in source.read_text(encoding="utf-8").splitlines()} - {""}
+
+
 def product_of(source: Path, name: str) -> int:
     """The whole number `source` assigns to `name` at its top level, written
     there as a number or as a product of numbers (64 * 1024 * 1024)."""
@@ -87,6 +97,15 @@ def product_of(source: Path, name: str) -> int:
     return value(found[0])
 
 
+def launch_store() -> int:
+    """The bytes of the store the console copies the entry to, as its mount's options give them."""
+    mount = (MUN_OS / "services" / "mun-launchd" / "deploy" / "run-mun-launch.mount").read_text(encoding="utf-8")
+    sizes = re.findall(r"^Options=.*\bsize=(\d+)M\b", mount, re.MULTILINE)
+    if len(sizes) != 1:
+        raise AssertionError(f"the launch store's mount gives {len(sizes)} sizes in MiB; this test reads one:\n{mount}")
+    return int(sizes[0]) * 1024 * 1024
+
+
 def amount(text: str) -> str:
     """The launcher's "512M" as a record writes it: "512 MiB"."""
     return f"{text[:-1]} {UNITS[text[-1]]}"
@@ -106,21 +125,32 @@ class Records(unittest.TestCase):
     def test_the_profiles_are_the_ones_the_console_s_validator_and_launcher_know(self):
         from mdk import osrepo
 
-        self.assertEqual(sorted(RECORDS), sorted(osrepo.mun_card(MUN_OS).validate.PROFILES))
-        self.assertEqual(sorted(RECORDS), sorted(launcher_profiles()))
+        known = set(osrepo.mun_card(MUN_OS).validate.PROFILES)
+        self.assertEqual(known, set(launcher_profiles()))
+        self.assertEqual(sorted(set(RECORDS) - known), [])
+        self.assertEqual(sorted(known - set(EVERY)), [])
 
-    def test_a_beta_profile_is_one_this_mun_os_does_not_know_yet(self):
-        # The day MUN OS accepts one, this fails: the record then becomes an
-        # accepted one, with the launcher's and the validator's values.
+    def test_a_beta_profile_is_one_the_pinned_mun_os_does_not_know(self):
+        # The day the pinned release has one, this fails: the record then becomes an accepted one.
         from mdk import osrepo
 
-        known = set(osrepo.mun_card(MUN_OS).validate.PROFILES) | set(launcher_profiles())
-        self.assertEqual(sorted(set(BETA) & known), [])
+        known = set(BETA) & set(osrepo.mun_card(MUN_OS).validate.PROFILES)
+        if known:
+            pinned = json.loads(osrepo.LOCK_FILE.read_text(encoding="utf-8"))["trees"]
+            self.assertNotEqual({tree: osrepo._git(MUN_OS, "rev-parse", f"HEAD:{tree}") for tree in pinned}, pinned)
+
+    def test_the_card_tool_makes_a_package_of_every_profile_this_mun_os_knows(self):
+        from mdk import osrepo
+
+        card = osrepo.mun_card(MUN_OS)
+        for name in card.validate.PROFILES:
+            with self.subTest(profile=name):
+                self.assertIn(EVERY[name]["card_variant"], card.image.VARIANTS)
 
     def test_a_session_s_environment_and_limits_are_the_launcher_s(self):
         for name, theirs in launcher_profiles().items():
             with self.subTest(profile=name):
-                ours = RECORDS[name]
+                ours = EVERY[name]
                 self.assertEqual(ours["session"]["environment"], theirs["environment"])
                 self.assertIn("shm_max", theirs)
                 stated = {
@@ -134,15 +164,40 @@ class Records(unittest.TestCase):
         # MUN OS's list of a profile's packages is what a console promises a game. The record names
         # each package as one a game's library comes from, or among the rest (drivers): a package the
         # list gained and the record did not would be on the console and refused by mdk check.
-        for name, ours in RECORDS.items():
+        for name, ours in EVERY.items():
             with self.subTest(profile=name):
                 if ours["source"] is None:  # a profile of the C library alone: MUN OS lists nothing for it
                     self.assertEqual((ours["libraries"], ours["packages"]), ({}, []))
                     continue
-                text = (MUN_OS / ours["source"]).read_text(encoding="utf-8")
-                listed = {line.split("#")[0].strip() for line in text.splitlines()} - {""}
                 known = set(ours["base_packages"]) | set(ours["libraries"].values()) | set(ours["packages"])
-                self.assertEqual(sorted(listed - known), [])
+                self.assertEqual(sorted(known & set(ours["simulator_packages"])), [])
+                if name in BETA and name not in launcher_profiles():  # not of this MUN OS yet, nor its list
+                    self.assertFalse((MUN_OS / ours["source"]).exists())
+                    continue
+                self.assertEqual(sorted(listed_by(MUN_OS / ours["source"]) - known), [])
+
+    def test_a_beta_profile_is_its_record_until_the_mun_os_in_use_lists_it(self):
+        # Without the list the record serves as it is; with one, the list says what is promised, as for
+        # an accepted profile. An accepted profile's list has to be there.
+        from mdk import project
+        from mdk.errors import MdkError
+
+        name = "linux-arm64-wayland-v0"
+        ours = EVERY[name]
+        with tempfile.TemporaryDirectory() as folder:
+            self.assertEqual(project.profile_record(name, Path(folder)), ours)
+            with self.assertRaises(MdkError) as refused:
+                project.profile_record("linux-arm64-gl-v0", Path(folder))
+            self.assertEqual(refused.exception.code, "E-OS-TOOLS")
+            source = Path(folder) / ours["source"]
+            source.parent.mkdir(parents=True)
+            source.write_text("# a list with two of them\nlibvulkan1\nlibudev1\n", encoding="utf-8")
+            there = project.profile_record(name, Path(folder))
+        self.assertEqual(there["libraries"], {"libvulkan.so.1": "libvulkan1", "libudev.so.1": "libudev1"})
+        self.assertEqual(
+            {key: value for key, value in there.items() if key != "libraries"},
+            {key: value for key, value in ours.items() if key != "libraries"},
+        )
 
     def test_a_library_a_mun_os_does_not_list_is_not_promised_by_it(self):
         # The record as a MUN OS whose list lacks one of its packages: that package's library is not
@@ -168,15 +223,21 @@ class Records(unittest.TestCase):
 
     def test_the_entry_s_bound_and_the_launch_store_are_the_console_s(self):
         # The card service's bound on what it copies into memory, and the size of the store it copies
-        # into: each read from where MUN OS sets it (docs/runtime.md, "Bounds and their reasons").
+        # into: each read from where MUN OS sets it (docs/runtime.md, "Bounds and their reasons"). Every
+        # profile has them from the MUN OS in use; the record's own, for a copy that does not bring those
+        # files, are the pinned release's.
+        from mdk import osrepo, project
+
         staged = product_of(MUN_OS / "services" / "mun-cardd" / "cardd.py", "STAGE_MAX_BYTES")
-        mount = (MUN_OS / "services" / "mun-launchd" / "deploy" / "run-mun-launch.mount").read_text(encoding="utf-8")
-        sizes = re.findall(r"^Options=.*\bsize=(\d+)M\b", mount, re.MULTILINE)
-        self.assertEqual(len(sizes), 1, mount)
+        theirs = (staged, launch_store())
+        self.assertGreater(theirs[1], theirs[0])  # the store holds the largest entry, and room besides
+        pinned = json.loads(osrepo.LOCK_FILE.read_text(encoding="utf-8"))["commit"]
         for name, ours in EVERY.items():
             with self.subTest(profile=name):
-                self.assertEqual(ours["entry_max_bytes"], staged)
-                self.assertEqual(ours["launch_store_bytes"], int(sizes[0]) * 1024 * 1024)
+                used = project.profile_record(name, MUN_OS)
+                self.assertEqual((used["entry_max_bytes"], used["launch_store_bytes"]), theirs)
+                if osrepo._git(MUN_OS, "rev-parse", "HEAD") == pinned:
+                    self.assertEqual((ours["entry_max_bytes"], ours["launch_store_bytes"]), theirs)
 
     def test_no_module_of_mdk_names_a_profile(self):
         # Outside documentation strings: a name there is an example to read.

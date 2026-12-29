@@ -49,7 +49,7 @@ import tempfile
 from pathlib import Path
 from typing import Any, Dict, Optional, Set
 
-from . import frontdisplay, osrepo
+from . import frontdisplay, osbounds, osrepo
 from .errors import MdkError
 
 FILE_NAME = "mun-project.toml"
@@ -68,7 +68,10 @@ def profile_record(name: str, mun_os: Optional[Path] = None) -> Dict[str, Any]:
     where that MUN OS's list of the profile's packages (the record's
     `source`) names the package, so what a later MUN OS added is not taken
     as promised by an earlier one. A record that names no list (the C
-    library's profile, a beta one) is the same with or without it."""
+    library's profile) keeps its libraries with or without it, and so does a
+    beta one with a MUN OS that does not have the profile yet, and so no
+    list of it. The largest entry and the launch store are that MUN OS's
+    too, wherever it states them (osbounds.py)."""
     records = osrepo.DEVKIT_ROOT / "contracts" / "profiles"
     stages = {path.stem: json.loads(path.read_text(encoding="utf-8"))["stage"] for path in sorted(records.glob("*.json"))}
     # One of the records by its name, and nothing else: a name is never a
@@ -78,13 +81,15 @@ def profile_record(name: str, mun_os: Optional[Path] = None) -> Dict[str, Any]:
         trying = [known for known, stage in stages.items() if stage != "accepted"]
         raise MdkError("E-PROFILE", f"mdk has no record of the runtime profile {name!r}.",
                        "Profiles a console implements today: " + ", ".join(accepted) + "."
-                       + (f"\nIn beta, for trying a build early, on no console yet: {', '.join(trying)}." if trying else ""))
+                       + (f"\nIn beta, for trying a build early, on no released console yet: {', '.join(trying)}." if trying else ""))
     path = records / f"{name}.json"
     record: Dict[str, Any] = json.loads(path.read_text(encoding="utf-8"))
-    if mun_os is not None and record["source"]:
+    if mun_os is not None and record["source"] and (record["stage"] == "accepted" or (mun_os / record["source"]).exists()):
         listed = packages_listed(mun_os, record["source"])
         record["libraries"] = {library: package for library, package in record["libraries"].items() if package in listed}
         record["packages"] = [package for package in record["packages"] if package in listed]
+    if mun_os is not None:
+        record.update(osbounds.stated(mun_os))
     return record
 
 

@@ -58,14 +58,14 @@ console* is what nothing here can show.
 | Contract | The same | In part | Needs a console |
 | --- | --- | --- | --- |
 | The package `NAME.mun`: its format and validation | All of it: MUN OS's tool makes it, reads it back and judges it | — | — |
-| Identity, edition and version | The ID, the version's rule and the edition, which is the one a console gives | The simulator keeps saves by ID, a console's library by edition | — |
+| Identity, edition and version | The ID, the version's rule and the edition, which is the one a console gives. The simulator keeps saves and caches by edition, as a console's library does | An official title's one save for all its editions only when asked for (`--as-official`) | — |
 | Size and content bounds | The automatic size, the content's depth, entries and paths | A session does not refuse a write to the content | — |
 | Saves through the session | The request, its bounds, the answers and their codes, the file written | A slow, full or missing card only when asked for (`--save-delay`, `--fail`). `--fail save_timeout` answers at once and always leaves the save on the card; a console answers after 20 s, and the save may be there or not | A power cut, storage taken out |
 | Directory saves | The declaration, which files are taken or left out and why, the size, the restore | One capture, at the end; a console also takes them during play | The same |
 | A damaged save | The previous copy is given back, or none, as on a console | — | — |
 | Memory, tasks and storage | The entry's size and what it leaves of the launch store | — | The bounds applied: [limits](limits.md) |
-| The session's variables | Every name and value that is the game's to read, and the refusal to set one | `PATH`, `XDG_RUNTIME_DIR` and the simulator's own are added; `LANG` and the console's settings for SDL and OpenAL are not set | — |
-| How a session ends | SIGTERM, 3 s, SIGKILL, for every process of the game (Linux); the game's own status | A deadline for the first picture is not applied | The system button, storage taken out while playing |
+| The session's variables | Every name and value that is the game's to read, and the refusal to set one | `PATH`, `XDG_RUNTIME_DIR` and the simulator's own are added; `LANG` is set only with `--language`, and the console's settings for SDL and OpenAL only with `--console-env`, which needs the devices they name. What `--lab-env` sets is no console's, and the record says so | — |
+| How a session ends | SIGTERM, 3 s, SIGKILL, for every process of the game (Linux); the game's own status | The 120 s for the first picture are not applied to a game of these profiles: the simulator has no display card to tell it from | The system button, storage taken out while playing |
 | The game's own menu | Its rule, the order, `MUN_MENU_ENTRY` | — | How the options look |
 | MUN Shape | The console's own checker, and the files byte for byte | — | How it looks and moves |
 | The front display, `mun-display/1` | Every message taken or dropped, every answer, the picture's levels, its expiry | `asleep` lasts the whole session, so waking is not simulated; the count of pictures "that can have been shown" is a ceiling: a console shows that many, or a few less | A picture on the panel, its brightness, its care, its sleep |
@@ -75,6 +75,11 @@ console* is what nothing here can show.
 Not supported by v0.1.0-dev.6, and so by no package: a display server and
 Vulkan (`linux-arm64-wayland-v0`, the devkit's beta), and telling a game
 the console's language (`MUN_LANGUAGE`), which belongs to a later MUN OS.
+The simulator runs a game of that beta all the same, and with a MUN OS that
+has a compositor of its own it tells the first picture by that MUN OS's
+module. With v0.1.0-dev.6 the builds of such a game have no edition: they
+share one save and one cache, by the ID, and `--fresh` gives up that save
+([more](../README.md#the-simulator)).
 
 ## What a console has shown
 
@@ -132,10 +137,10 @@ pictures look right on the panel itself is for a console to show.
 | Godot 4.7.2 | beta | no |
 | A display server and Vulkan 1.3 (`linux-arm64-wayland-v0`) | beta | no |
 
-Godot 4 and Vulkan stay in beta, and no package is made for them, until
-MUN OS has an accepted runtime profile that gives a game a display server:
-the beta profile is the devkit's own early reading of one. A picture drawn
-by a software Vulkan device in the simulator says nothing about a console.
+Godot 4 and Vulkan stay in beta, and no package is made for them, until a
+released MUN OS has the runtime profile that gives a game a display server:
+what the beta profile promises may change until then. A picture drawn by a
+software Vulkan device in the simulator says nothing about a console's GPU.
 
 Godot 3 has drawn, saved and restored on a console, in the build and
 with the versions [above](#what-a-console-has-shown). The build

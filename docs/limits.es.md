@@ -6,9 +6,22 @@ Lo que MUN OS limita a un juego, y dónde te avisa el devkit de cada límite
 antes de que lo haga una consola. Todas las cifras las fija MUN OS, y su
 [página de ejecución](https://github.com/Play-MUN/mun-os/blob/v0.1.0-dev.6/docs/runtime.md)
 («Bounds and their reasons») es la referencia: da la razón de cada límite
-y dónde se fija. El devkit guarda en `contracts/profiles/` las cifras que
-necesita una comprobación, y sus pruebas las comparan con el MUN OS contra
-el que se prueba.
+y dónde se fija. Las cifras de esta página son las de v0.1.0-dev.6.
+
+El ejecutable más grande y el almacén de arranque se leen del MUN OS en
+uso, el que `mdk` nombra al empezar, para que una revisión con otras cifras
+se compruebe con las suyas: lo que admite `mdk check` depende de esa
+revisión y nunca del ordenador ni de la memoria que tenga libre. El devkit
+guarda en `contracts/profiles/` las demás cifras que necesita una
+comprobación, y sus pruebas las comparan con el MUN OS contra el que se
+prueba.
+
+Esas dos se leen juntas, del texto de los archivos que las fijan, y no se
+ejecuta nada de MUN OS. Una revisión que declara una sin la otra, que fija
+una más de una vez o que no deja sitio en el almacén junto a su ejecutable
+más grande se rechaza (`E-OS-TOOLS`). Una copia de MUN OS que no trae
+ninguno de los dos archivos se comprueba con las cifras propias del devkit,
+las de v0.1.0-dev.6.
 
 `mdk check` termina con lo que la consola permite al perfil del juego y lo
 que el proyecto ocupa de ello:
@@ -22,7 +35,7 @@ limits   entry 0.07 of 64 MiB; launch store 128 MiB: 127.93 MiB left once the en
 
 | Límite | Cifra | Quién lo dice | Cuándo |
 | --- | --- | --- | --- |
-| El ejecutable de entrada | 64 MiB, un ELF AArch64 | `mdk check` (`E-SIZE`, `E-ARCH`, `E-NOT-ELF`) | antes de empaquetar |
+| El ejecutable de entrada | 64 MiB, al byte, un ELF AArch64 | `mdk check` (`E-SIZE`, `E-ARCH`, `E-NOT-ELF`) | antes de empaquetar |
 | El manifiesto, la carátula | 64 KiB; 1 MiB y 1.024 píxeles de lado | el validador de MUN OS, a través de `mdk check` y `mdk pack` (`E-CARD-INVALID`) | antes de empaquetar |
 | El árbol del contenido | 64 niveles, 65.536 entradas, 16 MiB de rutas | `mdk check` (`E-CONTENT-BOUNDS`), con un MUN OS que los declare | antes de empaquetar |
 | El nombre del paquete | los nombres que una consola lista | `mdk check` (`E-PACKAGE-NAME`) | antes de empaquetar |
@@ -54,8 +67,10 @@ ejecuta y no pone nada grande: los datos de solo lectura van en el
 contenido, que se lee del paquete y no ocupa nada de ese sitio.
 
 El simulador anota cuándo el juego dice que está listo (`ready`). Es la
-palabra del propio juego, no la primera imagen que espera una consola, y
-el simulador nunca termina una sesión por no mostrar ninguna.
+palabra del propio juego, no la primera imagen que espera una consola. El
+simulador aplica los 120 s solo donde el MUN OS en uso trae lo que permite
+saber ahí la primera imagen: un perfil con servidor gráfico, que ningún MUN
+OS publicado tiene todavía ([más](../README.es.md#el-simulador)).
 
 *Provisional* es el término de MUN OS: una cifra de laboratorio, que se
 fija midiendo en la consola antes de que una versión diga otra cosa. No

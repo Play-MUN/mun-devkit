@@ -26,10 +26,10 @@ from unittest import mock
 
 from godot3 import fingerprint
 from pictures import pixel, read_png
-from support import (HAS_MENU, LANGUAGE_KEPT, MUN_OS, ROOT, isolate_git, language_probe, language_wanted, needs,
+from support import (HAS_MENU, LANGUAGE_KEPT, MUN_OS, ROOT, isolate_git, kept_in, language_probe, language_wanted, needs,
                      refused_for_its_menu)
 
-from mdk import checks, container, new, sim
+from mdk import checks, container, new, presentation, sim
 from mdk.errors import MdkError
 
 VERSION = "4.7.2-stable"
@@ -73,7 +73,7 @@ class GodotProbe(unittest.TestCase):
         (self.project / "mun-project.toml").write_text(PROJECT)
         (self.project / "run.sh").write_text(RUN)
         (self.project / "run.sh").chmod(0o755)
-        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+        self.save, self.cache = kept_in(self.project)
 
     def session(self, script, *options):
         command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
@@ -283,6 +283,71 @@ class ReproduciblePack(unittest.TestCase):
         self.assertEqual((len(first), hashlib.sha256(first).hexdigest()),
                          (len(second), hashlib.sha256(second).hexdigest()))
 
+    def test_an_incomplete_listing_cannot_replace_an_earlier_pack(self):
+        game = self.holder / "game"
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", game, ignore=shutil.ignore_patterns(".godot"))
+        (game / "data").mkdir()
+        (game / "data" / "one.txt").write_text("one\n", encoding="utf-8")
+        preset = game / "export_presets.cfg"
+        preset.write_text(preset.read_text(encoding="utf-8").replace('include_filter=""', 'include_filter="data/*"'),
+                          encoding="utf-8")
+        # Each step that puts the files in order fails on its own, and only there: not while the project is
+        # checked or its models are looked for.
+        steps = (("the list of folders", "find", '[ "$1" = . ]'),
+                 ("the order of the folders", "sort", 'grep -azqx "\\./data" "$input"'),
+                 ("the list of a folder's files", "find", '[ "$1" = ./data ]'),
+                 ("the order of a folder's files", "sort", 'grep -azq "^\\./data/" "$input"'),
+                 ("the links to them", "ln", '[ "$1" = ./data/one.txt ]'))
+        previous = self.holder / "game.pck"
+        for step, name, condition in steps:
+            with self.subTest(step=step):
+                tool = self.holder / name
+                read, feed = ('input=$(mktemp)\ncat > "$input"\n', ' < "$input"') if name == "sort" else ("", "")
+                tool.write_text(f'#!/bin/sh\n{read}if {condition}; then echo listing-failed >&2; exit 1; fi\n'
+                                f'exec /usr/bin/{name} "$@"{feed}\n', encoding="utf-8")
+                tool.chmod(0o755)
+                previous.write_bytes(b"earlier pack")
+                done = container.run(["sh", "-c", 'PATH="/work:$PATH" sh /opt/mun-devkit/engines/godot/template/'
+                                      'export-pack.sh game game.pck'], self.holder, MUN_OS, capture=True)
+                tool.unlink()
+                self.assertIn("listing-failed", done.stdout + done.stderr)
+                self.assertNotEqual(done.returncode, 0)
+                self.assertEqual(previous.read_bytes(), b"earlier pack")
+                self.assertFalse(list(self.holder.glob(".export-pack.*")))
+
+    def test_a_preset_s_filters_give_the_same_pack_whatever_order_a_folder_lists_its_files_in(self):
+        # The editor applies them in the order the system lists each folder. The two copies are made in the
+        # environment, one with its files made in the order of their names and the other in the opposite one:
+        # a file system that lists them as they were made gives the editor two orders. ext4 gives it one, its own.
+        game = self.holder / "filtered" / "game"
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", game, ignore=shutil.ignore_patterns(".godot"))
+        # The editor fills the place of a file it leaves out with the last of its list: as many files left out
+        # as put in, taken in opposite orders, would end in the same places.
+        for folder, name, letters, text in (("data", "note-{}.txt", "abc", "a note\n"),
+                                            ("drafts", "draft-{}.gd", "abcdef", "extends Node\n")):
+            (game / folder).mkdir()
+            for letter in letters:
+                (game / folder / name.format(letter)).write_text(text, encoding="utf-8")
+        presets = (game / "export_presets.cfg").read_text(encoding="utf-8")
+        filtered = presets.replace('include_filter=""', 'include_filter="data/*.txt"')
+        filtered = filtered.replace('exclude_filter=""', 'exclude_filter="drafts/*"')
+        self.assertEqual((filtered.count("data/*.txt"), filtered.count("drafts/*")), (1, 1), presets)
+        (game / "export_presets.cfg").write_text(filtered, encoding="utf-8")
+        packs = []
+        for name, order in (("forward", ""), ("backward", "-r")):
+            done = container.run(["sh", "-euc", """
+                made=$(mktemp -d)
+                cd game
+                find . -type d | LC_ALL=C sort | (cd "$made" && xargs mkdir -p)
+                find . -type f | LC_ALL=C sort $2 | while read -r file; do cp "$file" "$made/$file"; done
+                sh /opt/mun-devkit/engines/godot/template/export-pack.sh "$made" "/work/$1.pck"
+                """, "sh", name, order], game.parent, MUN_OS, capture=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            packs.append((game.parent / f"{name}.pck").read_bytes())
+        for pack in packs:                              # the filters were applied
+            self.assertEqual((b"data/note-c.txt" in pack, b"drafts/draft-" in pack), (True, False))
+        self.assertEqual(*((len(pack), hashlib.sha256(pack).hexdigest()) for pack in packs))
+
 
 MUN_BUILD = ROOT / ".local" / "godot" / VERSION / "mun" / "mun-godot4"
 CARD_PROJECT = """[project]
@@ -346,7 +411,7 @@ class GodotCard(unittest.TestCase):
 
     def setUp(self):
         isolate_git(self)
-        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+        self.save, self.cache = kept_in(self.project)
         shutil.rmtree(self.save, True)
 
     def session(self, script, *options):
@@ -544,7 +609,7 @@ class GodotWayland(unittest.TestCase):
 
     def setUp(self):
         isolate_git(self)
-        self.save = self.project / "build" / "sim-card" / "saves" / "mun.hellogodot"
+        self.save, self.cache = kept_in(self.project)
 
     def session(self, script, *options):
         command = [sys.executable, str(ROOT / "mdk"), "sim", "--project", str(self.project), "--container", "--json",
@@ -562,7 +627,7 @@ class GodotWayland(unittest.TestCase):
 
     def test_it_draws_through_the_session_s_display_server_and_is_shown(self):
         record, log = self.session("up up idle:20 ready idle:100000", "--fresh", "--stop-when", "ready",
-                                   "--screenshot", "build/screen.png")
+                                   "--screenshot", "build/screen.png", "--libraries")
         said = re.search(r"Vulkan (\d+)\.(\d+)\.\d+ - Forward Mobile - Using Device #0: (.+)", log)
         self.assertIsNotNone(said, log)
         self.assertGreaterEqual((int(said.group(1)), int(said.group(2))), (1, 3))
@@ -575,6 +640,17 @@ class GodotWayland(unittest.TestCase):
         self.assertEqual(pixel(rows, 960, 5), (227, 154, 99))           # the accent bar, #E39A63
         self.assertEqual(pixel(rows, 10, 500), (22, 32, 43))            # the background, #16202B
         self.assertGreater(len({pixel(rows, x, y) for y in range(0, height, 37) for x in range(0, width, 41)}), 2)
+        # Its first picture is told where the MUN OS in use has the module that tells one, and only there.
+        self.assertEqual(record["first_image"]["seen"], (MUN_OS / presentation.SOURCES).is_dir(), record["first_image"])
+        # What it loads is the profile's, the simulator's software driver told apart, but for the system's
+        # font finder, which the engine opens where there is one and does without elsewhere, and what that
+        # library brings with it (Debian's libfontconfig1 needs libfreetype6, and that the other three).
+        account = record["libraries"]
+        self.assertTrue(account["judged"], account)
+        self.assertIn("libvulkan.so.1", account["loaded"])
+        self.assertLessEqual({found["package"] for found in account["outside_profile"]},
+                             {"libfontconfig1", "libfreetype6", "libbrotli1", "libbz2-1.0", "libpng16-16t64"})
+        self.assertEqual(account["unplaced"], [])
         # Stopped while drawing under the display server: the engine's own quit, in time.
         self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))
         self.assertEqual((record["stop"]["requested"], record["stop"]["reason"], record["stop"]["killed"]),
@@ -602,9 +678,36 @@ class GodotWayland(unittest.TestCase):
             command, capture_output=True, text=True, timeout=900)
         record = json.loads(done.stdout)
         self.assertTrue(record["display"]["lost"])
-        self.assertEqual(record["display"]["loss"], {"requested": True, "triggered": True})
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "ready", "triggered": True})
         # What the engine does without its display is its own (it may end by a signal): never a success.
         self.assertEqual(done.returncode, 3 if record["result"] != "exited" or record["stop"].get("killed") else 4)
+        self.assertEqual(record["console_reason"], "display_lost")
+
+    def test_its_display_lost_while_it_loads_ends_it_by_itself_and_the_save_stays(self):
+        self.session("up up save wait quit", "--fresh")
+        held = (self.save / "save.json").read_bytes()
+        record, _ = self.session("up idle:100000", "--lose-display", "start")
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "start", "triggered": True})
+        self.assertFalse(record["first_image"]["seen"])
+        # The signal is the engine's own (README.md, "Telling the ends apart"); the reason is the console's.
+        self.assertEqual((record["result"], record["signal"], record["console_reason"]),
+                         ("crashed", "SIGSEGV", "display_lost"))
+        self.assertFalse(record["stop"]["requested"])
+        self.assertEqual((self.save / "save.json").read_bytes(), held)
+        record, log = self.session("idle:5 quit")
+        self.assertIn("restore: ok (count 2, saves 1)", log)
+
+    def test_what_it_printed_is_not_lost_when_it_is_killed(self):
+        """`application/run/flush_stdout_on_print`: the engine otherwise keeps
+        what a game prints until it ends, and a kill leaves nothing of it."""
+        run = ("cd /tmp; MUN_SIM_READY_FILE=/tmp/ready MUN_HELLO_SCRIPT='ready idle:100000' /work/build/mun-godot4"
+               " --headless --main-pack /work/build/content/game.pck > said 2>&1 & game=$!; looks=0;"
+               " until [ -e /tmp/ready ] || [ $looks -ge 600 ]; do sleep 0.1; looks=$((looks + 1)); done;"
+               " kill -KILL $game; wait $game; echo \"ended $?\"; cat /tmp/said")
+        done = container.run(["sh", "-c", run], self.project, MUN_OS, capture=True)
+        self.assertIn("ended 137", done.stdout)                     # 128 + SIGKILL, once it had said it was ready
+        self.assertIn("hello-mun-godot: not in a MUN session", done.stdout)
+        self.assertIn("hello-mun-godot: restore:", done.stdout)
 
     def test_a_loss_asked_for_that_it_quits_before_fails_the_run_and_the_same_quit_alone_does_not(self):
         # The game quits by itself before it says it is ready: nothing was taken from it.
@@ -618,7 +721,7 @@ class GodotWayland(unittest.TestCase):
                 self.assertEqual((record["result"], record["exit_code"]), ("exited", 0))  # the game's own, kept
                 self.assertEqual((record["stop"]["requested"], record["display"]["lost"]), (False, False))
                 self.assertEqual(record["display"].get("loss"),
-                                 {"requested": True, "triggered": False} if options else None)
+                                 {"requested": True, "when": "ready", "triggered": False} if options else None)
                 self.assertEqual(done.returncode, status)
 
     def test_it_saves_and_restores_while_it_draws(self):
@@ -643,7 +746,7 @@ class GodotWayland(unittest.TestCase):
                 for path in files}
 
     def test_the_shaders_it_compiles_are_kept_in_the_game_s_cache_and_loaded_at_the_next_start(self):
-        cache = self.project / "build" / "sim-cache" / "mun.hellogodot"     # the simulator's, for this card
+        cache = self.cache
         shutil.rmtree(cache, ignore_errors=True)
         script = ("up up idle:20 ready idle:100000", "--stop-when", "ready")
         record, log = self.session(*script)

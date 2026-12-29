@@ -18,7 +18,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools" / "mdk"))
 
 import gitenv  # these two after the path above, on purpose
-from mdk import osrepo, sim
+from mdk import edition, osrepo, project, sim
 
 # How long a test waits for something that must happen before it gives up
 # and fails. It bounds a failure and never decides a result: no test passes
@@ -130,6 +130,16 @@ class Scratch(unittest.TestCase):
         gate = sim.SaveGate(self.scratch / "save.sock", card or self.card(), "stest", **options)
         self.addCleanup(gate.close)
         return gate
+
+
+def kept_in(directory: Path) -> "tuple[Path, Path]":
+    """The folders `mdk sim` keeps the save and the cache of a project in,
+    for its build as it is now: by its edition, or by its ID alone where the
+    MUN OS in use tells none. That the edition mdk reads is the one of the
+    package is what tests/test_edition.py shows."""
+    found = project.load(directory, MUN_OS)
+    name = edition.of_build(found, MUN_OS).folder(found.card["id"])
+    return found.output / "sim-card" / "saves" / name, found.output / "sim-cache" / name
 
 
 def ask(path, data: bytes, timeout: float = PATIENCE, half_close: bool = False):

@@ -12,7 +12,10 @@ Each library loaded is then placed. The profile's record names the packages
 a console has for it; a console also has whatever those packages need to be
 installed. A library from one of those packages is promised. One from any
 other package was found only because the SDK environment has more in it
-than a console does: on a console the game would not find it.
+than a console does: on a console the game would not find it. One kind of
+those is no fault of the game's: the software graphics driver the simulator
+runs it with (the record's `simulator_packages`), in whose place a console
+has its own. It is counted apart, and neither promised nor warned about.
 
 The loader's report and the package database are glibc's and Debian's, so
 this works where a session runs in the SDK environment (`--container`, or a
@@ -108,7 +111,8 @@ def judge(paths: List[str], profile: Dict[str, Any]) -> Dict[str, Any]:
     lists those whose owning package could not be verified (none owns them,
     the loader named them by a relative path, or the database could not be
     asked): they are not known to be promised, and not known to be missing
-    either."""
+    either; and `simulator` lists those only the simulator's own graphics
+    driver brings (`simulator_packages`), which a console replaces."""
     names = [Path(path).name for path in paths]
     if not paths:
         # The loader said nothing: a static program, or no report was written.
@@ -117,14 +121,17 @@ def judge(paths: List[str], profile: Dict[str, Any]) -> Dict[str, Any]:
     promised = promised_packages(roots)
     if promised is None:
         return {"loaded": names, "judged": False, "reason": "no package database answered here"}
-    outside, unplaced = [], []
+    drivers = (promised_packages(list(profile["simulator_packages"])) or set()) - promised
+    outside, unplaced, simulator = [], [], []
     for path in paths:
         package = package_of(path)
         if package is None:
             unplaced.append(Path(path).name)
+        elif package in drivers:
+            simulator.append({"library": Path(path).name, "package": package})
         elif package not in promised:
             outside.append({"library": Path(path).name, "package": package})
-    return {"loaded": names, "judged": True, "outside_profile": outside, "unplaced": unplaced}
+    return {"loaded": names, "judged": True, "outside_profile": outside, "unplaced": unplaced, "simulator": simulator}
 
 
 def describe(account: Dict[str, Any], profile: str) -> List[str]:
@@ -144,6 +151,12 @@ def describe(account: Dict[str, Any], profile: str) -> List[str]:
             f"    W-LIB-UNPLACED {name}: mdk could not verify the package that owns it, and cannot say "
             "whether a console has it"
         )
+    drivers = len(account["simulator"])
+    if drivers:
+        lines.append(
+            f"    {drivers} came with the simulator's own graphics driver, in whose place a console has its own: "
+            f"{profile} promises none of them"
+        )
     if not account["outside_profile"] and not account["unplaced"]:
-        lines.append(f"    all of them are among what {profile} promises")
+        lines.append(f"    {'all the others' if drivers else 'all of them'} are among what {profile} promises")
     return lines

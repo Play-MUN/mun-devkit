@@ -6,11 +6,13 @@ docs/saves.md): what a request must be, what each refusal says, what the
 card holds afterwards, and what a session is handed back."""
 
 import errno
+import functools
 import importlib
 import itertools
 import json
 import os
 import re
+import shutil
 import subprocess  # nosec B404: runs mdk as a developer would
 import sys
 import threading
@@ -20,7 +22,7 @@ from unittest import mock
 
 from support import MUN_OS, PATIENCE, ROOT, SAVES, Scratch, ask, attended, connect, console_frames, save_line
 
-from mdk import new, sim
+from mdk import edition, new, project, savegate, sim
 from mdk.errors import MdkError
 
 
@@ -34,7 +36,7 @@ class SessionOptions(Scratch):
         card = self.card()
         old = sim.run_session(probe, card, profile, self.scratch, "1280x720", {"PROBE": "yes"},
                               False, None, PATIENCE, root=self.scratch)
-        launch = sim.Launch(probe, profile, content=self.scratch, display="1280x720",
+        launch = sim.Launch(probe, profile, content=self.scratch, display=sim.Display("1280x720"),
                             extra_env={"PROBE": "yes"}, root=self.scratch)
         new = sim.simulate(card, launch, sim.StopPolicy(timeout=PATIENCE))
         for result in (old, new):
@@ -54,17 +56,28 @@ class FreshCard(Scratch):
         super().setUp()
         self.project = new.create("star-well", self.scratch / "star-well", None, None, MUN_OS)
         self.entry = self.project / "build" / "star-well"
-        self.entry.parent.mkdir()
-        self.entry.write_text(f"#!{sys.executable}\n{self.GAME}")
-        self.entry.chmod(0o755)
+        (self.entry.parent / "content").mkdir(parents=True)
         self.card_folder = self.project / "build" / "sim-card"
-        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        self.built(f"#!{sys.executable}\n{self.GAME}".encode())
+
+    def built(self, game):
+        """Make `game` the project's build, and the card one that holds a
+        save of it with its previous copy, and nothing else."""
+        self.entry.write_bytes(game)
+        self.entry.chmod(0o755)
+        shutil.rmtree(self.card_folder, ignore_errors=True)
+        card = self.its_card()
         gate = sim.SaveGate(self.scratch / "save.sock", card, "searlier")
         for count in (2, 3):
             self.assertTrue(ask(gate.path, save_line({"count": count}))["ok"])
         gate.close()
         self.held = self.holds()
-        self.assertEqual(sorted(Path(name).name for name in self.held), ["save.json", "save.json.prev"])
+        self.assertEqual(sorted(self.held), [f"saves/{card.directory.name}/{name}" for name in ("save.json", "save.json.prev")])
+
+    def its_card(self):
+        """The simulated card as `mdk sim` has it for the build as it is now."""
+        build = edition.of_build(project.load(self.project, MUN_OS), MUN_OS)
+        return sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES, edition=build)
 
     def holds(self):
         return {str(path.relative_to(self.card_folder)): path.read_bytes()
@@ -90,7 +103,7 @@ class FreshCard(Scratch):
                     self.assertIn(code, errors)
                     self.assertEqual(self.holds(), self.held)
                     self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()),
-                                     ["sim-card", "star-well"])
+                                     ["content", "sim-card", "star-well"])
 
     def of_the_session(self):
         """The variables a console sets for a game, as MUN OS's own page lists them."""
@@ -108,7 +121,7 @@ class FreshCard(Scratch):
         with --env, each ends the run before the save is touched (--fresh
         would have given it up) and before any game starts."""
         started = self.scratch / "started"
-        self.entry.write_text(f"#!{sys.executable}\nopen({str(started)!r}, 'w').close()\n")
+        self.built(f"#!{sys.executable}\nopen({str(started)!r}, 'w').close()\n".encode())
         # MUN_LANGUAGE, LANG and LANGUAGE: the console's language, told by MUN OS only after this devkit's pin.
         for name in sorted(self.of_the_session() | {"MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", "LANG", "LANGUAGE",
                                                     sim.READY_VARIABLE}):
@@ -121,7 +134,7 @@ class FreshCard(Scratch):
                     self.assertIn(name, errors)
                     self.assertFalse(started.exists())
                     self.assertEqual(self.holds(), self.held)
-        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        card = self.its_card()
         for name in ("HOME", "MUN_MENU_ENTRY", "MUN_DISPLAY_SOCKET", "MUN_LANGUAGE", "LANG"):   # asked of the simulator directly
             launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch, extra_env={name: "x"})
             with self.subTest(direct=name), self.assertRaises(MdkError) as failed:
@@ -137,8 +150,8 @@ class FreshCard(Scratch):
         told = self.scratch / "told"
         own = {"MUN_HELLO_SCRIPT": "up quit", "MUN_HELLO_HEADLESS": "1", "MUN_CARD_IDS": "two", "HOMEWORK": "",
                "SDL_VIDEODRIVER": "offscreen"}
-        self.entry.write_text(f"#!{sys.executable}\nimport json, os\n"
-                              f"json.dump(dict(os.environ), open({str(told)!r}, 'w'))\n")
+        self.built(f"#!{sys.executable}\nimport json, os\n"
+                   f"json.dump(dict(os.environ), open({str(told)!r}, 'w'))\n".encode())
         status, record, errors = self.sim(*(part for name, value in own.items() for part in ("--env", f"{name}={value}")))
         self.assertEqual((status, record["result"]), (0, "exited"), errors)
         seen = json.loads(told.read_text())
@@ -156,19 +169,19 @@ class FreshCard(Scratch):
         self.assertEqual(self.holds(), self.held)
 
     def test_a_game_that_cannot_be_started_keeps_the_save(self):
-        self.entry.write_bytes(b"\x00not a program this computer runs\n")
+        self.built(b"\x00not a program this computer runs\n")
         status, record, errors = self.sim("--fresh")
         self.assertEqual((status, record), (1, None))
         self.assertIn("E-HOST-ARCH", errors)
         self.assertEqual(self.holds(), self.held)
-        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["sim-card", "star-well"])
+        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["content", "sim-card", "star-well"])
 
     def test_a_save_that_cannot_be_set_aside_is_an_error_of_mdk_and_stays(self):
-        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        card = self.its_card()
         rename = os.rename
 
         def refuses_the_card(source, target, *rest, **named):
-            if Path(source) == self.card_folder:
+            if Path(source) == card.directory:
                 raise PermissionError(errno.EACCES, os.strerror(errno.EACCES))
             return rename(source, target, *rest, **named)
 
@@ -207,7 +220,7 @@ class FreshCard(Scratch):
         """A refusal by the system (no permission here) names its cause and
         asks for a folder where a socket may be made: a shorter path would
         change nothing. The save stays as it was."""
-        card = sim.SimCard(self.card_folder, "game.starwell", "0.1.0", SAVES)
+        card = self.its_card()
         launch = sim.Launch(self.entry, "linux-arm64-gl-v0", root=self.scratch)
         refused = PermissionError(errno.EPERM, os.strerror(errno.EPERM))
         with mock.patch.object(sim, "SaveGate", side_effect=refused), self.assertRaises(MdkError) as failed:
@@ -222,10 +235,11 @@ class FreshCard(Scratch):
         status, record, _ = self.sim("--fresh")
         self.assertEqual((status, record["restore"]), (0, {"present": False}))
         self.assertEqual(self.holds(), {})
-        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["star-well"])
+        # The save is gone whole, with its previous copy, and nothing is left set aside.
+        self.assertEqual(sorted(path.name for path in self.card_folder.parent.iterdir()), ["content", "sim-card", "star-well"])
 
     def test_a_game_that_fails_after_starting_fresh_has_still_started_fresh(self):
-        self.entry.write_text(f"#!{sys.executable}\nimport sys\nsys.exit(7)\n")
+        self.built(f"#!{sys.executable}\nimport sys\nsys.exit(7)\n".encode())
         status, record, _ = self.sim("--fresh")
         self.assertEqual((status, record["result"], record["restore"]), (3, "failed", {"present": False}))
         self.assertEqual(self.holds(), {})
@@ -313,12 +327,13 @@ class Sound(Scratch):
         for cards in (self.scratch / "none", self.scratch / "cards"):
             self.assertEqual(self.also(cards, console_env=True)[0], named)
 
-    def test_a_session_with_a_display_server_has_that_server_s_folder(self):
+    def test_a_session_with_a_display_server_has_its_home_for_a_runtime_folder(self):
+        # As a console gives it: the server's own folder is never the game's.
         class Server:
             runtime = self.scratch / "the server's"
 
             def environment(self):
-                return {"XDG_RUNTIME_DIR": str(self.runtime), "WAYLAND_DISPLAY": "wayland-0"}
+                return {"WAYLAND_DISPLAY": str(self.runtime / "wayland-0")}
 
             def alive(self):
                 return True
@@ -328,14 +343,16 @@ class Sound(Scratch):
 
         Server.runtime.mkdir(mode=0o700)
         probe = self.scratch / "probe"
-        probe.write_text(self.ALSO)
+        probe.write_text(self.ALSO + 'printf "%s\\n%s\\n" "$HOME" "$WAYLAND_DISPLAY" >> "$TOLD"\n')
         told = self.scratch / "told"
         with mock.patch.object(sim, "SOUND_CARDS", self.scratch / "none"), \
                 mock.patch.object(sim.display_server, "start", return_value=Server()):
             record = sim.simulate(self.card(), sim.Launch(probe, "linux-arm64-wayland-v0", extra_env={"TOLD": str(told)},
                                                           root=self.scratch), sim.StopPolicy(timeout=PATIENCE))
         self.assertEqual((record["result"], record["sound"]["device"]), ("exited", "silent"))
-        self.assertEqual(told.read_text().splitlines()[1], str(Server.runtime))
+        _, runtime, mode, home, server = told.read_text().splitlines()
+        self.assertEqual((runtime, mode), (home, "drwx------"))
+        self.assertEqual(server, str(Server.runtime / "wayland-0"))
 
 
 class SaveRequests(Scratch):
@@ -532,10 +549,19 @@ class SaveRequests(Scratch):
         game.write_text("#!/bin/sh\nexit 0\n")
         reading = threading.Event()
         self.addCleanup(reading.set)
+        given, join = [], threading.Thread.join
+
+        def joined(thread, timeout=None):
+            if thread.name == "save-gate":
+                given.append(timeout)
+            return join(thread, timeout)
+
         with mock.patch.object(sim.SaveGate, "_serve", lambda gate: reading.wait()), \
-                mock.patch.object(sim, "SAVE_SERVICE_BOUND", 0.0):
+                mock.patch.object(threading.Thread, "join", joined), \
+                mock.patch.object(savegate, "SAVE_SERVICE_BOUND", 0.0):
             record = sim.simulate(self.card(), sim.Launch(game, "linux-arm64-v0", root=self.scratch),
                                   sim.StopPolicy(timeout=PATIENCE), log=lambda line: None)
+        self.assertEqual(given, [0.0])              # the bound of this test, and not the simulator's own two seconds
         self.assertEqual((record["result"], record["save_service"]), ("exited", {"stopped": False}))
         self.assertEqual(sim.status(record), 4)
         self.assertEqual(sim.status({**record, "result": "failed", "exit_code": 1}), 3)
@@ -737,7 +763,7 @@ class Restore(Scratch):
     def test_every_pair_of_saves_is_offered_as_the_console_s_card_service_does(self):
         """What a session is handed for each pair of a current save and a
         previous copy, by MUN OS's card service and by the simulator: the
-        same outcome and the same bytes."""
+        same outcome and the same file for the game, or none."""
         service = MUN_OS / "services" / "mun-cardd"
         if not (service / "card_saves.py").is_file():
             return self.assertTrue((service / "cardd.py").is_file())    # v0.1.0-dev.5: one file, with no such part of its own
@@ -766,9 +792,13 @@ class Restore(Scratch):
                 (path.parent / what).write_bytes(good)
                 path.symlink_to(what)
 
-        def said(outcome, data):
+        def handed(give, side):
+            """What `give` says of the save, and the file it leaves in the game's folder."""
+            target = self.scratch / f"{side}-{number}" / "save.json"
+            target.parent.mkdir()
+            outcome = give(target)
             error = outcome.get("error")
-            return {**outcome, "error": error and error["code"]}, data
+            return {**outcome, "error": error and error["code"]}, target.read_bytes() if target.is_file() else None
 
         seen = set()
         for number, (current, previous) in enumerate(itertools.product(kinds, repeat=2)):
@@ -778,8 +808,10 @@ class Restore(Scratch):
                 put(card.directory / "save.json", current)
                 put(card.directory / "save.json.prev", previous)
                 # The simulator keeps the game's generation apart from the rest of what it knows of it.
-                theirs = said(*card_saves._offered_save(card.root, {**card.info, "naming": "mun"})[:2])
-                self.assertEqual(said(*card.offered()[:2]), theirs)
+                info = {**card.info, "naming": "mun"}
+                console = functools.partial(card_saves._copy_save_out, card.root, info, log=lambda line: None)
+                theirs = handed(console, "theirs")
+                self.assertEqual(handed(card.restore, "ours"), theirs)
                 seen.add((theirs[0]["present"], theirs[0].get("recovered"), theirs[0]["error"]))
         # The pairs reach a save handed out, one recovered, none at all, and a refusal.
         self.assertTrue({(True, False, None), (True, True, None), (False, None, None)} < seen, seen)
@@ -866,7 +898,7 @@ class TheLineLimit(unittest.TestCase):
             for data in (line + b"\n", line):
                 with self.subTest(length=length, finished=data.endswith(b"\n")):
                     console = self.outcome(frames.LineReader(limit=self.LIMIT), data, frames.FrameTooLarge)
-                    simulator = self.outcome(sim._LineReader(self.LIMIT), data, OverflowError)
+                    simulator = self.outcome(savegate._LineReader(self.LIMIT), data, OverflowError)
                     self.assertEqual(simulator, console)
 
 

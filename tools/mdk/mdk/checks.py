@@ -64,8 +64,9 @@ def check_entry(path: Path, profile: Dict[str, Any]) -> Tuple[List[MdkError], Li
     limit = profile["entry_max_bytes"]
     if info["size"] > limit:
         errors.append(MdkError(
-            "E-SIZE", f"{name} is {info['size'] / MIB:.1f} MiB; the console copies an entry of at most "
-            f"{limit // MIB} MiB into memory.",
+            # In bytes too: one byte over reads the same in MiB as the limit itself.
+            "E-SIZE", f"{name} is {info['size'] / MIB:.1f} MiB ({info['size']} bytes); the console copies an entry of "
+            f"at most {limit // MIB} MiB ({limit} bytes) into memory.",
             "Strip debugging symbols, build with size options, or move data out of the executable into the content."))
     if not info["static"]:
         if info["interpreter"] != profile["interpreter"]:
@@ -378,14 +379,16 @@ def check_menu(project: Project, mun_os: Path) -> Tuple[List[MdkError], List[men
 
 
 def limits(profile: Dict[str, Any], entry: Dict[str, Any]) -> Dict[str, Any]:
-    """What a console allows a session of `profile`, as its record has it
-    (contracts/profiles/), and what the entry's copy leaves of the launch
-    store: the one share of it known before the game runs. The store also
-    holds the game's working directory and the saves being written (MUN OS's
-    docs/runtime.md, "Bounds and their reasons"). Memory, tasks and /dev/shm
-    are a console's own: nothing in mdk applies them, and `stage` says whose
-    figures they are (an accepted profile's are MUN OS's, provisional there;
-    a beta profile's are this devkit's reading)."""
+    """What a console allows a session of `profile`: the largest entry and
+    the launch store as the MUN OS in use states them (osbounds.py), the rest
+    as the profile's record has it (contracts/profiles/), and what the
+    entry's copy leaves of the store: the one share of it known before the
+    game runs. The store also holds the game's working directory and the saves
+    being written (MUN OS's docs/runtime.md, "Bounds and their reasons").
+    Memory, tasks and /dev/shm are a console's own: nothing in mdk applies
+    them, and `stage` says whose figures they are (an accepted profile's are
+    MUN OS's, provisional there; a beta profile's are this devkit's
+    reading)."""
     store = profile["launch_store_bytes"]
     said = {"entry_max_bytes": profile["entry_max_bytes"], "launch_store_bytes": store, **profile["limits"],
             "stage": profile["stage"]}
@@ -476,7 +479,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
     if not card["title"].strip() or len(card["title"]) > validate.TITLE_MAX_CHARS:
         errors.append(MdkError("E-CARD-TITLE", "card.title is empty or longer than "
                                f"{validate.TITLE_MAX_CHARS} characters."))
-    # A beta profile is one MUN OS does not have yet: that is said once, as a remark (below).
+    # A beta profile is one no released MUN OS has yet: that is said once, as a remark (below).
     if card["profile"] not in validate.PROFILES and project.profile["stage"] == "accepted":
         errors.append(MdkError("E-PROFILE", f"This MUN OS revision's validator does not know the profile "
                                f"{card['profile']!r}.", "It knows: " + ", ".join(validate.PROFILES) + "."))
@@ -484,7 +487,7 @@ def check_project(project: Project, mun_os: Path, shape_snapshot: Optional[Path]
         warnings.append(MdkError(
             "W-PROFILE-BETA", f"The profile {project.profile['profile']} is a beta: {project.profile['status']}.",
             "Use it to try a build early. What it promises may change, and no image of the game can be made for it "
-            "until MUN OS has it."))
+            "until a released MUN OS has it."))
     errors += check_package_name(project, mun_os)
     errors += check_saves(project, mun_os)
     menu_errors, options = check_menu(project, mun_os)
