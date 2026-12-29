@@ -11,11 +11,15 @@ stand-ins too: one that honours a stop, one that ignores it, one that has
 saved. The real compositor and the real samples are in test_vulkan.py and
 test_godot.py."""
 
+import contextlib
 import json
 import os
+import signal
+import socket
 import struct
 import sys
 import threading
+import time
 import zlib
 import unittest
 from unittest import mock
@@ -29,19 +33,22 @@ PROFILE = "linux-arm64-wayland-v0"
 SERVER = """#!{python}
 import os, signal, socket, sys
 run = os.environ["XDG_RUNTIME_DIR"]
-os.mkfifo(os.path.join(run, "leave"))
+leaving = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM)
+leaving.bind(os.path.join(run, "leave"))
 listening = socket.socket(socket.AF_UNIX)
 listening.bind(os.path.join(run, "{socket}"))
 listening.listen(1)
 signal.signal(signal.SIGTERM, lambda *_: sys.exit(0))
-open(os.path.join(run, "leave")).read()        # until the game writes there
+leaving.recv(1)        # until it is told to go. A named pipe opened and closed at this moment can be missed on macOS
 sys.exit(7)
 """
 GAME = """#!{python}
 import os, signal, socket, sys
 open(os.environ["PID_FILE"], "w").write(str(os.getpid()))
 def lose_the_display():
-    open(os.path.join(os.path.dirname(os.environ["WAYLAND_DISPLAY"]), "leave"), "w").close()
+    leave = os.path.join(os.path.dirname(os.environ["WAYLAND_DISPLAY"]), "leave")
+    with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as told:
+        told.sendto(b"x", leave)
 def say_ready():
     open(os.environ["MUN_SIM_READY_FILE"], "w").close()
 def wait_for_ever():
@@ -69,10 +76,14 @@ class Standing(Scratch):
         patch.start()
         self.addCleanup(patch.stop)
         self.pid_file = self.scratch / "pid"
+        self.servers = []
 
     def run_game(self, body: str, policy=sim.StopPolicy(), **launch):
         """One session with no time limit of the simulator's own: it must end
-        by what the simulator does. The wait here bounds a failure only."""
+        by what the simulator does. The wait here bounds a failure only: a
+        session still there after it fails the test, and nothing of it is
+        left to outlive the test."""
+        self.pid_file.unlink(missing_ok=True)  # an earlier session's
         entry = self.scratch / "entry"
         entry.write_text(GAME.format(python=sys.executable, body=body))
         entry.chmod(0o755)
@@ -90,16 +101,40 @@ class Standing(Scratch):
             except BaseException as exc:  # a test looks at what ended the session
                 outcome["raised"] = exc
 
-        worker = threading.Thread(target=session)
-        worker.start()
-        worker.join(PATIENCE)
-        self.assertFalse(worker.is_alive(), "the session did not end")
+        start_server = display.start
+
+        def remembered(*args, **kwargs):
+            self.servers.append(start_server(*args, **kwargs))
+            return self.servers[-1]
+
+        with mock.patch.object(display, "start", remembered):
+            worker = threading.Thread(target=session, daemon=True)
+            worker.start()
+            self.wait_for(worker)
+            if worker.is_alive():
+                self.end_by_hand(worker)
+                self.fail("the session did not end")  # whatever became of it since
         return card, outcome
 
+    def wait_for(self, worker):
+        worker.join(PATIENCE)
+
+    def end_by_hand(self, worker):
+        """End a session that did not end by itself. Its thread is a daemon,
+        so that it never keeps the tests from ending, but that alone would
+        leave the game and the display server running."""
+        for server in self.servers:
+            server.stop()
+        worker.join(sim.DISPLAY_LOOK + sim.STOP_GRACE + 2.0)  # a simulator that sees the loss ends the game itself
+        if worker.is_alive() and self.pid_file.exists():
+            with contextlib.suppress(ProcessLookupError):
+                os.kill(int(self.pid_file.read_text()), signal.SIGKILL)
+            worker.join(PATIENCE)
+
     def assert_nothing_is_left(self):
-        pid = int(self.pid_file.read_text())
-        with self.assertRaises(ProcessLookupError):  # ended and waited for: not even a zombie of ours
-            os.kill(pid, 0)
+        for pid in (int(self.pid_file.read_text()), *(server.process.pid for server in self.servers)):
+            with self.assertRaises(ProcessLookupError):  # ended and waited for: not even a zombie of ours
+                os.kill(pid, 0)
         self.assertEqual([path.name for path in self.scratch.iterdir() if path.name.startswith("mun-")], [])
 
 
@@ -145,7 +180,8 @@ class DisplayLost(Standing):
         def capture(server, target):
             target.write_bytes(PICTURE)
             # The compositor exits on its own before the simulator can stop it.
-            (server.runtime / "leave").write_bytes(b"")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as told:
+                told.sendto(b"x", str(server.runtime / "leave"))
             self.assertEqual(server.process.wait(timeout=PATIENCE), 7)
 
         with mock.patch.object(display.Compositor, "screenshot", capture):
@@ -238,6 +274,41 @@ class DisplayLost(Standing):
             (record["stop"]["requested"], record["display"]["lost"], sim.status(record)), (False, False, 0)
         )
         self.assertNotIn("loss", record["display"])  # nothing was asked of the display
+
+
+class NeverEnds(Standing):
+    """A session that does not end by itself fails its test, and its game,
+    its display server and its threads go with it. Each test gives up at a
+    moment of its own, once the server says it was told to go, and not
+    because a short time went by."""
+
+    def setUp(self):
+        super().setUp()
+        self.told = self.scratch / "told"
+        self.threads = set(threading.enumerate())
+
+    def wait_for(self, worker):
+        deadline = time.monotonic() + PATIENCE
+        while worker.is_alive() and not self.told.exists() and time.monotonic() < deadline:
+            worker.join(0.02)
+
+    def assert_it_fails_and_nothing_is_left(self, then: str = ""):
+        going = f"open({str(self.told)!r}, 'w').close()\n{then}sys.exit(7)\n"
+        server = SERVER.replace("sys.exit(7)\n", going)
+        (self.scratch / "weston").write_text(server.format(python=sys.executable, socket=display.SOCKET))
+        with self.assertRaisesRegex(self.failureException, "^the session did not end$"):
+            self.run_game(HONOURS + "lose_the_display()\nwait_for_ever()\n")
+        self.assertTrue(self.told.exists())
+        self.assertEqual(len(self.servers), 1)
+        self.assertEqual(set(threading.enumerate()) - self.threads, set())
+        self.assert_nothing_is_left()
+
+    def test_a_display_server_that_stays_when_it_is_told_to_go(self):
+        self.assert_it_fails_and_nothing_is_left("while True:\n    signal.pause()\n")
+
+    def test_a_simulator_that_does_not_see_the_loss(self):
+        with mock.patch.object(display.Compositor, "alive", lambda server: True):
+            self.assert_it_fails_and_nothing_is_left()
 
 
 TOOL = """#!{python}
