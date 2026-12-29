@@ -104,13 +104,19 @@ fail() {
 
 # Whether the copy has a file Godot 4.7.2's scene importer reads, or an
 # import made by it (a plugin's format included), outside the editor's state.
+# A search that fails is not an answer: exported without the step, a project
+# with models would get new, random identifiers.
 has_models() {
-    found=$(find "$game" -path "$game/.godot" -prune -o -type f \( -iname '*.gltf' -o -iname '*.glb' \
-        -o -iname '*.fbx' -o -iname '*.dae' -o -iname '*.blend' -o -iname '*.obj' \) -print | head -n 1)
-    [ -n "$found" ] && return 0
-    found=$(find "$game" -path "$game/.godot" -prune -o -type f -name '*.import' \
-        -exec grep -l -x 'importer="scene"' {} + 2>/dev/null | head -n 1) || true
-    [ -n "$found" ]
+    # The caller uses this as a condition, where `set -e` does not apply: each search is checked here.
+    find "$game" -path "$game/.godot" -prune -o -type f \( -iname '*.gltf' -o -iname '*.glb' \
+        -o -iname '*.fbx' -o -iname '*.dae' -o -iname '*.blend' -o -iname '*.obj' \) -print \
+        > "$work/models" || fail "" "could not check the project for 3D models"
+    [ ! -s "$work/models" ] || return 0
+    # grep ends with 1 when no file has the line, and with 2 when it could not read one.
+    find "$game" -path "$game/.godot" -prune -o -type f -name '*.import' \
+        -exec sh -c 'grep -l -x "$0" "$@" || [ "$?" -eq 1 ]' 'importer="scene"' {} + \
+        > "$work/models" || fail "" "could not check the imported scenes"
+    [ -s "$work/models" ]
 }
 
 # Each scene the step wrote, as "SCENE MD5 SOURCE" separated by tabs (a file's

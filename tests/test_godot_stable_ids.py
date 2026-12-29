@@ -22,7 +22,9 @@ again, where the editor's has the random ones it drew. (The list of the
 files' identifiers may also come in another order.) The game builds the
 same tree from both packs. A project without models is exported as before;
 a model the editor cannot import is said and left as the editor leaves it;
-and an export that fails leaves an earlier pack as it was.
+a model of an editor plugin's own format is found by its import; a search for
+models that fails ends the export and is not taken for a project without
+them; and an export that fails leaves an earlier pack as it was.
 
 Where the pack may go is checked without the environment: an output in the
 project's tree, however it is spelt, is refused before anything is written
@@ -474,6 +476,93 @@ class AModelTheEditorCannotImport(unittest.TestCase):
         self.assertIn("export-pack.sh: res://broken.glb: the editor could not import it", said)
         self.assertIn("ours.pck: 2 imported scenes with stable node identifiers", said)
         self.assertEqual(sorted(pack_files(ours)), sorted(pack_files(exports.plain("stock"))))
+
+
+@needs(ready())
+class TheSearchForModels(unittest.TestCase):
+    """What tells a project with models from one without: the files' names
+    and, for a format of an editor plugin's own, the records of the editor's
+    imports (`*.import`), which a game keeps in Git."""
+
+    # What each part of the search runs, failing there alone: a project that part finds a model in, the
+    # program, the words only that call has, and what export-pack.sh says.
+    FAULTS = (("the files' names", "models", "find", "-iname", "could not check the project for 3D models"),
+              ("the list of imports", "format", "find", "-name *.import", "could not check the imported scenes"),
+              ("the reading of the imports", "format", "grep", 'importer="scene"', "could not check the imported scenes"))
+
+    def setUp(self):
+        isolate_git(self)
+        self.holder = Path(tempfile.mkdtemp(prefix="godot-search-", dir=str(ROOT / ".local")))
+        self.addCleanup(shutil.rmtree, self.holder, True)
+        self.exports = Exports(self.holder)
+
+    def imported(self, name: str) -> Path:
+        """The sample with a file of each kind an import can be of, a texture
+        or a scene of a plugin's own format, as Git gives it to another
+        computer: with the records the editor wrote beside them when it
+        imported them here, and without the editor's own folder."""
+        game = self.holder / name
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", game, ignore=shutil.ignore_patterns(".godot"))
+        if name == "format":
+            plugin = game / "addons" / "boxes"
+            plugin.mkdir(parents=True)
+            shutil.copy(HERE / "boxes.gd", plugin / "boxes.gd")
+            (plugin / "plugin.cfg").write_text(PLUGIN.replace("house_tool.gd", "boxes.gd"), encoding="utf-8")
+            with (game / "project.godot").open("a", encoding="utf-8") as settings:
+                settings.write('\n[editor_plugins]\n\nenabled=PackedStringArray("res://addons/boxes/plugin.cfg")\n')
+            source, importer = game / "chest.box", "scene"
+            source.write_text("Lid\nHinge\n", encoding="utf-8")
+        else:
+            source, importer = game / "picture.png", "texture"
+            source.write_bytes(png(4, 4))
+        done = self.exports.run(EDITOR, "--headless", "--path", name, "--import")
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(f'importer="{importer}"', source.with_name(source.name + ".import").read_text(encoding="utf-8"))
+        shutil.rmtree(game / ".godot")
+        return game
+
+    def test_a_format_of_an_editor_plugin_s_own_is_found_by_its_import(self):
+        self.imported("format")
+        first, said = self.exports.stable("first", "format")
+        self.assertIn("first.pck: 1 imported scene with stable node identifiers", said)
+        self.assertEqual(first.read_bytes(), self.exports.stable("second", "format")[0].read_bytes())
+
+    def test_an_import_of_another_kind_is_not_a_model(self):
+        self.imported("texture")
+        ours, said = self.exports.stable("ours", "texture")
+        self.assertNotIn("stable node identifiers", said)
+        ours, stock = pack_files(ours), pack_files(self.exports.plain("stock", "texture"))
+        # The editor writes this list in the order the system gave it the files.
+        ids = [sorted(uid_entries(files.pop(".godot/uid_cache.bin"))) for files in (ours, stock)]
+        self.assertIn("res://picture.png", [name for _, name in ids[0]])
+        self.assertEqual(ids[0], ids[1])
+        self.assertEqual(ours, stock)
+
+    def test_a_search_that_fails_is_not_a_project_without_models(self):
+        make_project(self.holder / "models")
+        self.imported("format")
+        made = {name: tree_digest(self.holder / name) for name in ("models", "format")}
+        pack, temporary = self.holder / "game.pck", self.holder / "temporary"
+        temporary.mkdir()
+        for part, project, name, words, reason in self.FAULTS:
+            tool = self.holder / name
+            tool.write_text(f"#!/bin/sh\ncase \"$*\" in *'{words}'*) echo search-failed >&2; exit 2 ;; esac\n"
+                            f'exec /usr/bin/{name} "$@"\n', encoding="utf-8")
+            tool.chmod(0o755)
+            for earlier in (b"an earlier export", None):
+                with self.subTest(part=part, earlier=earlier is not None):
+                    pack.unlink(missing_ok=True)
+                    if earlier is not None:
+                        pack.write_bytes(earlier)
+                    done = self.exports.run("sh", "-c", 'PATH="/work:$PATH" TMPDIR=/work/temporary exec sh "$@"',
+                                            "sh", EXPORT, project, "game.pck")
+                    self.assertNotEqual(done.returncode, 0, done.stdout + done.stderr)
+                    self.assertIn("search-failed", done.stderr)
+                    self.assertIn(f"export-pack.sh: {reason}", done.stderr)
+                    self.assertEqual(pack.read_bytes() if pack.exists() else None, earlier)
+                    self.assertEqual([*self.holder.glob(".export-pack.*"), *temporary.iterdir()], [])
+            tool.unlink()
+        self.assertEqual({name: tree_digest(self.holder / name) for name in made}, made)
 
 
 @needs(ready())
