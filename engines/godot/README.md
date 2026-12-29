@@ -436,6 +436,15 @@ of the same files give the same pack, byte for byte, when:
 Two exports of the sample from fresh copies give the same pack; the
 devkit's tests check it.
 
+**A preset with filters** (`include_filter`, `exclude_filter`) needs nothing
+more from you. The editor applies them to each folder in the order the
+system lists its files, and the pack keeps that order, so `export-pack.sh`
+exports from a copy whose files were put there in the order of their names.
+The tests check it with a project that uses both filters. One case is left:
+a file system that lists files in an order of its own, as ext4 does on
+Linux, may give another computer another order. The two packs then hold the
+same files, placed differently.
+
 A scene the editor imports from a 3D file (glTF, GLB, FBX or Collada, or
 an OBJ file imported as a scene) is the one case the project cannot settle:
 Godot 4.7.2 gives its nodes new, random identifiers at every import. For a

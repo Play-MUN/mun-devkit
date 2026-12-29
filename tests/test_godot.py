@@ -283,6 +283,39 @@ class ReproduciblePack(unittest.TestCase):
         self.assertEqual((len(first), hashlib.sha256(first).hexdigest()),
                          (len(second), hashlib.sha256(second).hexdigest()))
 
+    def test_a_preset_s_filters_give_the_same_pack_whatever_order_a_folder_lists_its_files_in(self):
+        # The editor applies them in the order the system lists each folder. The two copies are made in the
+        # environment, one with its files made in the order of their names and the other in the opposite one:
+        # a file system that lists them as they were made gives the editor two orders. ext4 gives it one, its own.
+        game = self.holder / "filtered" / "game"
+        shutil.copytree(ROOT / "samples" / "hello-mun-godot" / "game", game, ignore=shutil.ignore_patterns(".godot"))
+        # The editor fills the place of a file it leaves out with the last of its list: as many files left out
+        # as put in, taken in opposite orders, would end in the same places.
+        for folder, name, letters, text in (("data", "note-{}.txt", "abc", "a note\n"),
+                                            ("drafts", "draft-{}.gd", "abcdef", "extends Node\n")):
+            (game / folder).mkdir()
+            for letter in letters:
+                (game / folder / name.format(letter)).write_text(text, encoding="utf-8")
+        presets = (game / "export_presets.cfg").read_text(encoding="utf-8")
+        filtered = presets.replace('include_filter=""', 'include_filter="data/*.txt"')
+        filtered = filtered.replace('exclude_filter=""', 'exclude_filter="drafts/*"')
+        self.assertEqual((filtered.count("data/*.txt"), filtered.count("drafts/*")), (1, 1), presets)
+        (game / "export_presets.cfg").write_text(filtered, encoding="utf-8")
+        packs = []
+        for name, order in (("forward", ""), ("backward", "-r")):
+            done = container.run(["sh", "-euc", """
+                made=$(mktemp -d)
+                cd game
+                find . -type d | LC_ALL=C sort | (cd "$made" && xargs mkdir -p)
+                find . -type f | LC_ALL=C sort $2 | while read -r file; do cp "$file" "$made/$file"; done
+                sh /opt/mun-devkit/engines/godot/template/export-pack.sh "$made" "/work/$1.pck"
+                """, "sh", name, order], game.parent, MUN_OS, capture=True)
+            self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+            packs.append((game.parent / f"{name}.pck").read_bytes())
+        for pack in packs:                              # the filters were applied
+            self.assertEqual((b"data/note-c.txt" in pack, b"drafts/draft-" in pack), (True, False))
+        self.assertEqual(*((len(pack), hashlib.sha256(pack).hexdigest()) for pack in packs))
+
 
 MUN_BUILD = ROOT / ".local" / "godot" / VERSION / "mun" / "mun-godot4"
 CARD_PROJECT = """[project]

@@ -69,6 +69,12 @@ with its first release.
   editor plugins take part in the import as before, a file the editor
   cannot import is said and exported as the editor leaves it, and a
   project without models is exported as before.
+- **Godot 4, the same pack for a project with export filters**: with an
+  `include_filter` or an `exclude_filter`, the editor placed some files in the
+  pack by the order the system listed them in, so exporting an unchanged game
+  again could give another pack, which is another edition. `export-pack.sh`
+  now gives it the files in the order of their names. The pack of such a
+  project may change once, in the place of its files alone.
 - **Godot 4, the export never writes into the project**: `export-pack.sh`
   refuses an output inside the project, or the same file or folder as one
   of it under another name (`..`, a link, a folder the project links to),
