@@ -11,10 +11,8 @@ stand-ins too: one that honours a stop, one that ignores it, one that has
 saved. The real compositor and the real samples are in test_vulkan.py and
 test_godot.py."""
 
-import contextlib
 import json
 import os
-import signal
 import socket
 import struct
 import sys
@@ -76,7 +74,11 @@ class Standing(Scratch):
         patch.start()
         self.addCleanup(patch.stop)
         self.pid_file = self.scratch / "pid"
-        self.servers = []
+        self.sessions = []
+
+    @property
+    def servers(self):
+        return [run.compositor for run in self.sessions if run.compositor is not None]
 
     def run_game(self, body: str, policy=sim.StopPolicy(), **launch):
         """One session with no time limit of the simulator's own: it must end
@@ -101,13 +103,15 @@ class Standing(Scratch):
             except BaseException as exc:  # a test looks at what ended the session
                 outcome["raised"] = exc
 
-        start_server = display.start
+        # Keep the actual session, including the child handle even before
+        # the game has had a chance to write its PID file.
+        make_session = sim._Session
 
         def remembered(*args, **kwargs):
-            self.servers.append(start_server(*args, **kwargs))
-            return self.servers[-1]
+            self.sessions.append(make_session(*args, **kwargs))
+            return self.sessions[-1]
 
-        with mock.patch.object(display, "start", remembered):
+        with mock.patch.object(sim, "_Session", remembered):
             worker = threading.Thread(target=session, daemon=True)
             worker.start()
             self.wait_for(worker)
@@ -126,9 +130,12 @@ class Standing(Scratch):
         for server in self.servers:
             server.stop()
         worker.join(sim.DISPLAY_LOOK + sim.STOP_GRACE + 2.0)  # a simulator that sees the loss ends the game itself
-        if worker.is_alive() and self.pid_file.exists():
-            with contextlib.suppress(ProcessLookupError):
-                os.kill(int(self.pid_file.read_text()), signal.SIGKILL)
+        if worker.is_alive() and self.sessions:
+            # A session can still be accounting for a game it has reaped.
+            # Its recorded PID may already belong to a different process.
+            game = self.sessions[-1].process
+            if game is not None and game.poll() is None:
+                game.kill()
             worker.join(PATIENCE)
 
     def assert_nothing_is_left(self):
@@ -302,6 +309,26 @@ class NeverEnds(Standing):
         self.assertEqual(len(self.servers), 1)
         self.assertEqual(set(threading.enumerate()) - self.threads, set())
         self.assert_nothing_is_left()
+
+    def test_cleanup_uses_the_live_child_even_before_its_pid_file_exists(self):
+        worker, game = mock.Mock(), mock.Mock()
+        worker.is_alive.return_value = True
+        game.poll.return_value = None
+        self.sessions = [mock.Mock(process=game, compositor=None)]
+        self.assertFalse(self.pid_file.exists())
+        self.end_by_hand(worker)
+        game.kill.assert_called_once_with()
+
+    def test_a_worker_still_accounting_for_a_game_must_not_signal_its_old_number(self):
+        worker, game = mock.Mock(), mock.Mock()
+        worker.is_alive.return_value = True
+        game.poll.return_value = 0
+        self.sessions = [mock.Mock(process=game, compositor=None)]
+        self.pid_file.write_text(str(id(game)))  # a synthetic number, never passed to the operating system
+        with mock.patch.object(os, "kill") as send:
+            self.end_by_hand(worker)
+        send.assert_not_called()
+        game.kill.assert_not_called()
 
     def test_a_display_server_that_stays_when_it_is_told_to_go(self):
         self.assert_it_fails_and_nothing_is_left("while True:\n    signal.pause()\n")
