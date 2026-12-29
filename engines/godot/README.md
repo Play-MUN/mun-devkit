@@ -443,7 +443,10 @@ exports from a copy whose files were put there in the order of their names.
 The tests check it with a project that uses both filters. One case is left:
 a file system that lists files in an order of its own, as ext4 does on
 Linux, may give another computer another order. The two packs then hold the
-same files, placed differently.
+same files in other places, and the editor's own index of identifiers
+(`.godot/uid_cache.bin`) may list the same entries in another order. Another
+pack is another edition: where saves are kept by edition, the new build
+starts without the earlier one's, which stays with that build.
 
 A scene the editor imports from a 3D file (glTF, GLB, FBX or Collada, or
 an OBJ file imported as a scene) is the one case the project cannot settle:
