@@ -466,12 +466,14 @@ project with such files, `export-pack.sh` takes one step more:
    records of their imports, and exports. The export must not import those
    files again: if it did, `export-pack.sh` fails.
 
-`mdk build` then says how many imported scenes it gave stable identifiers.
-The game's folder is never written and the editor is the pinned one,
-unchanged. A project without 3D files is exported as before, without the
-step. A file the editor cannot import stops neither the step nor the
-export, as it does not stop the editor's own export: the step names it, and
-it is exported as the editor leaves it.
+`mdk build` then says how many imported scenes it gave stable
+identifiers. The game's folder is never written and the editor is the
+pinned one, unchanged. A project without 3D files is exported as before,
+without the step. If the project cannot be searched for them, the export
+fails and says so: it never takes that for a project without 3D files. A
+file the editor cannot import stops neither the step nor the export, as
+it does not stop the editor's own export: the step names it, and it is
+exported as the editor leaves it.
 
 The identifiers in the pack are not the ones the developer's own editor
 drew when it imported the files. A scene that inherits from an imported

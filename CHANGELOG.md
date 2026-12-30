@@ -68,7 +68,10 @@ with its first release.
   The game's folder and the editor are not changed, the project's own
   editor plugins take part in the import as before, a file the editor
   cannot import is said and exported as the editor leaves it, and a
-  project without models is exported as before.
+  project without models is exported as before. If the search for such
+  files fails, so does the export, and an earlier pack stays as it was:
+  that failure was taken for a project without models, whose scenes then
+  got random identifiers again.
 - **Godot 4 export filters.** The export step creates files in name
   order before the editor applies its filters. This made repeated exports
   identical in our tests. Directory order can still vary across file
