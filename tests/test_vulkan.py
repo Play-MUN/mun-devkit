@@ -32,7 +32,7 @@ from pictures import pixel, read_png
 from support import MUN_OS, ROOT, isolate_git, kept_in, needs
 from test_vulkan_picture import SAYS, read_writing
 
-from mdk import osrepo, presentation
+from mdk import display, osrepo, presentation
 
 # MUN's accent, #E39A63, and the dark ink of the native sample's background, #16202B: the whole screen, and what is
 # written on it.
@@ -60,6 +60,38 @@ int __wrap_SDL_PollEvent(SDL_Event *event)
 		SDL_Log("player: %s pressed (%d)", "BUTTON", SDL_JoystickSetVirtualButton(pad, BUTTON, SDL_PRESSED));
 	return __real_SDL_PollEvent(event);
 }
+"""
+
+
+# A start without a display. Linked into a copy of the sample, as the player above. `--lose-display start` asks the
+# display server to stop as soon as the game's process exists, and which comes first, the server's end or the sample's
+# look for it, is the computer's to choose. Here the sample's first call to SDL waits until the server has taken its
+# socket away. One that is still there after all the time the simulator gives the server to end by itself ends the
+# program, with a status that is none of the sample's (main.c): a display that stayed is never taken for one that went.
+GATE_SHUT = 77
+GATE = f"""
+#include <SDL2/SDL.h>
+#include <errno.h>
+#include <stdlib.h>
+#include <unistd.h>
+
+int __real_SDL_Init(Uint32 flags);
+int __wrap_SDL_Init(Uint32 flags);
+
+int __wrap_SDL_Init(Uint32 flags)
+{{
+	const char *server = getenv("WAYLAND_DISPLAY");
+	const Uint64 begun = SDL_GetTicks64();
+
+	while (server != NULL && access(server, F_OK) == 0 && SDL_GetTicks64() - begun < {int(display.STOP_GRACE * 1000)})
+		SDL_Delay(1);
+	if (server == NULL || access(server, F_OK) == 0 || errno != ENOENT) {{
+		SDL_Log("gate: the display did not go");
+		exit({GATE_SHUT});
+	}}
+	SDL_Log("gate: the display is gone");
+	return __real_SDL_Init(flags);
+}}
 """
 
 
@@ -100,6 +132,11 @@ def mdk(*arguments, timeout=900):
     )
 
 
+def sim(project, *options):
+    """A session of `project` in the SDK environment, with the record as its standard output."""
+    return mdk("sim", "--project", str(project), "--container", "--json", "--timeout", "120", *options)
+
+
 @needs(environment())
 class VulkanSample(unittest.TestCase):
     @classmethod
@@ -117,7 +154,7 @@ class VulkanSample(unittest.TestCase):
         isolate_git(self)
 
     def session(self, *options):
-        done = mdk("sim", "--project", str(self.project), "--container", "--json", "--timeout", "120", *options)
+        done = sim(self.project, *options)
         try:
             return json.loads(done.stdout), done.stderr
         except ValueError:
@@ -163,31 +200,26 @@ class VulkanSample(unittest.TestCase):
         self.assertIn("hello-vulkan: exit 0 after 5 images", log)
         self.assertEqual((record["result"], record["stop"]["requested"]), ("exited", False))
 
-    def played(self, button):
-        """A session of a copy of the sample with a player who presses `button`."""
-        holder = Path(tempfile.mkdtemp(prefix="player-", dir=str(ROOT / ".local")))
+    def linked(self, source, call):
+        """A copy of the sample, built, with `source` standing before its calls to `call`."""
+        holder = Path(tempfile.mkdtemp(prefix="linked-", dir=str(ROOT / ".local")))
         self.addCleanup(shutil.rmtree, holder, True)
         project = holder / "hello-vulkan"
         shutil.copytree(ROOT / "samples" / "hello-vulkan", project, ignore=shutil.ignore_patterns("build"))
-        (project / "player.c").write_text(PLAYER.replace("BUTTON,", f"{button},").replace('"BUTTON"', f'"{button}"'))
+        (project / "linked.c").write_text(source)
         description = project / "mun-project.toml"
         text = description.read_text(encoding="utf-8")
-        wrapped = "make SDL_LIBS='player.c -Wl,--wrap=SDL_PollEvent -lSDL2' WARNINGS=-std=c11"
+        wrapped = f"make SDL_LIBS='linked.c -Wl,--wrap={call} -lSDL2' WARNINGS=-std=c11"
         self.assertEqual(text.count('run = "make"'), 1)
         description.write_text(text.replace('run = "make"', f'run = "{wrapped}"'), encoding="utf-8")
         built = mdk("build", "--project", str(project))
         self.assertEqual(built.returncode, 0, built.stdout + built.stderr)
-        done = mdk(
-            "sim",
-            "--project",
-            str(project),
-            "--container",
-            "--json",
-            "--timeout",
-            "120",
-            "--env",
-            "MUN_HELLO_FRAMES=60",
-        )
+        return project
+
+    def played(self, button):
+        """A session of a copy of the sample with a player who presses `button`."""
+        player = PLAYER.replace("BUTTON,", f"{button},").replace('"BUTTON"', f'"{button}"')
+        done = sim(self.linked(player, "SDL_PollEvent"), "--env", "MUN_HELLO_FRAMES=60")
         self.assertIn(f"player: {button} pressed (0)", done.stderr)
         return json.loads(done.stdout), int(re.findall(r"hello-vulkan: exit 0 after (\d+) images", done.stderr)[0])
 
@@ -326,31 +358,39 @@ class VulkanSample(unittest.TestCase):
         self.assertEqual(list((self.project / "build" / "shots").iterdir()), [])
 
     def test_its_display_lost_while_it_draws_ends_the_session_and_is_not_a_success(self):
-        done = mdk("sim", "--project", str(self.project), "--container", "--json", "--timeout", "120", "--lose-display")
+        done = sim(self.project, "--lose-display")
         record = json.loads(done.stdout)
         self.assertTrue(record["display"]["lost"])
         self.assertIn(done.returncode, (3, 4))  # the game's own end without a display is its own; never 0
         self.assertEqual(done.returncode, 3 if record["result"] != "exited" or record["stop"].get("killed") else 4)
         self.assertEqual(record["console_reason"], "display_lost")
 
-    def test_its_display_lost_while_it_loads_leaves_it_no_window_and_is_told_from_its_own_failure(self):
-        done = mdk(
-            "sim",
-            "--project",
-            str(self.project),
-            "--container",
-            "--json",
-            "--timeout",
-            "120",
-            "--lose-display",
-            "start",
-        )
+    def test_started_with_its_display_gone_it_makes_no_window_and_that_is_told_from_its_own_failure(self):
+        done = sim(self.linked(GATE, "SDL_Init"), "--lose-display", "start")
+        # Said with any failure here: how the game ended is then read, not guessed.
+        said = done.stdout + done.stderr
         record = json.loads(done.stdout)
-        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "start", "triggered": True})
-        self.assertFalse(record["first_image"]["seen"])
-        # main.c ends with a status of its own when it can make no window or no device: the console's reason is another.
-        self.assertEqual((record["result"], record["console_reason"], done.returncode), ("failed", "display_lost", 3))
-        self.assertFalse(record["stop"]["requested"])  # it ended by itself, in the time a console takes to look
+        self.assertIn("gate: the display is gone", done.stderr, said)
+        self.assertEqual(record["display"]["loss"], {"requested": True, "when": "start", "triggered": True}, said)
+        self.assertTrue(record["display"]["lost"], said)
+        # main.c ends with a status of its own when it can make no window: the console's reason is another.
+        self.assertIn("hello-vulkan: no window", done.stderr, said)
+        self.assertEqual((record["result"], record["exit_code"]), ("failed", 2), said)
+        self.assertEqual((record["console_reason"], done.returncode), ("display_lost", 3), said)
+        self.assertEqual(record["stop"], {"requested": False}, said)  # it ended by itself, before a console looks
+        # That no picture was seen says something only where one was looked for: by the module of the MUN OS in use.
+        self.assertEqual(record["first_image"]["watched"], (MUN_OS / presentation.SOURCES).is_dir(), said)
+        self.assertFalse(record["first_image"]["seen"], said)
+
+    def test_a_display_that_stays_is_not_taken_for_one_that_went(self):
+        # The same copy of the sample in a session that keeps its display: what the test above expects is not met.
+        done = sim(self.linked(GATE, "SDL_Init"))
+        said = done.stdout + done.stderr
+        record = json.loads(done.stdout)
+        self.assertIn("gate: the display did not go", done.stderr, said)
+        self.assertNotIn("hello-vulkan:", done.stderr, said)  # the sample itself never began
+        self.assertFalse(record["display"]["lost"], said)
+        self.assertEqual((record["exit_code"], record["console_reason"]), (GATE_SHUT, "failed"), said)
 
     def test_no_disk_is_made_for_it_yet(self):
         done = mdk("pack", "--project", str(self.project), timeout=300)
